@@ -1,0 +1,322 @@
+// @vitest-environment node
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { assessCatalogAdmission } from '../../scripts/catalog/admission';
+import {
+  attribution227PinnedCheckouts,
+  freshComparisonRun,
+  isRemoteCi,
+} from '../../scripts/catalog/attribution-227-generation';
+import { importCatalog } from '../../scripts/catalog/import';
+import { pcgenDataPath } from '../../scripts/catalog/operator';
+import { pinnedCatalogCheckouts } from '../../scripts/catalog/party/pinned-catalog-checkouts';
+import { importPinnedCatalog } from '../../scripts/catalog/pinned-import';
+import { readCommittedRegisterAdmission } from '../../scripts/catalog/register-admission';
+import { runCatalogReleaseOperator } from '../../scripts/catalog/release-operator';
+import { openReleaseScope } from '../../scripts/catalog/release-scopes';
+import { currentCalculationIdentity } from '../../src/lib/catalog/calculation-identities';
+import {
+  validateCatalogReleaseArtifact,
+  type ReleaseRow,
+} from '../../src/lib/catalog/release-schema';
+
+// Per-book licensing (owner decision of 2026-11-25; pbl-register-only): the
+// release step and the catalog commands feed the gate the notice register
+// and the frozen stored notices (`stored-required-notices.json`), no
+// Attribution Assessment and no evidence. For both committed scopes and the
+// whole-corpus preview at the pinned checkouts, it admits, holds, omits and
+// fails the keys, and requires the notices, captured at eaf61ab6
+// (ep-orch/mvp-20261023/pbl-delete-attribution/register-only-capture.mts):
+// each set's size and the sha256 of its sorted keys joined by newlines.
+// match-key-domain-rules re-captured campaign-mvp-v1's and the whole
+// corpus's admitted, held and omitted sets after its class-key and
+// domain-list lines (ep-orch/mvp-20261023/match-key-domain-rules/register-only-capture.mts).
+// Remote CI has no pinned checkouts and skips, saying so.
+const run = freshComparisonRun({
+  checkouts: attribution227PinnedCheckouts,
+  remoteCi: isRemoteCi(process.env),
+});
+if (run.kind === 'skip') process.stdout.write(`${run.note}\n`);
+
+const starknife = 'pf1/tjuTlbdI85ClQhf6';
+type Captured = { keys: number; sha256: string };
+// Each import's classes and required notices on the register.
+const imports: {
+  version: string;
+  counts: Record<
+    'admitted' | 'held' | 'dependentOmissions' | 'failures',
+    number
+  >;
+  sets: Record<
+    'admitted' | 'held' | 'dependentOmissions' | 'failures',
+    Captured
+  >;
+  requiredNotices: Captured;
+}[] = [
+  {
+    version: 'campaign-party-v1',
+    counts: { admitted: 934, held: 13, dependentOmissions: 8, failures: 0 },
+    sets: {
+      admitted: {
+        keys: 934,
+        sha256:
+          '4270449fe4de8baea8cd47aa5ffa637248584233a1506727f77e91dab5493db3',
+      },
+      held: {
+        keys: 13,
+        sha256:
+          '2a9b72c9c858466d2317ca5abb7593596964175ca54262a9ae8601995dfc6f7b',
+      },
+      dependentOmissions: {
+        keys: 8,
+        sha256:
+          '475b1c07a8a9b10814ababd23bf6f360324c1539fa4e2f93c66efca851348c8e',
+      },
+      failures: {
+        keys: 0,
+        sha256:
+          'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      },
+    },
+    requiredNotices: {
+      keys: 97,
+      sha256:
+        'acc400ab545d88f848bd87e436f10db79fa1bf9bcedc6cb135bdbeca86d70d26',
+    },
+  },
+  {
+    version: 'campaign-mvp-v1',
+    counts: { admitted: 5804, held: 590, dependentOmissions: 24, failures: 99 },
+    sets: {
+      admitted: {
+        keys: 5804,
+        sha256:
+          '5bac4d908a7c7957d7f2a3d48150496c2f1f0ad383da02fc073972ffeb9db77f',
+      },
+      held: {
+        keys: 590,
+        sha256:
+          '1a5ccec7c73913ed3399be6cc079ff422cd943c82bb8a1b784e49e158a05fc26',
+      },
+      dependentOmissions: {
+        keys: 24,
+        sha256:
+          '580853b7f55858c483b60a305778df23bd2286d1c69a6945a2e34e65cc522382',
+      },
+      failures: {
+        keys: 99,
+        sha256:
+          '864cbf6a0995ad001f7ae6984a7a7f07a85955602ace9fbc5f51ba3dcd45ba84',
+      },
+    },
+    requiredNotices: {
+      keys: 170,
+      sha256:
+        '8efbff5b7dd3224d4914b59037a8021eb545017bd3bb9d8d45b5cbca57643aa5',
+    },
+  },
+  {
+    version: 'whole-corpus',
+    counts: {
+      admitted: 19938,
+      held: 7858,
+      dependentOmissions: 337,
+      failures: 784,
+    },
+    sets: {
+      admitted: {
+        keys: 19938,
+        sha256:
+          '4dcf968f089403eb2f775a67a19bf7f68458d101fd9097c50e40431401d224c8',
+      },
+      held: {
+        keys: 7858,
+        sha256:
+          '370471fdabdfe9b3376164aa0abfdb0e6fa5bfd8b4326b4a35f9fa14b3ba1ef0',
+      },
+      dependentOmissions: {
+        keys: 337,
+        sha256:
+          'b055512b69fab96934dd2b4c7dcc0a15ffd1a51110e6c1824af510a4db1c84c5',
+      },
+      failures: {
+        keys: 784,
+        sha256:
+          '981f27d559a2529bbcd613fa28d974dcba0069b178e29201aa819d6e7cc4b302',
+      },
+    },
+    requiredNotices: {
+      keys: 277,
+      sha256:
+        'ba3cf221fdd3bf6e79749159343426c4d4923b4210d978cac883b1b65b910020',
+    },
+  },
+];
+
+async function scopedImport(version: string) {
+  const read = async (path: string): Promise<unknown> =>
+    JSON.parse(await readFile(path, 'utf8'));
+  const checkouts = await pinnedCatalogCheckouts();
+  if (version === 'whole-corpus')
+    return (await importPinnedCatalog({ checkouts })).artifact;
+  const scope = await openReleaseScope({ version });
+  return importCatalog({
+    systemPath: checkouts.system,
+    contentPath: checkouts.content,
+    remaps: await read('scripts/catalog/reviewed-remaps.json'),
+    curation: await read('scripts/catalog/reviewed-curation.json'),
+    scopeKeys: scope.importKeys,
+    ...(scope.pcgenKeys &&
+      checkouts.pcgen && {
+        pcgen: {
+          path: pcgenDataPath(checkouts.pcgen),
+          scopeKeys: scope.pcgenKeys,
+        },
+      }),
+    wholeCorpus: true,
+  });
+}
+
+const keys = (rows: readonly { externalKey: string }[]) =>
+  [...new Set(rows.map(({ externalKey }) => externalKey))].sort();
+const captured = (list: readonly string[]): Captured => ({
+  keys: list.length,
+  sha256: createHash('sha256').update(list.join('\n')).digest('hex'),
+});
+
+async function check({
+  version,
+  counts,
+  sets,
+  requiredNotices,
+}: (typeof imports)[number]) {
+  if (run.kind === 'refuse') throw new Error(run.reason);
+  const artifact = await scopedImport(version);
+  const register = assessCatalogAdmission({
+    artifact,
+    ...(await readCommittedRegisterAdmission()),
+  });
+  // Each class holds exactly the keys captured at the base.
+  expect({
+    admitted: captured(keys(register.admitted)),
+    held: captured(keys(register.held)),
+    dependentOmissions: captured(keys(register.dependentOmissions)),
+    failures: captured(keys(register.failures)),
+  }).toEqual(sets);
+  expect({
+    admitted: register.admitted.length,
+    held: register.held.length,
+    dependentOmissions: register.dependentOmissions.length,
+    failures: register.failures.length,
+  }).toEqual(counts);
+  // The notices captured at the base.
+  expect(captured(register.requiredNotices)).toEqual(requiredNotices);
+  // Starknife stays held on its stored notice PZO9000-2S, which the register lacks.
+  if (version !== 'campaign-party-v1')
+    expect(
+      register.held.find(({ externalKey }) => externalKey === starknife),
+    ).toMatchObject({ missingNotices: ['PZO9000-2S'] });
+}
+
+describe('the gate on the register and stored notices only', () => {
+  it.skipIf(run.kind === 'skip')(
+    'campaign-party-v1: admits, holds, omits and fails the captured keys and requires the captured notices',
+    () => check(imports[0]!),
+    900_000,
+  );
+  it.skipIf(run.kind === 'skip')(
+    'campaign-mvp-v1: admits, holds, omits and fails the captured keys and requires the captured notices',
+    () => check(imports[1]!),
+    900_000,
+  );
+  it.skipIf(run.kind === 'skip')(
+    'the whole-corpus preview: admits, holds, omits and fails the captured keys and requires the captured notices',
+    () => check(imports[2]!),
+    900_000,
+  );
+});
+
+describe('a from-scratch build of the party scope', () => {
+  it.skipIf(run.kind === 'skip')(
+    'qualifies as before and requires the notices the register gate requires',
+    async () => {
+      if (run.kind === 'refuse') throw new Error(run.reason);
+      const checkouts = await pinnedCatalogCheckouts();
+      const directory = await mkdtemp(join(tmpdir(), 'register-only-party-'));
+      try {
+        const artifactPath = join(directory, 'release.json');
+        const failure = await runCatalogReleaseOperator({
+          args: [
+            'build',
+            '--number',
+            '1',
+            '--schema',
+            'character-sheet-v1',
+            '--calculation',
+            currentCalculationIdentity,
+            '--system',
+            checkouts.system,
+            '--content',
+            checkouts.content,
+            '--pcgen',
+            checkouts.pcgen ?? '',
+            '--artifact',
+            artifactPath,
+            '--scope',
+            'campaign-party-v1',
+          ],
+        }).then(
+          () => undefined,
+          (error: unknown) => String(error),
+        );
+        // The party's 25 failing rows (unmatched names, open races, held and
+        // omitted rows) leave it unqualified, as before; the artifact is written.
+        expect(failure).toContain(
+          'Scoped qualification FAILED for campaign-party-v1; artifact',
+        );
+        const report = JSON.parse(
+          await readFile(join(directory, 'release.scope.json'), 'utf8'),
+        ) as {
+          qualification: {
+            counts: Record<string, unknown>;
+            characters: { id: string; served: boolean }[];
+          };
+        };
+        expect(report.qualification.counts).toMatchObject({
+          rows: 955,
+          included: 934,
+          excepted: 2,
+          failed: 25,
+          failedByCause: {
+            'dependent-omitted': 8,
+            held: 13,
+            'race-open': 1,
+            unmatched: 3,
+            'unreviewed-notice': 0,
+          },
+        });
+        expect(
+          report.qualification.characters
+            .filter(({ served }) => served)
+            .map(({ id }) => id),
+        ).toEqual(['3', '4c', '10', '13']);
+        const release = await validateCatalogReleaseArtifact(
+          JSON.parse(await readFile(artifactPath, 'utf8')),
+        );
+        const requiredNotices = release.batches
+          .flat()
+          .find(
+            (row: ReleaseRow) =>
+              row.kind === 'legal' && row.key === 'requiredNotices',
+          )?.payload as string[];
+        expect(captured(requiredNotices)).toEqual(imports[0]!.requiredNotices);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+    900_000,
+  );
+});
