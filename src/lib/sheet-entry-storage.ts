@@ -1,3 +1,4 @@
+import { playStateSchema } from "./sheet-play";
 import { alignmentSchema } from "./character-sheet-prerequisite-schema";
 import { proficiencyCategories } from "./character-sheet-proficiencies";
 import { zodOutputToConvex } from "convex-helpers/server/zod4";
@@ -345,6 +346,10 @@ export const characterSheetEntryValidator = v.union(
   v.object({
     characterId: v.id("character"),
     kind: v.literal("base"),
+    play: v.optional(v.object({
+      revision: v.number(),
+      data: zodOutputToConvex(playStateSchema),
+    })),
     active: v.literal(true),
     catalogEntryId: v.id("catalogEntry"),
     state: v.object({
