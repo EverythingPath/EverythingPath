@@ -169,7 +169,7 @@ export function saveValues(
     rows: [...data.rows, ...retained].filter(
       ({ key, label, value }) =>
         key.startsWith('effect:') ||
-        label ||
+        Boolean(label) ||
         value !== (key.startsWith('stock:') ? 1 : 0),
     ),
   };

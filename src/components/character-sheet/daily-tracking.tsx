@@ -103,7 +103,7 @@ export function DailyTracking({ controller }: { controller: Controller }) {
             key={current.key}
             current={current}
             changed={live.key !== current.key}
-            companion={!!progression}
+            companion={Boolean(progression)}
             begin={() => {
               setDraft(current);
               setMessage('');

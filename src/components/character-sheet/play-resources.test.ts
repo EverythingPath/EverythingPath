@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { defaultAbilityScores } from '~/lib/character-sheet';
+import { defaultAbilityScores } from '../../lib/character-sheet';
 import { buildSheet } from './character-sheet-test-fixture';
 import { playForm, playResources, saveValues } from './play-resources';
 
