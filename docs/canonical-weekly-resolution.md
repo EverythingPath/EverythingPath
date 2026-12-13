@@ -37,7 +37,14 @@ one transaction.
 snapshot, baseline and adjusted plans, warnings, adjudication, final state and
 successor context. Embedded choice/event acknowledgements remain in the complete
 source. Every record is artifact format 2 with its source militia snapshot,
-stamped with the current Ruleset Version (`CANONICAL_WEEKLY_RULESET_VERSION`).
+stamped with the Ruleset Version it was resolved under: the current one
+(`CANONICAL_WEEKLY_RULESET_VERSION`, 9), or 10 (`COMPUTED_HIT_DICE_RULESET_VERSION`)
+once the deployment is under sheet authority with an activation that records it.
+The server chooses the version (`convex/lib/weeklyRulesetVersion.ts`) for the
+preview and Confirmation; it is not part of the reviewed source key, and a
+review under another version refuses at Confirmation. An exact repeat of a
+Confirmation returns its record under the version it recorded
+(`convex/weeklyRulesetVersion.integration.test.ts`).
 The artifact payloads stay loose JSON, so records confirmed under an earlier
 Ruleset Version stay readable when plan entry shapes change. The earlier
 format-1 extraction records and records without a source snapshot are no

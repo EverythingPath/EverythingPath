@@ -83,7 +83,9 @@ Setup carries the roster and individual team conditions, character Hit Dice,
 officer assignments and managers, settlements, assets and orders, persistent
 event targets/order, queued effects, bonuses, buyoff bookkeeping and explicit
 first-use/day/week context. Characters are selected from the campaign ledger;
-the server checks membership and the reviewed character facts. Numeric week
+the server checks membership and the reviewed character facts, including a
+Companion's unresolved scores (`unresolvedAbilities`, #423), which Setup
+offers and checks exactly as the live projection stores them. Numeric week
 position never determines whether Upkeep is skipped. The selected opening
 Phase View is local to the browser and does not move other players.
 

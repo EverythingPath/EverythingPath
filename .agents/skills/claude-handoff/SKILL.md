@@ -1,18 +1,12 @@
 ---
 name: claude-handoff
-description: Hand the current conversation off to a fresh background agent that picks up the work immediately.
+description: Transfer scoped work to a Claude background agent when the user explicitly requests that transfer.
 argument-hint: "What will the next session be used for?"
 disable-model-invocation: true
 ---
 
-Write a handoff summary of the current conversation so a fresh agent can continue the work. Instead of saving it, launch a background agent seeded with the summary as its prompt: `claude --bg --name "<descriptive name>" "<handoff summary>"`. It starts in the current working directory and returns immediately; the user manages it with `claude agents`.
+Use [handoff](../handoff/SKILL.md) to prepare a short, sanitized restart note. Include the requested scope, the current checkout and uncommitted changes, any other writer, and what the next agent should verify.
 
-Always pass `-n`/`--name` with a descriptive name (e.g. `--name "Fix login bug"`); it sets the display name shown in the job list, session picker, and terminal title.
+Use the host's supported background delegation mechanism with a descriptive title and the requested Claude provider. Check [runtime guidance](../orchestrate-spec/RUNTIMES.md) before transferring. Ensure only one agent edits the assigned files at a time. If the requested provider or background execution is unavailable, return the note and explain the limitation.
 
-Include a "suggested skills" section in the summary, naming which skills the next agent should call the Skill tool for.
-
-Do not duplicate content already captured in other artifacts (specs, plans, ADRs, issues, commits, diffs). Reference them by path or URL instead.
-
-Redact any sensitive information, such as API keys, passwords, or personally identifiable information, since the summary becomes the agent's prompt.
-
-If the user passed arguments, treat them as a description of what the next session will focus on and tailor the summary accordingly.
+Report where the work was transferred and what remains in progress. A successful launch confirms only that the work started.

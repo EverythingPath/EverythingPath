@@ -1,1 +1,3 @@
-Read [AGENTS.md](AGENTS.md) for repository guidance. Shared agent skills are in `.claude/skills` (the same files as `.agents/skills`).
+@AGENTS.md
+
+The project skills in `.claude/skills` and `.agents/skills` are the same files. Use the current project's instructions for implementation and review, including when resuming older work.
