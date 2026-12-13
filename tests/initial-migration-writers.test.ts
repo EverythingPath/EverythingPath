@@ -896,7 +896,7 @@ test('every registration has a class and only the fixture builders stay legacy-o
     operator: 16,
     readOnly: 2,
     retired: 33,
-    sheetCharacter: 91,
+    sheetCharacter: 92,
   });
   expect(inventory.filter(({ policy }) => policy === 'UNGATED')).toEqual([]);
   expect(
