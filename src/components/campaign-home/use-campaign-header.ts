@@ -99,6 +99,7 @@ export function useCampaignHeader(
     }
   }
 
+  // Safe cast: built from every entry of campaignHeaderFields.
   const fields = Object.fromEntries(
     campaignHeaderFields.map((field) => {
       const view = fieldView(state, saved, field);

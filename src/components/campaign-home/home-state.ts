@@ -16,7 +16,12 @@ export type HomeList =
   | { kind: 'unreachable' }
   | { kind: 'signed_out' }
   | { kind: 'no_organization' }
-  | { kind: 'no_access'; organization: Organization }
+  | {
+      kind: 'no_access';
+      organization: Organization;
+      /** This session saw the member's access, so it was lost (#710). */
+      hadAccess?: boolean;
+    }
   | { kind: 'failed'; organization: Organization }
   | { kind: 'ready'; organization: Organization; campaigns: Campaign[] };
 

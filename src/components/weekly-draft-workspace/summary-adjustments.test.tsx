@@ -11,6 +11,8 @@ import type {
   WeekReviewFacts,
 } from '~/components/week-review/review-facts';
 import { SummaryView } from './summary-view';
+import { AddAdjustment } from './summary-adjustments';
+import { adjustmentTargets } from './summary-adjustment-form';
 import { confirmControlFixture } from './confirm-control-test-helpers';
 import type { PhaseView } from './types';
 import type { LocalFormGuard } from './use-summary-forms';
@@ -321,8 +323,22 @@ test('[rules.P85.adjustment-kinds-forms] every kind card opens its form and save
 });
 
 test('[rules.P85.adjustment-new-cancel] a new form is a local decision until Cancel, which sends nothing and returns focus to its card', async () => {
-  const { edit, register } = setup(summary([]));
-  fireEvent.click(screen.getByRole('button', { name: 'Militia value' }));
+  const edit = vi.fn().mockResolvedValue('accepted');
+  const guard = memoryGuard();
+  const register = guard.set;
+  render(
+    <AddAdjustment
+      targets={adjustmentTargets(base)}
+      latest={() => []}
+      edit={edit}
+      guard={guard}
+      disabled={false}
+      localForms={[]}
+      removedDrafts={[]}
+    />,
+  );
+  const card = screen.getByRole('button', { name: 'Militia value' });
+  fireEvent.click(card);
   await waitFor(() =>
     expect(
       Object.entries(registrations(register)).find(([id]) =>
@@ -336,24 +352,122 @@ test('[rules.P85.adjustment-new-cancel] a new form is a local decision until Can
   fireEvent.change(form.getByRole('textbox', { name: 'Amount' }), {
     target: { value: '1.005' },
   });
-  await waitFor(() =>
+  // The error is on screen before its registration effect runs; Cancel in
+  // between would let that effect register the closed form again.
+  await waitFor(() => {
     expect(
       form.getByText('Use at most two decimal places (1 cp = 0.01 gp).'),
-    ).toBeVisible(),
-  );
+    ).toBeVisible();
+    expect(
+      Object.entries(registrations(register)).find(([id]) =>
+        id.startsWith('new-adjustment:'),
+      )?.[1],
+    ).toBe(
+      'New Militia value adjustment: fix the highlighted fields, then save or cancel.',
+    );
+  });
   // Malformed input stays exactly as typed.
   expect(form.getByRole('textbox', { name: 'Amount' })).toHaveValue('1.005');
+  expect(edit).not.toHaveBeenCalled();
   fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
   await waitFor(() =>
     expect(
       screen.queryByRole('form', { name: 'New Militia value adjustment' }),
     ).not.toBeInTheDocument(),
   );
-  expect(screen.getByRole('button', { name: 'Militia value' })).toHaveFocus();
+  expect(card).toHaveFocus();
   expect(
     Object.values(registrations(register)).every((value) => value === null),
   ).toBe(true);
   expect(edit).not.toHaveBeenCalled();
+});
+
+/**
+ * Resolves in the microtask after the commit that makes `check` true, before
+ * React's next Scheduler task (and so before that commit's passive effects
+ * when the Scheduler yields between them).
+ */
+function afterCommitWhere(check: () => boolean) {
+  return new Promise<void>((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!check()) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+  });
+}
+
+test('[rules.P85.adjustment-new-cancel-released] Cancel between a commit and its registration effect leaves the closed form unregistered', async () => {
+  const guard = memoryGuard();
+  const register = guard.set;
+  render(
+    <AddAdjustment
+      targets={adjustmentTargets(base)}
+      latest={() => []}
+      edit={vi.fn()}
+      guard={guard}
+      disabled={false}
+      localForms={[]}
+      removedDrafts={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Militia value' }));
+  await waitFor(() =>
+    expect(
+      Object.entries(registrations(register)).find(([id]) =>
+        id.startsWith('new-adjustment:'),
+      )?.[1],
+    ).toBe('New Militia value adjustment: save or cancel it.'),
+  );
+  const element = screen.getByRole('form', {
+    name: 'New Militia value adjustment',
+  });
+  const form = within(element);
+  // A loaded runner: every clock read moves 20 ms, so the Scheduler yields
+  // after each task, between the commit that shows the error and the
+  // passive effect that registers its message. The validation result
+  // arrives outside act, as the async resolver's does in the app.
+  const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  let now = performance.now();
+  const slow = vi
+    .spyOn(performance, 'now')
+    .mockImplementation(() => (now += 20));
+  const shown = afterCommitWhere(() =>
+    element.textContent.includes(
+      'Use at most two decimal places (1 cp = 0.01 gp).',
+    ),
+  );
+  try {
+    fireEvent.change(form.getByRole('textbox', { name: 'Amount' }), {
+      target: { value: '1.005' },
+    });
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+    await shown;
+  } finally {
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+    slow.mockRestore();
+  }
+  // The error's registration effect is still pending here.
+  expect(
+    Object.entries(registrations(register)).find(([id]) =>
+      id.startsWith('new-adjustment:'),
+    )?.[1],
+  ).toBe('New Militia value adjustment: save or cancel it.');
+  fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('form', { name: 'New Militia value adjustment' }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(
+    Object.values(registrations(register)).every((value) => value === null),
+  ).toBe(true);
 });
 
 test('[rules.P85.adjustment-single] one adjustment has no earlier/later controls', () => {

@@ -80,7 +80,11 @@ export function useEventEdits(
           entry.eventId === occurrence.eventId ? occurrence : entry,
         ),
       );
+      // Safe cast: zod's failed safeParse of the occurrence lists at least one
+      // issue.
       if (!parsed.success) return parsed.error.issues[0]!.message;
+      // Safe cast: the event tree failed eventTreeSchema, so its error holds
+      // the failing issue.
       if (!checked.success) return checked.error.issues[0]!.message;
       edit({ kind: 'event_occurrence', occurrence: parsed.data });
       return null;
@@ -116,10 +120,7 @@ export function useEventEdits(
       const index = entries.findIndex((entry) =>
         sameTarget(entry.target, target),
       );
-      const next = applyTargetPatch(
-        index >= 0 ? entries[index]! : { target },
-        patch,
-      );
+      const next = applyTargetPatch(entries[index] ?? { target }, patch);
       const targetChecks =
         index >= 0
           ? entries.flatMap((entry, position) =>
@@ -226,6 +227,8 @@ export function useEventEdits(
         const occurrence = current(eventId);
         if (!occurrence) return 'This event is not ready for its roll yet.';
         const next: Partial<OfficerCheck> = { ...occurrence.officerCheck };
+        // Safe cast: patch is an OfficerCheckPatch, so its own keys are its
+        // fields.
         for (const [key, value] of Object.entries(patch) as [
           keyof OfficerCheckPatch,
           unknown,
@@ -297,10 +300,14 @@ export function useEventEdits(
       /** A Rules Exception reason beside its subject (a reward). */
       saveException(exception: RulesException) {
         const parsed = rulesExceptionSchema.safeParse(exception);
-        if (!parsed.success)
-          return parsed.error.issues[0]!.path[0] === 'reason'
+        if (!parsed.success) {
+          // Safe cast: rulesExceptionSchema rejected the exception, so zod
+          // lists at least one issue.
+          const issue = parsed.error.issues[0]!;
+          return issue.path[0] === 'reason'
             ? 'A reason is required.'
-            : parsed.error.issues[0]!.message;
+            : issue.message;
+        }
         edit({ kind: 'rules_exception', exception: parsed.data });
         return null;
       },
@@ -320,6 +327,8 @@ export function useEventEdits(
           subjectId,
           outcome,
         });
+        // Safe cast: acknowledgementSchema rejected the outcome, and a zod
+        // failure always names its issue.
         if (!parsed.success) return parsed.error.issues[0]!.message;
         edit({ kind: 'acknowledge', acknowledgement: parsed.data });
         return null;
@@ -360,6 +369,8 @@ export function useEventEdits(
             reason,
           })),
         );
+        // Safe cast: the modifiers failed rawRollModifiersSchema, whose zod
+        // error carries the first failing issue.
         if (!parsed.success) return parsed.error.issues[0]!.message;
         return saveOccurrence({
           ...occurrence,

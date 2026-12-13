@@ -350,6 +350,7 @@ function allowanceFacts(
     rankActions: allowance.rankActions,
     strategist: allowance.strategistAssigned,
     changes: slots.flatMap((slot, index) =>
+      // Safe cast: the `index > 0` guard keeps slots[index - 1] in bounds.
       index > 0 && slot.allowance !== slots[index - 1]!.allowance
         ? [{ slotNumber: index + 1, allowance: slot.allowance }]
         : [],
@@ -438,6 +439,8 @@ export function activityView(
     },
     blockedActions: MILITIA_ACTIVITY_ACTION_IDS.filter(
       (actionId) =>
+        // Safe cast: actionRestrictions reads only the action id of this picker
+        // probe.
         actionRestrictions(draft, {
           actionId,
           choiceId: 'picker',
@@ -631,9 +634,7 @@ function slotFacts({
             roster.find((team) => team.teamId === choice.teamId)?.name ?? null,
         }
       : null,
-    check: choice
-      ? checkFacts(choice, projected, label)
-      : null,
+    check: choice ? checkFacts(choice, projected, label) : null,
     modifiers: choice
       ? recordedModifiers(choice, requirements, projected, label)
       : [],

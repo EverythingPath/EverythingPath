@@ -202,6 +202,8 @@ function PersistentEvent({
                   variant="link"
                   // Only navigates, so a locked week never disables it.
                   className="text-primary h-auto p-0 align-baseline underline underline-offset-4"
+                  // Safe cast: this button renders only in the
+                  // `event.endedBy ?` branch, and event is a fixed view prop.
                   onClick={() => openSource(event.endedBy!.link)}
                 >
                   Change it in {phaseLabels[event.endedBy.link.phase]}

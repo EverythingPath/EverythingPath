@@ -75,7 +75,9 @@ export function eventPanel(
   if (isRecurringFamily(type)) return recurringPanel(item, type, context);
   if (isResourceFamily(type)) return resourcePanel(item, type, context);
   if (type === 'raid') return raidPanel(item, context);
-  if (TEAM_FAMILIES.includes(type as TeamFamily))
+  const teamFamilies: readonly (string | null)[] = TEAM_FAMILIES;
+  if (teamFamilies.includes(type))
+    // Safe cast: TEAM_FAMILIES includes type (checked above).
     return teamPanel(item, type as TeamFamily, context);
   return null;
 }

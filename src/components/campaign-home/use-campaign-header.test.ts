@@ -1,8 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
+import type { FunctionReference } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Doc } from '@convex/_generated/dataModel';
 import { useCampaignHeader } from './use-campaign-header';
+import { convexNames } from '../../../tests/convex-names';
+import { api } from '@convex/_generated/api';
 
 type Deferred = {
   args: Record<string, unknown>;
@@ -19,16 +22,17 @@ function mutation(kind: 'description' | 'date') {
       sent[kind].push({ args, resolve, reject });
     });
 }
-vi.mock('@convex/_generated/api', () => ({
-  api: {
-    campaign: {
-      updateCampaignDescription: 'description',
-      updateCampaignInGameDate: 'date',
-    },
-  },
-}));
+const nameOf = convexNames({
+  description: api.campaign.updateCampaignDescription,
+  date: api.campaign.updateCampaignInGameDate,
+});
 vi.mock('convex/react', () => ({
-  useMutation: (name: 'description' | 'date') => mutation(name),
+  useMutation: (reference: FunctionReference<'mutation'>) => {
+    const name = nameOf(reference);
+    if (name !== 'description' && name !== 'date')
+      throw new Error(`Unexpected mutation ${name}`);
+    return mutation(name);
+  },
 }));
 
 const campaign = (patch: Partial<Doc<'campaign'>> = {}) =>

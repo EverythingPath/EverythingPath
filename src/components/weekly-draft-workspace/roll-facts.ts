@@ -84,7 +84,7 @@ export function rangeAdvisory(
 }
 // Narrows a projected event type string to the domain type for spec lookups.
 export function resolvedEventType(value: string | null): EventType | null {
-  return (EVENT_TYPES as readonly string[]).includes(value ?? '')
-    ? (value as EventType)
-    : null;
+  const types: readonly string[] = EVENT_TYPES;
+  // Safe cast: the cast branch only runs when EVENT_TYPES includes value.
+  return types.includes(value ?? '') ? (value as EventType) : null;
 }

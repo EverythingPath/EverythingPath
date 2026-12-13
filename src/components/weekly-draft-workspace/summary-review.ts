@@ -4,6 +4,7 @@ import type {
 } from '~/lib/canonical-weekly-resolution';
 import type { WeeklyDraft } from '~/lib/weekly-draft-contract';
 import type { WorkspaceSource } from '~/lib/weekly-workspace-source';
+import { COMPUTED_HIT_DICE_RULESET_VERSION } from '~/lib/ruleset-versions';
 import {
   appendNote,
   applyPlan,
@@ -401,12 +402,14 @@ function phaseItems(
     event: eventItems(views.event, phases?.event),
     persistent: persistentItems(views.persistent),
   };
+  // Safe cast: built from every phase in phaseOrder.
   return Object.fromEntries(
     phaseOrder.map((phase) => [
       phase,
       applyPlan(
         phase,
         skeletons[phase],
+        // Safe cast: each phase's plan holds that phase's PlanChange entries.
         (phases?.[phase].plan ?? []) as readonly PlanChange[],
         names,
         outcomes,
@@ -611,6 +614,7 @@ function addAdjustmentRequirements(
 }
 
 function sectionChips(phase: ReviewPhase, phases: Phases) {
+  // Safe cast: each phase's plan holds that phase's PlanChange entries.
   const plan = phases[phase].plan as readonly PlanChange[];
   if (phase !== 'event') return phaseChips(phase, plan);
   // Sabotage requests a Notoriety change the resolver keeps in 0–100.
@@ -704,7 +708,14 @@ function resultFacts(
   return {
     nextWeek: final?.week ?? draft.week + 1,
     complete: baseline !== null && final !== null,
-    rows: compareWeekStates({ now, baseline, final, names }),
+    rows: compareWeekStates({
+      now,
+      baseline,
+      final,
+      names,
+      includeRacialHitDice:
+        preview.rulesetVersion >= COMPUTED_HIT_DICE_RULESET_VERSION,
+    }),
   };
 }
 

@@ -23,7 +23,8 @@ export type MissionChoice = Extract<
 export function isMissionActionId(
   actionId: StagedActionChoice['actionId'],
 ): actionId is MissionActionId {
-  return (MISSION_ACTIONS as readonly string[]).includes(actionId);
+  const actions: readonly string[] = MISSION_ACTIONS;
+  return actions.includes(actionId);
 }
 export function isMissionChoice(
   choice: StagedActionChoice,

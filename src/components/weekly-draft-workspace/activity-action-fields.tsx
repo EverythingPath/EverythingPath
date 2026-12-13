@@ -166,8 +166,9 @@ function RecruitmentCheckFields({
   recorded: Choice<'recruit_team'>['recruitmentCheck'];
   context: FieldContext;
 }) {
+  // Safe cast: no check is chosen until the table picks one; the schema
+  // requires it before submit.
   const form = useForm({
-    // No check is chosen until the table picks one; the schema requires it.
     values: recorded
       ? { check: recorded.check, dc: String(recorded.dc) }
       : ({ dc: '' } as RecruitmentCheckForm),

@@ -30,9 +30,5 @@ export function isStaleEndingForm(
   const event = view.events.find(
     (entry) => entry.eventId === id.slice(prefix.length),
   );
-  return (
-    !event ||
-    event.endedBy !== null ||
-    basis !== endingFormBasis(event.decision)
-  );
+  return event?.endedBy !== null || basis !== endingFormBasis(event.decision);
 }

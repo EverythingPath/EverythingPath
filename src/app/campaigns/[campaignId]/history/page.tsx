@@ -1,44 +1,20 @@
 'use client';
-import { Suspense, useCallback, useMemo } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
 import { useCampaign } from '~/components/campaign-shell/campaign-context';
 import { useCampaignWeek } from '~/components/campaign-home/use-campaign-week';
 import { FinishedWeeksSkeleton } from '~/components/historical-week/finished-weeks-view';
-import { CanonicalHistoryScreen } from '~/components/historical-week/screen';
-import {
-  historyPath,
-  parseHistorySelection,
-  type HistorySelection,
-} from '~/lib/campaign-routes';
+import { HistoryHost } from '~/components/historical-week/history-host';
 
-// Week, record and audit paging live in the address so reload and browser
-// Back/Forward return to the same record within the same campaign.
-function HistoryHost() {
+function LiveCampaignHistory() {
   const { campaign } = useCampaign();
-  const params = useSearchParams();
-  const router = useRouter();
-  const selection = useMemo(() => parseHistorySelection(params), [params]);
-  const campaignId = campaign._id;
-  // The open week drives only the in-progress line and empty-state links.
-  const campaignWeek = useCampaignWeek(campaignId);
-  const select = useCallback(
-    (next: HistorySelection) => router.push(historyPath(campaignId, next)),
-    [campaignId, router],
-  );
-  return (
-    <CanonicalHistoryScreen
-      campaign={campaignId}
-      selection={selection}
-      select={select}
-      campaignWeek={campaignWeek}
-    />
-  );
+  const campaignWeek = useCampaignWeek(campaign._id);
+  return <HistoryHost campaignId={campaign._id} campaignWeek={campaignWeek} />;
 }
 
 export default function HistoryPage() {
   return (
     <Suspense fallback={<FinishedWeeksSkeleton />}>
-      <HistoryHost />
+      <LiveCampaignHistory />
     </Suspense>
   );
 }

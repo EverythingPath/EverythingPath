@@ -77,9 +77,14 @@ function check(label: string, total: number, dc: number, succeeded: boolean) {
   return `${label} ${total} vs DC ${dc} · ${outcome(succeeded)}`;
 }
 function acknowledgementOf(change: object): PlanAcknowledgement | null {
+  // Safe cast: a recorded change is an object; a missing acknowledgement reads
+  // undefined.
   const value = (change as { acknowledgement?: unknown }).acknowledgement;
   if (!value || typeof value !== 'object') return null;
+  // Safe cast: a non-null object whose fields are type-checked below.
   const ack = value as Partial<PlanAcknowledgement>;
+  // Safe cast: the cast branch only runs once every PlanAcknowledgement field
+  // is type-checked.
   return typeof ack.acknowledgementId === 'string' &&
     typeof ack.subjectId === 'string' &&
     typeof ack.outcome === 'string'
@@ -220,6 +225,8 @@ function settlementChangeText(
   change: Extract<ActivityChange, { kind: 'settlement' }>,
 ) {
   const { before, after } = change;
+  // Safe cast: after is a typed settlement snapshot, so its keys are its own
+  // fields.
   const fields = (Object.keys(after) as (keyof typeof after)[]).filter(
     (key) =>
       key !== 'settlementId' &&
@@ -533,7 +540,10 @@ function generic(
   phase: ReviewPhase,
   names: ReviewNames,
 ): Described {
+  // Safe cast: a recorded change is an object; kind is type-checked before use.
   const kind = (change as { kind?: unknown }).kind;
+  // Safe cast: only removes an optional field; the rest is described
+  // generically.
   const { acknowledgement: _ignored, ...rest } = change as {
     acknowledgement?: unknown;
   };
@@ -550,11 +560,19 @@ const describers: Record<
   ReviewPhase,
   (change: PlanChange, names: ReviewNames) => Described
 > = {
+  // Safe cast: the describers table is keyed by phase, so this one only gets
+  // upkeep changes.
   upkeep: (change, names) => describeUpkeep(change as UpkeepChange, names),
   activity: (change, names) =>
+    // Safe cast: the describers table is keyed by phase, so this one only gets
+    // activity changes.
     describeActivity(change as ActivityChange, names),
+  // Safe cast: the describers table is keyed by phase, so this one only gets
+  // event changes.
   event: (change, names) => describeEvent(change as EventChange, names),
   persistent: (change, names) =>
+    // Safe cast: the describers table is keyed by phase, so this one only gets
+    // persistent changes.
     describePersistent(change as PersistentChange, names),
 };
 

@@ -61,9 +61,12 @@ function weekState(value: Facts | undefined): ComparedState {
   };
 }
 
-function planEntries(effects: Facts | undefined, field: string) {
+function planEntries(
+  effects: Facts | undefined,
+  field: string,
+): readonly unknown[] | null {
   const value = effects?.[field];
-  return Array.isArray(value) ? (value as readonly unknown[]) : null;
+  return Array.isArray(value) ? value : null;
 }
 
 function findWeek(value: Facts | undefined) {
@@ -82,10 +85,12 @@ export function readRecordedWeek(
       (found, effects) => found ?? planEntries(effects, field),
       null,
     );
-  // Stored entries keep the shapes the typed plan had when recorded.
+  // Safe cast: stored entries keep the shapes the typed plan had when recorded.
   const plans = Object.fromEntries(
     phases.map((phase) => [phase, find(phase)]),
   ) as RecordedPlans;
+  // Safe cast: recorded Sabotage entries keep the SabotageFact shape they were
+  // written with.
   const sabotage = (find('sabotage') ?? []) as readonly SabotageFact[];
 
   const atConfirmation: ComparedState = {

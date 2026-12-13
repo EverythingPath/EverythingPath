@@ -1,4 +1,6 @@
-import type { LegalNotice, NoticeLink } from '~/lib/legal/legal-page-data';
+import type { LegalNotice } from '~/lib/catalog/legal-types';
+import type { NoticeLink } from '~/lib/legal/site-legal';
+import { LinkedText } from './linked-text';
 
 // Notice text is rendered as text with its line breaks kept; nothing is
 // trimmed or collapsed. Only a section's named link becomes an anchor, over
@@ -19,22 +21,5 @@ export function NoticeText({
         {link ? <LinkedText text={notice.text} link={link} /> : notice.text}
       </p>
     </div>
-  );
-}
-
-function LinkedText({ text, link }: { text: string; link: NoticeLink }) {
-  const at = text.indexOf(link.text);
-  if (at < 0) return text;
-  return (
-    <>
-      {text.slice(0, at)}
-      <a
-        href={link.href}
-        className="hover:text-primary focus-visible:ring-ring/50 rounded-sm underline underline-offset-4 outline-none focus-visible:ring-[3px]"
-      >
-        {link.text}
-      </a>
-      {text.slice(at + link.text.length)}
-    </>
   );
 }

@@ -18,6 +18,7 @@ import { signed } from './upkeep-parts';
 import type { OfficerCheckPatch } from './use-event-edits';
 import { WholeNumberField } from './whole-number-field';
 
+// Safe cast: rivalrySkillLabels is keyed by RivalrySkill.
 const skills = Object.entries(rivalrySkillLabels) as [RivalrySkill, string][];
 
 // An officer's own skill check made during the Event: the officer chosen on
@@ -134,6 +135,7 @@ export function EventOfficerCheck({
           <Select
             value={skill ?? ''}
             disabled={disabled}
+            // Safe cast: the options are the RivalrySkill keys of skills.
             onValueChange={(value) => chooseSkill(value as RivalrySkill)}
           >
             <SelectTrigger
