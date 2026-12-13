@@ -44,6 +44,8 @@ export const settlementActionTeams: Record<
  * Unfriendly. False while the reputation is unknown.
  */
 export function refugeReputationAllows(settlement: Settlement, week: number) {
+  // Safe cast: `projectSettlements` maps each settlement to one fact, and one
+  // settlement is passed.
   const { reputation } = projectSettlements(
     [{ ...settlement, refugeActivatedWeek: null, refugeActiveUntilWeek: null }],
     week,
@@ -78,6 +80,8 @@ export function resolveSettlementChoice(
   >,
 ) {
   if (!(staged.actionId in settlementActionTeams)) return false;
+  // Safe cast: settlementActionTeams holds the action id (checked above), so it
+  // is a settlement action choice.
   const choice = staged as Choice;
   const required = (key: string) =>
     result.requirements.push(`${choice.choiceId}:${key}`);
@@ -211,6 +215,8 @@ export function resolveSettlementChoice(
     change(result, choice, settlement, {
       ...settlement,
       reputation:
+        // Safe cast: `indexOf` is at least -1, so the clamped index stays
+        // within the five reputation levels.
         REPUTATION_LEVELS[
           Math.min(4, REPUTATION_LEVELS.indexOf(settlement.reputation) + 1)
         ]!,

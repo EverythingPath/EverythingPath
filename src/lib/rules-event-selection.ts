@@ -297,6 +297,7 @@ function selectReplacement(
   else
     selectOccurrence(
       context,
+      // Safe cast: this branch runs only when `children.length` is exactly 1.
       children[0]!,
       replacement.tree,
       replacement.inPlace,
@@ -390,6 +391,8 @@ function validateCandidate(
   });
   if (replacements.length !== 1)
     result.requirements.push(`${event.eventId}:replacement:1`);
+  // Safe cast: the `replacements.length !== 1` branch above leaves exactly one
+  // replacement here.
   else validateCandidate(context, guarantee, replacements[0]!);
 }
 
@@ -446,6 +449,8 @@ function selectChanceEvent(context: SelectionContext) {
       eventIds: roots.map((root) => root.eventId),
     });
     if (roots.length !== 1) result.requirements.push('event:root:1');
+    // Safe cast: the `roots.length !== 1` branch above leaves exactly one
+    // rolled root here.
     else selectOccurrence(context, roots[0]!, draft.event.occurrences);
   }
 }

@@ -3,6 +3,10 @@ import { TEAM_IDS, TEAM_STATUSES } from './militia-domain';
 import { identitySchema } from './weekly-draft-facts';
 import { getTeamManagerLimit } from './team-manager-rules';
 import { characterKindSchema } from './character-kind';
+import {
+  CANONICAL_WEEKLY_RULESET_VERSION,
+  COMPUTED_HIT_DICE_RULESET_VERSION,
+} from './ruleset-versions';
 
 export const OFFICER_ROLES = [
   'ambassador',
@@ -16,7 +20,7 @@ export const rosterPersonSchema = z.strictObject({
   characterId: identitySchema,
   // Stored mirror of the record kind.
   kind: characterKindSchema,
-  // An optional override; blank means the rules use the record's level.
+  // An optional override; blank means the rules compute the character's Hit Dice.
   hitDice: z.number().int().nonnegative().nullable(),
 });
 export const rosterTeamSchema = z.strictObject({
@@ -89,12 +93,23 @@ export const canonicalRosterSchema = canonicalRosterDataSchema.superRefine(
 export type CanonicalRoster = z.infer<typeof canonicalRosterSchema>;
 
 // A roster person's Hit Dice: the explicit override, zero included, or else
-// the character record's level.
+// Prepared progression may replace baseline HD; its actual total takes precedence.
 export function getEffectiveHitDice(
   person: Pick<CanonicalRoster['people'][number], 'hitDice'>,
-  character: { level: number },
+  character: {
+    level: number;
+    racialHitDice?: number;
+    actualHitDice?: number | null;
+  },
+  rulesetVersion = CANONICAL_WEEKLY_RULESET_VERSION,
 ) {
-  return person.hitDice ?? character.level;
+  if (person.hitDice !== null) return person.hitDice;
+  if (rulesetVersion < COMPUTED_HIT_DICE_RULESET_VERSION)
+    return character.level;
+  if (character.actualHitDice === null) return null;
+  return (
+    character.actualHitDice ?? character.level + (character.racialHitDice ?? 0)
+  );
 }
 export type RosterCharacter = {
   characterId: string;
@@ -112,15 +127,6 @@ export type RosterWarning = {
   /** The roster person a per-person warning concerns. */
   characterId?: string;
 };
-export function rosterWarnings(
-  roster: CanonicalRoster,
-  characters: RosterCharacter[],
-  maxTeams: number,
-) {
-  return rosterWarningDescriptors(roster, characters, maxTeams).map(
-    (warning) => warning.message,
-  );
-}
 export function rosterWarningDescriptors(
   roster: CanonicalRoster,
   characters: RosterCharacter[],

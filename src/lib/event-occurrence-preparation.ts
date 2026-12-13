@@ -132,6 +132,7 @@ function insert(tree: Event[], event: Event) {
   const family = new Set([parentId]);
   let last = tree.findIndex((entry) => entry.eventId === parentId);
   for (let index = last + 1; index < tree.length; index++) {
+    // Safe cast: the loop bound `index < tree.length` keeps `index` in range.
     const entry = tree[index]!;
     if (
       'parentEventId' in entry.origin &&
@@ -213,6 +214,9 @@ export function planEventTopology(
       added.push(blank.eventId);
       if (owner === null) event = insert(event, blank);
       else {
+        // Safe cast: a non-null owner names a slot's guarantee or manipulation
+        // choice (only those carry candidates), and `candidates` holds every
+        // such choice of the draft's slots.
         const tree = candidates.get(owner.choiceId)!;
         tree.events = insert(tree.events, blank);
       }
@@ -230,6 +234,8 @@ export function planEventTopology(
       choiceId: choice.choiceId,
       choice: {
         ...choice,
+        // Safe cast: `candidates` holds every candidate choice of these same
+        // slots, and `isCandidateChoice` passed above.
         candidates: candidates.get(choice.choiceId)!.events,
       },
     });
@@ -325,7 +331,7 @@ export function removableEventOccurrence(
     return null;
   const remaining = tree.filter((entry) => !family.has(entry.eventId));
   if (!owner) return { kind: 'event_tree', occurrences: remaining };
-  const choice = slot!.choice!;
+  const choice = slot?.choice;
   // A surplus candidate is never the chosen one: choosing it keeps it.
   if (
     !isCandidateChoice(choice) ||

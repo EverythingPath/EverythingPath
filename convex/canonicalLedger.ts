@@ -1,3 +1,4 @@
+import { readSelectedCanonicalMilitiaState } from './lib/selectedCanonicalMilitiaState';
 import { ConvexError, v } from 'convex/values';
 import { z } from 'zod';
 import { zodOutputToConvex } from 'convex-helpers/server/zod4';
@@ -27,10 +28,7 @@ export const read = query({
   }),
   handler: async (ctx, args) => {
     await requireScope(ctx, args);
-    const source = await ctx.db
-      .query('canonicalMilitiaState')
-      .withIndex('by_militiaId', (q) => q.eq('militiaId', args.militiaId))
-      .unique();
+    const source = await readSelectedCanonicalMilitiaState(ctx, args.militiaId);
     const draft = await readOpenDraft(ctx, args);
     if (!source || !draft) throw new ConvexError('Militia week unavailable');
     const { persistentPhaseEligible: _eligibility, ...context } = draft.context;
@@ -61,10 +59,7 @@ export const save = campaignMutation({
       .min(1, 'Explain the correction')
       .max(2000)
       .parse(args.reason);
-    const source = await ctx.db
-      .query('canonicalMilitiaState')
-      .withIndex('by_militiaId', (q) => q.eq('militiaId', args.militiaId))
-      .unique();
+    const source = await readSelectedCanonicalMilitiaState(ctx, args.militiaId);
     if (
       source?.campaignId !== args.campaignId ||
       source.revision !== args.expectedRevision
@@ -97,20 +92,23 @@ export const save = campaignMutation({
       throw new ConvexError(
         'Keep the current character records; edit them in the character ledger.',
       );
-    const revision = source.revision + 1;
+    const storedRevision = source.storedRevision + 1;
+    const effectiveRevision = source.revision + 1;
     await ctx.db.patch('canonicalMilitiaState', source._id, {
       snapshot: await withCurrentRecordKinds(ctx, args.campaignId, snapshot),
-      revision,
+      revision: storedRevision,
     });
     await ctx.db.insert('canonicalSourceCorrection', {
       campaignId: args.campaignId,
       militiaId: args.militiaId,
       expectedRevision: args.expectedRevision,
-      revision,
+      revision: effectiveRevision,
       reason,
+      // Safe cast: requireScope at the top of this handler throws unless the
+      // caller's identity is an organization member, so it is present here.
       actor: (await ctx.auth.getUserIdentity())!.tokenIdentifier,
       createdAt: Date.now(),
     });
-    return revision;
+    return effectiveRevision;
   },
 });

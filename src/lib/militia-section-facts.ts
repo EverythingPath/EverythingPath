@@ -591,6 +591,7 @@ export function officerFacts(
 export function rosterFacts(
   snapshot: Snapshot,
   characters: CharacterNames,
+  rulesetVersion?: number,
 ): EntryFacts {
   const names = namer(snapshot, characters);
   const entries = snapshot.roster.people.map((person) => {
@@ -603,8 +604,13 @@ export function rosterFacts(
     const teams = snapshot.roster.teams
       .filter((team) => team.managerCharacterId === person.characterId)
       .map((team) => team.name);
+    const effectiveHitDice = character
+      ? getEffectiveHitDice(person, character, rulesetVersion)
+      : null;
     const hitDice = character
-      ? String(getEffectiveHitDice(person, character))
+      ? effectiveHitDice === null
+        ? 'Unresolved'
+        : String(effectiveHitDice)
       : 'Not recorded';
     return {
       key: person.characterId,

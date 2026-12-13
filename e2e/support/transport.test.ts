@@ -3,12 +3,9 @@ import type { Page, WebSocketRoute } from '@playwright/test';
 import { expect, test, vi } from 'vitest';
 import { controlTransport } from './transport';
 
-async function transport() {
+async function transport(convexUrl = 'https://preview.convex.cloud') {
   const page = { routeWebSocket: vi.fn<Page['routeWebSocket']>() };
-  const control = await controlTransport(
-    page as unknown as Page,
-    'https://preview.convex.cloud',
-  );
+  const control = await controlTransport(page as unknown as Page, convexUrl);
   const [matches, connect] = page.routeWebSocket.mock.calls[0]!;
   if (typeof matches !== 'function') throw new Error('Expected URL predicate');
   async function connection() {
@@ -49,6 +46,19 @@ const mutation = (requestId: number) =>
   JSON.stringify({ type: 'Mutation', requestId });
 const response = (requestId: number) =>
   JSON.stringify({ type: 'MutationResponse', requestId });
+
+test('local fault injection intercepts only the bound ws origin', async () => {
+  const wire = await transport('http://127.0.0.1:3210');
+  expect(wire.matches(new URL('ws://127.0.0.1:3210/api/sync'))).toBe(true);
+  expect(wire.matches(new URL('ws://127.0.0.1:3212/api/sync'))).toBe(false);
+  expect(wire.matches(new URL('wss://127.0.0.1:3210/api/sync'))).toBe(false);
+  const fault = wire.next('delay-request');
+  wire.request(mutation(10));
+  expect(fault.observed()).toBe(true);
+  expect(wire.toServer).not.toHaveBeenCalled();
+  fault.release();
+  expect(wire.toServer).toHaveBeenCalledWith(mutation(10));
+});
 
 test('only the configured secure host is intercepted and ordinary frames pass unchanged', async () => {
   const wire = await transport();

@@ -1,4 +1,5 @@
 import type { DeploymentFixture, Resources } from '../fixtures/catalog';
+
 export const resources: Resources = {
   version: 1,
   team: 'test-team',
@@ -54,36 +55,23 @@ export const safeEnvironment = {
   CLERK_SECRET_KEY: 'sk_test_fixture',
   CONVEX_DEPLOY_KEY: 'preview:test-team:test-project|secret',
 };
+// A cohort capability in the generated form: 32 bytes, base64url.
+export const workerCapability = 'Tm90LWEtcmVhbC1zZWNyZXQtanVzdC10ZXN0LWRhdGE';
+export const fixtureSession = '6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4';
 export const deploymentFixture: DeploymentFixture = {
   version: 1,
   namespace: resources.previewName,
   convexUrl: 'https://quiet-otter-123.convex.cloud',
   clerkHost: resources.clerkHost,
   productionConvexUrls: resources.production.convexUrls,
+  session: fixtureSession,
   workers: resources.workers.map((worker) => ({
     ...worker,
-    cases: {
-      smoke: 'a'.repeat(64),
-      isolation: 'b'.repeat(64),
-      existingMilitia: 'd'.repeat(64),
-      characterLedger: 'c'.repeat(64),
-      completeWeek: 'e'.repeat(64),
-      canonicalPersistence: 'c'.repeat(64),
-      realtimeActionSlot: 'f'.repeat(64),
-      workspaceUpkeep: '1'.repeat(64),
-      workspaceNotoriety: '2'.repeat(64),
-      workspaceRecovery: '3'.repeat(64),
-      workspacePersistent: '4'.repeat(64),
-      workspaceConfirmation: '5'.repeat(64),
-      workspaceUpkeepLayout: '0'.repeat(64),
-      workspaceEventReview: 'ab'.repeat(32),
-      workspaceActivity: 'a'.repeat(64),
-      workspaceSettlementTouch: 'cd'.repeat(32),
-      workspaceDrillRolls: 'ef'.repeat(32),
-      workspaceRecoveryActivity: '12'.repeat(32),
-      campaignHome: '6'.repeat(64),
-      campaignSections: '7'.repeat(64),
-      weekLinks: '9'.repeat(64),
-    },
+    capability: workerCapability,
   })),
+};
+/** What a test's fixture scope presents for cohort worker-0. */
+export const fixtureCredentials = {
+  session: fixtureSession,
+  token: workerCapability,
 };

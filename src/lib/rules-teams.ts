@@ -52,11 +52,16 @@ export function projectTeams(
           maxTeams,
           managedTeams,
           bonus: getTeamManagerCharismaBonus(character.charisma),
+          // The bonus reads Charisma; a check that adds it requires it first.
+          isCharismaUnresolved:
+            character.unresolvedAbilities?.includes('charisma') ?? false,
         },
       ];
     }),
   );
   const projected = roster.teams.map((team) => {
+    // Safe cast: the roster schema limits `teamType` to TEAM_IDS, and the team
+    // table defines every one of them.
     const definition = teams.find((x) => x.id === team.teamType)!;
     const manager = team.managerCharacterId
       ? (managers.get(team.managerCharacterId) ?? null)

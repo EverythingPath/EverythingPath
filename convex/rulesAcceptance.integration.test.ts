@@ -1,13 +1,17 @@
 import { weeklyDraftDataSchema } from '../src/lib/weekly-draft-contract';
 // @vitest-environment edge-runtime
-import { expect, test, vi } from 'vitest';
+import { beforeAll, expect, test, vi } from 'vitest';
+import { refuseRepeatedPaginatedQueries } from '../tests/convex-paginated-queries';
 import { convexTest } from 'convex-test';
 import { build } from 'vite';
 import { createContext, runInContext } from 'node:vm';
 import { resolve } from 'node:path';
 import schema from './schema';
 import { api, internal } from './_generated/api';
-import { deploymentFixture } from '../e2e/support/test-data';
+import {
+  deploymentFixture,
+  fixtureCredentials,
+} from '../e2e/support/test-data';
 import { acceptanceViews } from '../tests/rules/acceptance-browser-entry';
 import { compoundAcceptanceFixture } from '../tests/rules/compound-acceptance-fixture';
 import {
@@ -18,12 +22,13 @@ import { activityAcceptanceFixtures } from '../tests/rules/activity-acceptance-f
 import { eventAcceptanceFixtures } from '../tests/rules/event-acceptance-fixtures';
 
 const modules = import.meta.glob('./**/*.ts');
+beforeAll(() => refuseRepeatedPaginatedQueries(schema, modules));
 const scope = {
   namespace: deploymentFixture.namespace,
   version: 1,
   workerKey: 'worker-0',
   caseKey: 'canonicalPersistence' as const,
-  token: 'c'.repeat(64),
+  ...fixtureCredentials,
 };
 
 test('[rules.GATE.projection-parity] shared canonical fixtures retain every Phase View and full committed outcome through browser and authenticated Convex boundaries', async () => {

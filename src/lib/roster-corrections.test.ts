@@ -364,4 +364,20 @@ describe('Assign candidates', () => {
       candidates('strategist').find((c) => c.characterId === 'bren')!.detail,
     ).toBe("Doesn't stack with Kess");
   });
+
+  it('previews an unresolved role ability as unknown, never as a partial score', () => {
+    const value = snapshot();
+    value.roster.people.push({ characterId: 'nara', kind: 'npc', hitDice: 4 });
+    value.characters[3] = {
+      ...facts('nara', { level: 4, strength: 20 }),
+      unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
+    };
+    const nara = (role: Parameters<typeof candidates>[0]) =>
+      candidates(role, value).find((c) => c.characterId === 'nara')!.detail;
+    expect(nara('spymaster')).toBe(
+      'Dex unresolved → Secrecy bonus needs Dexterity (currently no Secrecy bonus)',
+    );
+    // Bren's +4 still applies; Nara's partial Str 20 never reads as +5.
+    expect(nara('marshal')).toBe('Str unresolved: no change from Security +4');
+  });
 });

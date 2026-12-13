@@ -1,9 +1,54 @@
 import { expect, test } from 'vitest';
 import {
   canonicalRosterSchema,
-  rosterWarnings,
+  getEffectiveHitDice,
   rosterWarningDescriptors,
 } from './canonical-roster';
+
+test.each([
+  { rulesetVersion: 9, expected: 5 },
+  { rulesetVersion: 10, expected: 8 },
+  { rulesetVersion: 11, expected: 8 },
+])(
+  'Hit Dice use the selected weekly rules at version $rulesetVersion',
+  ({ rulesetVersion, expected }) => {
+    const character = { level: 5, racialHitDice: 3 };
+    expect(
+      getEffectiveHitDice({ hitDice: null }, character, rulesetVersion),
+    ).toBe(expected);
+    expect(getEffectiveHitDice({ hitDice: 0 }, character, rulesetVersion)).toBe(
+      0,
+    );
+    expect(getEffectiveHitDice({ hitDice: 7 }, character, rulesetVersion)).toBe(
+      7,
+    );
+    expect(
+      getEffectiveHitDice({ hitDice: null }, { level: 5 }, rulesetVersion),
+    ).toBe(5);
+  },
+);
+
+test('unversioned current Hit Dice retain version 9 behavior until cutover', () => {
+  expect(
+    getEffectiveHitDice({ hitDice: null }, { level: 5, racialHitDice: 3 }),
+  ).toBe(5);
+});
+
+test('prepared Hit Dice use the Companion actual total and preserve explicit zero over unresolved advancement', () => {
+  const character = { level: 2, racialHitDice: 4, actualHitDice: 8 };
+  expect(getEffectiveHitDice({ hitDice: null }, character, 10)).toBe(8);
+  expect(getEffectiveHitDice({ hitDice: null }, character, 9)).toBe(2);
+  const unresolved = { ...character, actualHitDice: null };
+  expect(getEffectiveHitDice({ hitDice: null }, unresolved, 10)).toBe(null);
+  expect(getEffectiveHitDice({ hitDice: 0 }, unresolved, 10)).toBe(0);
+  expect(
+    getEffectiveHitDice(
+      { hitDice: null },
+      { ...character, actualHitDice: 0 },
+      10,
+    ),
+  ).toBe(0);
+});
 
 test('[roster.identities] repeated teams keep independent conditions, exemptions and managers', () => {
   const roster = canonicalRosterSchema.parse({
@@ -41,11 +86,11 @@ test('[roster.identities] repeated teams keep independent conditions, exemptions
     ['second', 'missing', true],
   ]);
   expect(
-    rosterWarnings(
+    rosterWarningDescriptors(
       roster,
       [{ characterId: 'alice', name: 'Alice', charisma: 10, isActive: true }],
       1,
-    ),
+    ).map((warning) => warning.message),
   ).toEqual(['Alice manages 2 teams; the normal limit is 1.']);
 });
 
@@ -99,17 +144,27 @@ test('[roster.limits] reward exemptions and held roles affect warnings without d
   const characters = [
     { characterId: 'a', name: 'A', charisma: 18, isActive: true },
   ];
-  expect(rosterWarnings(roster, characters, 2)).toEqual([
+  expect(
+    rosterWarningDescriptors(roster, characters, 2).map(
+      (warning) => warning.message,
+    ),
+  ).toEqual([
     '3 teams count toward the normal limit of 2.',
     'A manages 3 teams; the normal limit is 1.',
   ]);
   roster.teams[0]!.rewardCapExempt = true;
   // An NPC's kind never makes an Officer; holding a role does.
-  expect(rosterWarnings(roster, characters, 2)).toEqual([
-    'A manages 3 teams; the normal limit is 1.',
-  ]);
+  expect(
+    rosterWarningDescriptors(roster, characters, 2).map(
+      (warning) => warning.message,
+    ),
+  ).toEqual(['A manages 3 teams; the normal limit is 1.']);
   roster.officers = [{ role: 'marshal', characterId: 'a' }];
-  expect(rosterWarnings(roster, characters, 2)).toEqual([]);
+  expect(
+    rosterWarningDescriptors(roster, characters, 2).map(
+      (warning) => warning.message,
+    ),
+  ).toEqual([]);
   expect(roster.teams).toHaveLength(3);
 });
 
@@ -138,9 +193,9 @@ test('[roster.role-limits] adding or removing an NPC’s last role raises or low
     { characterId: 'b', name: 'B', charisma: 17, isActive: true },
   ];
   const limits = () =>
-    rosterWarnings(roster, characters, 5).filter((warning) =>
-      warning.includes('normal limit'),
-    );
+    rosterWarningDescriptors(roster, characters, 5)
+      .map((warning) => warning.message)
+      .filter((warning) => warning.includes('normal limit'));
   expect(limits()).toEqual([]);
   roster.officers = [{ role: 'marshal', characterId: 'a' }];
   expect(limits()).toEqual([]);
@@ -198,7 +253,4 @@ test('[roster.warning-targets] structured warnings name their roster list and th
       characterId: 'b',
     },
   ]);
-  expect(rosterWarnings(roster, characters, 3)).toEqual(
-    warnings.map((warning) => warning.message),
-  );
 });

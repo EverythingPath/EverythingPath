@@ -1,17 +1,22 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { refuseRepeatedPaginatedQueries } from '../tests/convex-paginated-queries';
 import schema from './schema';
 import { api, internal } from './_generated/api';
-import { deploymentFixture } from '../e2e/support/test-data';
+import {
+  deploymentFixture,
+  fixtureCredentials,
+} from '../e2e/support/test-data';
 import { newMilitiaSetup } from '../src/lib/canonical-setup';
 const modules = import.meta.glob('./**/*.ts');
+beforeAll(() => refuseRepeatedPaginatedQueries(schema, modules));
 const scope = {
   namespace: deploymentFixture.namespace,
   version: 1,
   workerKey: 'worker-0',
   caseKey: 'canonicalPersistence' as const,
-  token: 'c'.repeat(64),
+  ...fixtureCredentials,
 };
 beforeEach(() => {
   vi.stubEnv('E2E_ENABLED', 'true');

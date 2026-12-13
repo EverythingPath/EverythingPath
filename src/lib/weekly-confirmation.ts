@@ -8,21 +8,17 @@ import {
   acceptedWeeklyPreviewSchema,
   type ConfirmationOperation,
 } from './weekly-confirmation-contract';
-import {
-  weeklyDraftDataSchema,
-  type WeeklyDraft,
-} from './weekly-draft-contract';
-import type { UpkeepSnapshot } from './rules-upkeep';
+import { weeklyDraftDataSchema } from './weekly-draft-contract';
+
+/** The draft, its source militia and the version the deployment uses. */
+type WeeklySource = Parameters<typeof projectWeeklyDraft>[0];
 
 export function acceptedWeeklyPreview(
-  draft: WeeklyDraft,
-  snapshot: UpkeepSnapshot,
+  source: WeeklySource,
   sourceRevision: number,
 ) {
-  const preview = projectWeeklyDraft({
-    revision: draft,
-    militiaSnapshot: snapshot,
-  });
+  const draft = source.revision;
+  const preview = projectWeeklyDraft(source);
   return acceptedWeeklyPreviewSchema.parse({
     origin: 'accepted',
     reviewed: {
@@ -40,13 +36,13 @@ export function acceptedWeeklyPreview(
   });
 }
 export function prepareWeeklyConfirmation(
-  draft: WeeklyDraft,
-  snapshot: UpkeepSnapshot,
+  source: WeeklySource,
   sourceRevision: number,
   operation: ConfirmationOperation,
 ) {
+  const draft = source.revision;
   const result = resolveReviewedWeeklyDraft(
-    { revision: draft, militiaSnapshot: snapshot },
+    source,
     operation.reviewed.sourceKey,
   );
   if (

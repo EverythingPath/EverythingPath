@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { expectVisibleControlsFit } from './control-geometry';
 import { savePrivate } from './process';
 import {
   expectBoundedWeekHost,
-  expectControlsFit,
   expectNoHorizontalOverflow,
   expectReachable,
 } from './responsive-shell';
@@ -98,7 +98,7 @@ export async function reviewEventLayout(page: Page, artifactDirectory: string) {
       occurrenceField(page, 'What happened'),
     ])
       await expectReachable(page, control);
-    await expectControlsFit(
+    await expectVisibleControlsFit(
       section.locator('button, input, textarea'),
       name,
       width,
@@ -174,7 +174,7 @@ export async function reviewSummaryLayout(
       await expectReachable(page, target);
     // The pinned Confirm counts the warning listed above.
     expect(await expectPinnedConfirm(page)).toBeGreaterThanOrEqual(1);
-    await expectControlsFit(
+    await expectVisibleControlsFit(
       page.locator('main').locator('button, input, textarea'),
       name,
       width,

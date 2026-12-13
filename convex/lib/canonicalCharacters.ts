@@ -1,9 +1,22 @@
+import { characterNotFound } from '../../src/lib/character-not-found';
+import { characterSheetSubject } from '../../src/lib/character-sheet-availability';
+import { isCharacterSheetAvailable } from './characterSheetAvailability';
+import {
+  readSelectedCatalogBoundary,
+  readSelectedCharacterFacts,
+} from './catalogReleaseBoundary';
+import { readSelectedCanonicalMilitiaState } from './selectedCanonicalMilitiaState';
 import { ConvexError, v } from 'convex/values';
+import { markCatalogImpactDirty } from './catalogReleaseImpact';
+import { calculateMilitiaCharacterFacts } from './militiaCharacterFacts';
 import { zodOutputToConvex } from 'convex-helpers/server/zod4';
 import type { MutationCtx } from '../_generated/server';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { militiaSetupSchema } from '../../src/lib/canonical-setup';
-import { militiaSnapshotSchema } from '../../src/lib/canonical-weekly-source';
+import {
+  militiaSnapshotSchema,
+  weeklySourceKey,
+} from '../../src/lib/canonical-weekly-source';
 import {
   mirrorRosterKinds,
   normalizeCharacterKind,
@@ -14,30 +27,58 @@ import {
 export async function updateCanonicalCharacter(
   ctx: MutationCtx,
   characterId: Id<'character'>,
+  preparedSheet?: Parameters<typeof calculateMilitiaCharacterFacts>[2],
 ) {
   const character = await ctx.db.get('character', characterId);
-  if (!character) throw new ConvexError('Character not found');
-  const militia = await ctx.db
-    .query('militia')
-    .withIndex('by_campaign', (q) => q.eq('campaignId', character.campaignId))
-    .unique();
-  if (!militia) return;
-  const source = await ctx.db
-    .query('canonicalMilitiaState')
-    .withIndex('by_militiaId', (q) => q.eq('militiaId', militia._id))
-    .unique();
+  if (!character) throw new ConvexError(characterNotFound);
+  if (character.sheetMode) await markCatalogImpactDirty(ctx, characterId);
+  await updateCanonicalCharacterFacts(ctx, character, preparedSheet);
+}
+
+/**
+ * `updateCanonicalCharacter` without marking the Character for the catalog
+ * impact run: writes only the facts that differ from those stored.
+ */
+export async function updateCanonicalCharacterFacts(
+  ctx: MutationCtx,
+  character: Doc<'character'>,
+  preparedSheet?: Parameters<typeof calculateMilitiaCharacterFacts>[2],
+) {
+  const characterId = character._id;
+  const facts = await calculateMilitiaCharacterFacts(
+    ctx,
+    character,
+    preparedSheet,
+    { trustedLinkedInputs: true },
+  );
+  if (character.sheetMode) {
+    const {
+      characterId: _characterId,
+      isActive: _isActive,
+      ...permanentFacts
+    } = facts;
+    const sheetPermanentFacts = {
+      ...permanentFacts,
+      racialHitDice: facts.racialHitDice ?? 0,
+    };
+    if (
+      weeklySourceKey(character.sheetPermanentFacts ?? null) !==
+      weeklySourceKey(sheetPermanentFacts)
+    )
+      await ctx.db.patch('character', characterId, { sheetPermanentFacts });
+  }
+  const campaignId = character.campaignId;
+  const militia = campaignId
+    ? await ctx.db
+        .query('militia')
+        .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
+        .unique()
+    : null;
+  const source = militia
+    ? await readSelectedCanonicalMilitiaState(ctx, militia._id)
+    : null;
+  const previousFacts = await publishLiveCharacterFacts(ctx, character, facts);
   if (!source) return;
-  const facts = {
-    characterId,
-    level: character.level,
-    strength: character.strength,
-    dexterity: character.dexterity,
-    constitution: character.constitution,
-    intelligence: character.intelligence,
-    wisdom: character.wisdom,
-    charisma: character.charisma,
-    isActive: character.isActive,
-  };
   const characters = source.snapshot.characters.some(
     (c) => c.characterId === characterId,
   )
@@ -47,19 +88,73 @@ export async function updateCanonicalCharacter(
     : [...source.snapshot.characters, facts];
   // The record owns the kind: its roster mirror follows in the same write.
   const kind = character.kind;
+  const roster = {
+    ...source.snapshot.roster,
+    people: source.snapshot.roster.people.map((p) =>
+      p.characterId === characterId ? { ...p, kind } : p,
+    ),
+  };
+  const priorCharacters = source.snapshot.characters.map((row) =>
+    row.characterId === characterId && previousFacts
+      ? previousFacts.facts
+      : row,
+  );
+  if (
+    weeklySourceKey(characters) === weeklySourceKey(priorCharacters) &&
+    weeklySourceKey(roster) === weeklySourceKey(source.snapshot.roster)
+  )
+    return;
   await ctx.db.patch('canonicalMilitiaState', source._id, {
-    revision: source.revision + 1,
+    revision: source.storedRevision + 1,
     snapshot: {
       ...source.snapshot,
       characters,
-      roster: {
-        ...source.snapshot.roster,
-        people: source.snapshot.roster.people.map((p) =>
-          p.characterId === characterId ? { ...p, kind } : p,
-        ),
-      },
+      roster,
     },
   });
+}
+
+async function publishLiveCharacterFacts(
+  ctx: MutationCtx,
+  character: Doc<'character'>,
+  facts: Awaited<ReturnType<typeof calculateMilitiaCharacterFacts>>,
+) {
+  if (!character.sheetMode) return null;
+  const campaign = character.campaignId
+    ? await ctx.db.get('campaign', character.campaignId)
+    : null;
+  // Ordinary data reads the selected Catalog Release once sheets hold the
+  // statistics; before that only fixture and demo sheets do.
+  if (
+    !(await isCharacterSheetAvailable(
+      ctx,
+      characterSheetSubject(character, campaign),
+    ))
+  )
+    return null;
+  const boundary = await readSelectedCatalogBoundary(ctx);
+  const previousFacts = await readSelectedCharacterFacts(
+    ctx,
+    character._id,
+    boundary,
+  );
+  const existingFacts = await ctx.db
+    .query('catalogCharacterFacts')
+    .withIndex('by_characterId', (q) => q.eq('characterId', character._id))
+    .unique();
+  const record = {
+    characterId: character._id,
+    facts: { ...facts, characterId: character._id },
+    generation: previousFacts?.generation ?? 0,
+    releaseNumber: boundary.control?.releaseNumber ?? null,
+  };
+  if (existingFacts) {
+    const { _id, _creationTime, ...stored } = existingFacts;
+    // Equal facts leave the live projection, and every reader, untouched.
+    if (weeklySourceKey(stored) !== weeklySourceKey(record))
+      await ctx.db.replace('catalogCharacterFacts', _id, record);
+  } else await ctx.db.insert('catalogCharacterFacts', record);
+  return previousFacts;
 }
 
 // A live source about to be written, with every roster kind resolved against

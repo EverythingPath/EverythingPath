@@ -22,9 +22,9 @@ type Path = string[];
 type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields =>
   z.record(z.string(), z.unknown()).parse(value ?? {});
-function changedFields(base: Fields, next: Fields): Path[] {
+function changedFields(base: Fields, next: Fields): [string, ...string[]][] {
   return [...new Set([...Object.keys(base), ...Object.keys(next)])].flatMap(
-    (key) => {
+    (key): [string, ...string[]][] => {
       if (key === 'rolls')
         return changedFields(fields(base.rolls), fields(next.rolls)).map(
           (path) => [key, ...path],
@@ -37,8 +37,7 @@ function changedFields(base: Fields, next: Fields): Path[] {
 }
 function mergeFields(current: Fields, base: Fields, next: Fields) {
   const merged = structuredClone(current);
-  for (const path of changedFields(base, next)) {
-    const key = path[0]!;
+  for (const [key] of changedFields(base, next)) {
     if (key === 'rolls') {
       merged.rolls = mergeFields(
         fields(current.rolls),
@@ -165,7 +164,12 @@ function editTargets(base: WeeklyDraft, edit: WeeklyDraftEdit): Path[] {
     case 'event_tree':
       return [['event', 'tree']];
     case 'persistent_decision':
-      return [persistentTarget(base, edit.decision.eventId)];
+      return [
+        persistentTarget(base, edit.decision.eventId),
+        ...base.context.carriedEvents
+          .filter((event) => event.eventId === edit.decision.eventId)
+          .map((event) => ['context', 'carriedEvents', event.eventId]),
+      ];
     case 'clear_persistent_decision':
       return [persistentTarget(base, edit.eventId)];
     case 'acknowledge':

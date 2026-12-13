@@ -18,7 +18,9 @@ import {
 } from './officer-board';
 import {
   officerAbilitySource,
+  unresolvedOfficerAbilities,
   type FoundationCharacter,
+  type OrganizationCheck,
 } from './rules-officers';
 import { countManagedTeams, getTeamManagerLimit } from './team-manager-rules';
 
@@ -298,6 +300,19 @@ function plainEffect(card: RoleCard) {
   return effect.startsWith('No ') ? `no ${effect.slice(3)}` : effect;
 }
 
+// "Str +4", or "Str unresolved" when the sheet cannot calculate an ability
+// the check compares: a partial score is never previewed.
+function checkContribution(
+  character: FoundationCharacter,
+  check: OrganizationCheck,
+) {
+  const missing = unresolvedOfficerAbilities(character, check);
+  if (missing.length)
+    return `${missing.map((ability) => ABILITY_LABELS[ability]).join(' and ')} unresolved`;
+  const source = officerAbilitySource(character, check);
+  return `${ABILITY_LABELS[source.ability]} ${signed(source.modifier)}`;
+}
+
 /**
  * The roster people Assign offers for a role: everyone on the roster not
  * holding it, PCs then NPCs by name, each with the effect they would bring
@@ -317,6 +332,8 @@ export function assignCandidates({
   names: ReadonlyMap<string, string>;
   focus: Focus | null;
 }): AssignCandidate[] {
+  // Safe cast: `officerBoard` returns a card for every role in BOARD_ROLES,
+  // which lists all six officer roles.
   const card = (value: CanonicalRoster) =>
     officerBoard({
       roster: value,
@@ -328,6 +345,7 @@ export function assignCandidates({
   const now = card(roster);
   const facts = new Map(characters.map((c) => [c.characterId, c]));
   const check =
+    // Safe cast: role is a key of ROLE_CHECKS (checked by in).
     role in ROLE_CHECKS ? ROLE_CHECKS[role as keyof typeof ROLE_CHECKS] : null;
   return roster.people
     .filter(
@@ -345,10 +363,7 @@ export function assignCandidates({
         (entry) => entry.characterId === person.characterId,
       );
       const own = check
-        ? (() => {
-            const source = officerAbilitySource(character, check);
-            return `${ABILITY_LABELS[source.ability]} ${signed(source.modifier)}`;
-          })()
+        ? checkContribution(character, check)
         : (holder?.contribution ?? holder?.nonStacking ?? '');
       const detail =
         withThem.effect !== now.effect

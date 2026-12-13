@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { expect, it } from 'vitest';
 import { z } from 'zod';
 import { HarnessFailure, secondaryFailure } from './diagnostics';
+import { focused } from './matrix';
 import { command, CommandEvidenceFailure, CommandFailure } from './process';
 import {
   acquireSlotLock,
@@ -125,10 +126,7 @@ it('maps errors only to the closed class set, from typed fields', () => {
       new Error(message),
       'unknown',
     ]),
-    [
-      new Error('E2E execution exceeded seventeen and a half minutes'),
-      'unknown',
-    ],
+    [new Error('E2E execution exceeded its time budget'), 'unknown'],
     [Object.assign(new Error('x'), { name: 'TimeoutError' }), 'unknown'],
     [new Error('x', { cause: systemError('EACCES') }), 'unknown'],
     [systemError(secret), 'unknown'],
@@ -195,9 +193,17 @@ it('never prints a message, even one with a trusted prefix', async () => {
   ).toBe(
     'E2E workers must be between 1 and the declared number of declared cohorts',
   );
-  expect(printed(new HarnessFailure({ kind: 'results', mode: secret }))).toBe(
-    'E2E mandatory results are incomplete or unsuccessful',
-  );
+  expect(
+    printed(
+      new HarnessFailure({
+        kind: 'results',
+        suite: { kind: 'journeys', titles: [secret] },
+      }),
+    ),
+  ).toBe('E2E selected results are incomplete or unsuccessful');
+  expect(
+    printed(new HarnessFailure({ kind: 'results', suite: focused('sheet') })),
+  ).toBe('E2E focused (sheet) results are incomplete or unsuccessful');
 });
 
 it('keeps a command failure primary when its failed-stage log write fails', async () => {

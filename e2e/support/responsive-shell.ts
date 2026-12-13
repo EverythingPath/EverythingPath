@@ -1,4 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { readControls, settleAnimations } from './control-geometry';
+
+export { settleAnimations };
 
 // Geometry and reachability checks for the campaign shell (#150) and the
 // Week frame (#151). Viewport resizing here is layout evidence only:
@@ -6,13 +9,15 @@ import { expect, type Locator, type Page } from '@playwright/test';
 // so keyboard and notch behavior need a real device. The phone layout
 // applies below 768px; from 768px the top bar carries the section links.
 // The Week route is bounded to the viewport at every width and scrolls its
-// editor column; every other page scrolls as a document.
+// editor column. Other Militia pages scroll within their rail host from
+// 768px and as a document on phone; pages without a rail use the document.
 
 // The document, and on the bounded Week route also the frame that clips it,
 // the editor column that scrolls, the docked reference panel and any open
 // dialog or sheet, all fit their own width. The top bar's controls are
 // checked by their boxes too: a header that clips its own overflow would
-// hide controls without any document overflow.
+// hide controls without any document overflow. The Pages strip scrolls
+// horizontally, so its own box and current page must fit instead.
 export async function expectNoHorizontalOverflow(page: Page) {
   const overflowing = await page.evaluate(() => {
     const boxes = [
@@ -27,10 +32,15 @@ export async function expectNoHorizontalOverflow(page: Page) {
   });
   expect(overflowing, 'no horizontal overflow').toEqual([]);
   const { width } = page.viewportSize()!;
-  for (const box of await page
-    .locator('header :is(a, button, [role="combobox"]):visible')
-    .all()) {
-    const bounds = (await box.boundingBox())!;
+  // One snapshot of the same page state the document check above read, in
+  // one browser call (#774); a page without a top bar has no controls here.
+  for (const control of await readControls(
+    page.locator(
+      'header :is(a, button, [role="combobox"]):visible:not(nav[aria-label="Pages"] *)',
+    ),
+  )) {
+    expect(control.bounds, 'top bar content has a box').not.toBeNull();
+    const bounds = control.bounds!;
     expect(
       bounds.x + bounds.width,
       'top bar content fits the viewport',
@@ -39,6 +49,36 @@ export async function expectNoHorizontalOverflow(page: Page) {
       bounds.x,
       'top bar content starts inside the viewport',
     ).toBeGreaterThanOrEqual(-1);
+  }
+  for (const strip of await page
+    .locator('nav[aria-label="Pages"]:visible')
+    .all()) {
+    const bounds = (await strip.boundingBox())!;
+    expect(
+      bounds.x,
+      'Pages strip starts inside the viewport',
+    ).toBeGreaterThanOrEqual(-1);
+    expect(
+      bounds.x + bounds.width,
+      'Pages strip fits the viewport',
+    ).toBeLessThanOrEqual(width + 1);
+    const active = strip.locator('a[aria-current="page"]');
+    await expect(active).toHaveCount(1);
+    await expect
+      .poll(
+        async () => {
+          const visible = await strip.boundingBox();
+          const current = await active.boundingBox();
+          return (
+            visible !== null &&
+            current !== null &&
+            current.x >= visible.x - 1 &&
+            current.x + current.width <= visible.x + visible.width + 1
+          );
+        },
+        { message: 'current page fits wholly inside the visible Pages strip' },
+      )
+      .toBe(true);
   }
 }
 
@@ -77,7 +117,7 @@ export async function expectTopBarOneRow(page: Page) {
 // The phone bar is the visible sections navigation that carries More.
 function bottomNavigation(page: Page) {
   return page
-    .locator('nav[aria-label="Campaign sections"]:visible')
+    .locator('nav[aria-label="Areas"]:visible')
     .filter({ has: page.getByRole('button', { name: 'More' }) });
 }
 
@@ -146,6 +186,11 @@ export async function expectBottomBarPinned(page: Page, tall = false) {
  */
 export async function expectReachable(page: Page, control: Locator) {
   await control.scrollIntoViewIfNeeded();
+  await expectControlWithinViewport(page, control);
+  await control.click({ trial: true });
+}
+
+async function expectControlWithinViewport(page: Page, control: Locator) {
   await expect(control).toBeVisible();
   const bounds = await control.boundingBox();
   expect(bounds, 'control has visible bounds').not.toBeNull();
@@ -207,28 +252,46 @@ export async function expectReachable(page: Page, control: Locator) {
       'editor content ends inside its scroll column',
     ).toBeLessThanOrEqual(column.y + column.height + 1);
   }
-  await control.click({ trial: true });
 }
 
 /**
  * Every enabled control shown in `scope` is reachable (see
- * `expectReachable`). Each is focused first, as a keyboard or a tap would,
- * so the page scrolls it clear of pinned chrome the way a player's focus
- * does. Visually hidden and aria-hidden elements (such as a native select
- * mirroring a custom one) are not controls a player reaches.
+ * `expectReachable`). Each is focused first. In focus mode, only that focus
+ * may scroll the control into view; no trial click moves the pointer onto
+ * disclosures that open on hover. Visually hidden and aria-hidden elements
+ * (such as a native select mirroring a custom one) are not controls a player
+ * reaches.
  */
 export async function expectControlsReachable(
   page: Page,
   scope: Locator,
   what: string,
+  interaction: 'pointer' | 'focus' = 'pointer',
 ) {
+  // Keep scrolling controls from moving underneath a resting pointer and
+  // opening hover disclosures during a focus sweep.
+  if (interaction === 'focus') await page.mouse.move(0, 0);
   const controls = scope.locator(
     ':is(button, input, textarea, a[href], [role="combobox"]):visible:not(:disabled):not([aria-disabled="true"]):not([aria-hidden="true"]):not(.sr-only)',
   );
   expect(await controls.count(), `${what}: controls`).toBeGreaterThan(0);
   for (const control of await controls.all()) {
     await control.focus();
-    await expectReachable(page, control);
+    if (interaction === 'focus') {
+      await expect(control).toBeFocused();
+      await expectControlWithinViewport(page, control);
+      expect(
+        await control.evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          const target = document.elementFromPoint(
+            bounds.x + bounds.width / 2,
+            bounds.y + bounds.height / 2,
+          );
+          return target !== null && element.contains(target);
+        }),
+        'focused control is not covered by pinned chrome or another element',
+      ).toBe(true);
+    } else await expectReachable(page, control);
   }
 }
 
@@ -266,7 +329,7 @@ function isPageContent(control: Locator) {
     if (element.closest('[role="dialog"]')) return false;
     if (element.closest('[data-week-footer]')) return false;
     const bar = Array.from(
-      document.querySelectorAll('nav[aria-label="Campaign sections"]'),
+      document.querySelectorAll('nav[aria-label="Areas"]'),
     ).find((nav) => nav.querySelector('button'))?.parentElement;
     return !bar?.contains(element);
   });
@@ -308,11 +371,22 @@ export async function exercisePhoneShell(page: Page) {
   const { width, height } = page.viewportSize()!;
   expect(width, 'phone layout applies below 768px').toBeLessThan(768);
   const nav = page
-    .getByRole('navigation', { name: 'Campaign sections', exact: true })
+    .getByRole('navigation', { name: 'Areas', exact: true })
     .locator('visible=true');
   await expect(nav).toHaveCount(1);
   await expect(nav.getByRole('button', { name: 'More' })).toBeVisible();
-  await sectionNames(nav);
+  await expect(
+    nav.getByRole('link', { name: 'Campaign', exact: true }),
+  ).toBeVisible();
+  await expect(
+    nav.getByRole('link', { name: 'Militia', exact: true }),
+  ).toBeVisible();
+  await expect(
+    nav.getByRole('link', { name: 'Characters', exact: true }),
+  ).toBeVisible();
+  await sectionNames(
+    page.getByRole('navigation', { name: 'Pages', exact: true }),
+  );
   // The active tab carries a bar along its top edge, not only a colour.
   expect(
     await nav.locator('[aria-current="page"]').evaluate((tab) => {
@@ -325,7 +399,7 @@ export async function exercisePhoneShell(page: Page) {
   // A short viewport always has more page than screen.
   await expectBottomBarPinned(page, height < 520);
   await expectReachable(page, shownHeading(page));
-  const switcher = page.getByRole('combobox', { name: 'Active campaign' });
+  const switcher = page.getByRole('combobox', { name: 'Where you are' });
   await expectReachable(page, switcher);
 
   const more = page.getByRole('button', { name: 'More' });
@@ -394,14 +468,14 @@ export async function exercisePhoneShell(page: Page) {
 export async function exerciseTopBarShell(page: Page) {
   expect(page.viewportSize()!.width).toBeGreaterThanOrEqual(768);
   const nav = page
-    .getByRole('navigation', { name: 'Campaign sections', exact: true })
+    .getByRole('navigation', { name: 'Militia pages', exact: true })
     .locator('visible=true');
   await expect(nav).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'More' })).toBeHidden();
   await sectionNames(nav);
   await expectNoHorizontalOverflow(page);
   await expectReachable(page, shownHeading(page));
-  const switcher = page.getByRole('combobox', { name: 'Active campaign' });
+  const switcher = page.getByRole('combobox', { name: 'Where you are' });
   await expectReachable(page, switcher);
   // A truncated campaign name stays readable in full.
   await expect(switcher).toHaveAttribute('title', /\S/);
@@ -429,35 +503,6 @@ async function pinnedWeekChrome(page: Page) {
     boxes.push({ name: ['stepper', 'footer', 'bottom bar'][index]!, box });
   }
   return boxes;
-}
-
-/**
- * Waits until no finite CSS animation or transition is running, so a
- * geometry baseline is not captured mid-transition; perpetual decoration
- * must not prevent the check from running.
- */
-export async function settleAnimations(page: Page) {
-  await page.evaluate(async () => {
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => resolve()),
-    );
-    for (;;) {
-      const animations = document.getAnimations().filter((animation) => {
-        const timing = animation.effect?.getComputedTiming();
-        return (
-          (animation.playState === 'running' || animation.pending) &&
-          timing &&
-          Number.isFinite(timing.endTime)
-        );
-      });
-      if (animations.length === 0) return;
-      // A responsive update may replace a transition, rejecting finished.
-      // Re-read the animation list to also wait for its replacement.
-      await Promise.allSettled(
-        animations.map((animation) => animation.finished),
-      );
-    }
-  });
 }
 
 /**
@@ -611,53 +656,58 @@ export async function expectBoundedWeekHost(page: Page) {
 }
 
 /**
- * Every non-week page: the page scrolls as a document and its last control
- * is reachable that way, with the phone bottom bar pinned throughout. The
- * bounded Week host never appears here.
+ * Every non-week page: Militia pages scroll within the rail host from
+ * 768px, and other pages scroll as a document. Its last control stays
+ * reachable, with the phone bottom bar pinned throughout.
  */
-export async function expectDocumentScrolledPage(page: Page) {
+export async function expectSectionScrollHost(page: Page) {
   await expect(page.locator('[data-week-host]')).toHaveCount(0);
-  // A page taller than the viewport scrolls as a document; a shorter one
-  // has nothing to scroll and its controls are simply in view.
-  const scrolled = await page.evaluate(() => {
-    const tall = document.documentElement.scrollHeight > window.innerHeight + 1;
-    if (tall) window.scrollTo(0, document.documentElement.scrollHeight);
-    return !tall || window.scrollY > 0;
+  const withRail =
+    (await page.locator('nav[aria-label="Militia pages"]:visible').count()) > 0;
+  const scroll = await page.getByRole('main').evaluate((main) => {
+    const documentHost = document.scrollingElement ?? document.documentElement;
+    let host: Element = documentHost;
+    for (
+      let parent = main.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      if (['auto', 'scroll'].includes(getComputedStyle(parent).overflowY)) {
+        host = parent;
+        break;
+      }
+    }
+    const end = host.scrollHeight - host.clientHeight;
+    host.scrollTop = end;
+    const bounds = host.getBoundingClientRect();
+    return {
+      inner: host !== documentHost,
+      reachedEnd: Math.abs(host.scrollTop - end) <= 1,
+      withinViewport:
+        bounds.top >= 0 && bounds.bottom <= window.innerHeight + 1,
+      documentBounded:
+        document.documentElement.scrollHeight <= window.innerHeight + 1 &&
+        window.scrollY === 0,
+    };
   });
-  expect(scrolled, 'a tall page scrolls as a document').toBe(true);
+  expect(
+    scroll.inner,
+    'Militia pages use the inner rail host from tablet',
+  ).toBe(withRail);
+  expect(scroll.reachedEnd, 'the section host reaches its last content').toBe(
+    true,
+  );
+  if (withRail) {
+    expect(
+      scroll.withinViewport,
+      'the rail host fits the remaining viewport',
+    ).toBe(true);
+    expect(
+      scroll.documentBounded,
+      'the document stays still around the rail host',
+    ).toBe(true);
+  }
   if ((await bottomNavigation(page).count()) > 0)
     await expectBottomBarPinned(page);
   await expectReachable(page, page.locator('main button:visible').last());
-}
-
-/**
- * Every visible one of `controls` lies within the viewport width, and each
- * button's label fits its own box. `size` names the viewport in messages.
- */
-export async function expectControlsFit(
-  controls: Locator,
-  size: string,
-  width: number,
-) {
-  for (const control of await controls.all()) {
-    if (!(await control.isVisible())) continue;
-    const details = await control.evaluate((element) => ({
-      tag: element.tagName,
-      label:
-        element.getAttribute('aria-label') ??
-        (element instanceof HTMLInputElement
-          ? element.labels?.[0]?.textContent
-          : element.textContent) ??
-        'Unlabelled control',
-      contentFits: element.scrollWidth <= element.clientWidth,
-    }));
-    const description = `${size}: ${details.tag} ${details.label}`;
-    const bounds = await control.boundingBox();
-    expect(bounds, description).not.toBeNull();
-    expect(bounds!.x, description).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width, description).toBeLessThanOrEqual(width);
-    // Text fields intentionally scroll long entered values inside their bounds.
-    if (details.tag === 'BUTTON')
-      expect(details.contentFits, description).toBe(true);
-  }
 }
