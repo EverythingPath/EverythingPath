@@ -41,6 +41,13 @@ jobs:
     secrets: inherit
     with:
       suite: mandatory
+      # D-17 (#752), PROVISIONAL: the former 17.5-minute budget. Once the
+      # new mandatory suite has been measured on GitHub, the orchestrator
+      # sets this to that measurement × 1.6 plus installation, and
+      # timeout_minutes to the budget plus 2.5 minutes. The local Docker
+      # measurement (context only) is in e2e/README.md "Budgets".
+      budget_seconds: 1050
+      timeout_minutes: 20
       force_failure: ${{ inputs.force_failure == true }}
 
   required:
@@ -59,4 +66,4 @@ jobs:
             echo 'E2E required: failed. The access job must succeed with every required result passing on its first attempt. Inspect the access job and sanitized artifacts.'
             exit 1
           fi
-          echo 'E2E required: passed. Authentication, organization access and existing-militia setup passed on their first attempts.'
+          echo 'E2E required: passed. Every result of the mandatory suite passed on its first attempt.'

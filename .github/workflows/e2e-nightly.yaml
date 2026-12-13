@@ -32,6 +32,10 @@ jobs:
     secrets: inherit
     with:
       suite: nightly
+      # D-12 (#752): mandatory, every focused group, live integration and
+      # the compatibility projects in one run.
+      budget_seconds: 2700
+      timeout_minutes: 48
 
   triage:
     if: ${{ always() && needs.compatibility.result != 'skipped' && needs.compatibility.result != 'cancelled' }}

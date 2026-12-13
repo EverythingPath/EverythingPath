@@ -21,11 +21,12 @@ jobs:
           node-version: '22.22.0'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm -s typecheck
-      - run: pnpm -s lint
       - name: Install Chromium for geometry support tests
         run: pnpm exec playwright install --with-deps --only-shell chromium
-      - run: pnpm -s rules:check
+      # check-rules-coverage.ts runs the full suite and propagates failures.
+      # CI runs the static checks and the web build for this same revision.
+      - name: Test and check rules coverage
+        run: pnpm -s rules:check
       - uses: actions/upload-artifact@v4
         if: always()
         with:
