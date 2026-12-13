@@ -79,6 +79,7 @@ export type ErrorSummaryItem = {
   kind: 'required' | 'invalid' | 'other';
 };
 
+// Safe cast: value is a non-null object here; a missing key reads undefined.
 const readPath = (values: unknown, path: string) =>
   path
     .split('.')

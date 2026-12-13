@@ -2,7 +2,8 @@
 import { useMemo, useReducer, useRef, useState } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQuery } from 'convex/react';
+import { useQuery } from '@tanstack/react-query';
+import { convexQuery } from '@convex-dev/react-query';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { useCanonicalLedger } from '~/components/use-canonical-ledger';
@@ -253,10 +254,13 @@ export function useMilitiaCorrections({
     militiaId,
     organizationId,
   });
-  const observation = useQuery(api.canonicalDraftPersistence.observe, {
-    campaignId,
-    militiaId,
-    draftId,
+  const { data: observation } = useQuery({
+    ...convexQuery(api.canonicalDraftPersistence.observe, {
+      campaignId,
+      militiaId,
+      draftId,
+    }),
+    throwOnError: true,
   });
   const [correction, dispatch] = useReducer(
     correctionReducer,
@@ -361,6 +365,7 @@ export function useMilitiaCorrections({
     return missing.filter((identity) => kinds.includes(identity.kind));
   };
 
+  // Safe cast: the section keys plus 'weekCarried' are every MilitiaEntryKey.
   const entries: MilitiaEntryView[] = (
     [...MILITIA_SECTION_KEYS, 'weekCarried'] as MilitiaEntryKey[]
   ).map((key) => ({
@@ -398,8 +403,11 @@ export function useMilitiaCorrections({
     if (!path || identity.requires.length > 0) return;
     if (locked && !(openSection === section && view.kind === 'editing')) return;
     if (!locked) open(section);
+    // Safe cast: path is a restorable section's row list.
     const rows = form.getValues(path) as RestorableRow[];
     if (holdsIdentity(identity.kind, rows, identity.id)) return;
+    // Safe cast: react-hook-form types values per path; these rows match the
+    // section at path.
     form.setValue(path, [...rows, restoredRow(identity)] as never, {
       shouldDirty: true,
     });
@@ -469,6 +477,8 @@ export function useMilitiaCorrections({
   function focusField(field: string) {
     const control = findSetupField(document.body, field);
     if (control) control.focus();
+    // Safe cast: react-hook-form types paths per form; field is one of this
+    // form's field names.
     else form.setFocus(field as never);
   }
 
@@ -534,6 +544,7 @@ export function useMilitiaCorrections({
       identities,
     );
     const sectionMissing = missingOf(section);
+    // Safe cast: yours is the section's row list in the correction form.
     const rows = Array.isArray(yours) ? (yours as RestorableRow[]) : [];
     return {
       entry: section,

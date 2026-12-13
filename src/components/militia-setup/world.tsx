@@ -76,6 +76,8 @@ export function SetupSettlements({
               type="button"
               variant="outline"
               onClick={() => {
+                // Safe cast: settlements.fields mirrors the watched settlements
+                // array this render read, so it has row i.
                 const town = snapshot.settlements[i]!;
                 setValue(
                   `state.militiaSnapshot.settlements.${i}`,

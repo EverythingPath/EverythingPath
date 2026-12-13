@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
-import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Id } from '@convex/_generated/dataModel';
 import { CharactersSection } from '~/components/campaign-sections/characters-section';
@@ -11,6 +10,9 @@ import {
 import type { CanonicalWeekState } from '~/lib/canonical-weekly-source';
 import type { CharacterKind } from '~/lib/character-kind';
 import { createWeeklyDraft } from '~/lib/weekly-draft';
+import { convexNames } from '../../../tests/convex-names';
+import type { FunctionReference } from 'convex/server';
+import { api } from '@convex/_generated/api';
 
 // Characters & officers' two reasoned corrections (#183): Correct officers
 // (assign, move, remove across the six roles) and Correct roster
@@ -27,36 +29,47 @@ type Call = {
 let calls: Call[] = [];
 let queries: Record<string, unknown> = {};
 
-vi.mock('@convex/_generated/api', () => ({
-  api: {
-    character: {
-      listByCampaign: 'listByCampaign',
-      createCharacter: 'createCharacter',
-      updateCharacter: 'updateCharacter',
-      archiveCharacter: 'archiveCharacter',
-    },
-    canonicalDraftPersistence: { workspace: 'workspace', observe: 'observe' },
-    canonicalLedger: { read: 'read', save: 'save' },
-  },
+const nameOf = convexNames({
+  listByCampaign: api.character.listByCampaign,
+  workspace: api.canonicalDraftPersistence.workspace,
+  observe: api.canonicalDraftPersistence.observe,
+  read: api.canonicalLedger.read,
+  save: api.canonicalLedger.save,
+  me: api.user.getMe,
+});
+vi.mock('~/components/use-initial-migration-maintenance', () => ({
+  useInitialMigrationMaintenance: () => ({
+    kind: 'ready',
+    readOnly: false,
+    message: '',
+  }),
 }));
 vi.mock('convex/react', () => ({
-  useQuery: (name: string, args: unknown) =>
-    args === 'skip' ? undefined : queries[name],
-  useMutation: (name: string) => (args: Record<string, unknown>) =>
-    new Promise((resolve, reject) => {
-      calls.push({ name, args, resolve, reject });
-    }),
+  // The viewer's own account, read while nobody owns a Character (#708).
+  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+    if (args === 'skip') return undefined;
+    if (nameOf(query) === 'me') return { _id: 'viewer' };
+    throw new Error(`Unexpected subscription ${nameOf(query)}.`);
+  },
+  usePaginatedQuery: () => ({
+    results: [],
+    status: 'Exhausted',
+    loadMore: vi.fn(),
+  }),
+  useMutation: (mutation: FunctionReference<'mutation'>) => {
+    const name = nameOf(mutation);
+    return (args: Record<string, unknown>) =>
+      new Promise((resolve, reject) => {
+        calls.push({ name, args, resolve, reject });
+      });
+  },
 }));
+vi.mock('@tanstack/react-query', async () => {
+  const { queryDataMock } = await import('../../../tests/query-data');
+  return queryDataMock((name) => queries[nameOf(name)]);
+});
 vi.mock('~/components/campaign-shell/navigation-guard', () => ({
-  GuardedLink: ({
-    href,
-    children,
-    ...props
-  }: ComponentProps<'a'> & { href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+  GuardedLink: 'a',
 }));
 
 const campaignId = 'campaign' as Id<'campaign'>;
@@ -263,7 +276,9 @@ describe('one correction at a time', () => {
       screen.queryByRole('button', { name: 'Correct officers' }),
     ).toBeNull();
     // Roster mode edits only membership and overrides: no Assign.
-    expect(screen.queryByRole('button', { name: /^Assign / })).toBeNull();
+    expect(
+      within(officersRegion()).queryByRole('button', { name: /^Assign / }),
+    ).toBeNull();
   });
 
   test('before Setup there is nothing to correct', () => {
@@ -585,6 +600,89 @@ describe('Correct roster', () => {
         ['kess', 0],
       ],
     );
+  });
+
+  // A Companion whose sheet cannot calculate some scores yet (#423) is
+  // corrected like anyone else: nothing is disabled or hidden.
+  test('a Companion with unresolved scores keeps its roster switch and Hit Dice override', () => {
+    const ixa = record('ixa', 'Ixa', { kind: 'npc', level: 4, strength: 7 });
+    const militia = snapshot();
+    militia.roster.people.push({
+      characterId: 'ixa',
+      kind: 'npc',
+      hitDice: null,
+    });
+    militia.characters.push({
+      ...facts(ixa),
+      unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
+    });
+    setMilitia(3, militia);
+    queries.listByCampaign = [...records, ixa];
+    render(page());
+    openRoster();
+    const toggle = within(rowOf('Ixa')).getByRole('switch', {
+      name: 'Ixa on roster',
+    });
+    expect(toggle).toBeEnabled();
+    expect(toggle).toBeChecked();
+    const hitDice = within(rowOf('Ixa')).getByRole('textbox', {
+      name: "Ixa's Hit Dice",
+    });
+    expect(hitDice).toBeEnabled();
+    expect(hitDice).toHaveAttribute('placeholder', '4');
+    expect(
+      within(rowOf('Ixa')).getByLabelText('Strength unresolved'),
+    ).toBeVisible();
+    expect(rowOf('Ixa')).toHaveTextContent(
+      'Some values can’t be calculated from this sheet yet.',
+    );
+  });
+
+  test('a Companion with unresolved scores is offered by Assign', () => {
+    const ixa = record('ixa', 'Ixa', { kind: 'npc', level: 4, strength: 7 });
+    const militia = snapshot();
+    militia.roster.people.push({
+      characterId: 'ixa',
+      kind: 'npc',
+      hitDice: null,
+    });
+    militia.characters.push({
+      ...facts(ixa),
+      unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
+    });
+    setMilitia(3, militia);
+    queries.listByCampaign = [...records, ixa];
+    render(page());
+    openOfficers();
+    fireEvent.click(button('Assign Overseer', roleCard('Overseer')));
+    const picker = screen.getByRole('dialog', { name: 'Assign Overseer' });
+    const npcs = within(picker).getByRole('region', { name: 'NPCs' });
+    expect(button(/^Ixa/, npcs)).toBeEnabled();
+  });
+
+  test('Assign previews a Companion’s unresolved role ability as unknown, never as a partial bonus', () => {
+    const ixa = record('ixa', 'Ixa', { kind: 'npc', level: 4, dexterity: 20 });
+    const militia = snapshot();
+    militia.roster.people.push({
+      characterId: 'ixa',
+      kind: 'npc',
+      hitDice: null,
+    });
+    militia.characters.push({
+      ...facts(ixa),
+      unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
+    });
+    setMilitia(3, militia);
+    queries.listByCampaign = [...records, ixa];
+    render(page());
+    openOfficers();
+    fireEvent.click(button('Assign Spymaster', roleCard('Spymaster')));
+    const picker = screen.getByRole('dialog', { name: 'Assign Spymaster' });
+    const npcs = within(picker).getByRole('region', { name: 'NPCs' });
+    expect(button(/^Ixa/, npcs)).toHaveTextContent(
+      'Dex unresolved → Secrecy bonus needs Dexterity',
+    );
+    expect(button(/^Ixa/, npcs)).not.toHaveTextContent('Dex +5');
   });
 
   test('a record the militia has no facts for cannot join yet, and says why', () => {
