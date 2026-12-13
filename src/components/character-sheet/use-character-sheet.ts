@@ -151,6 +151,7 @@ export function useCharacterSheetController(
     () => createSelectionSlotPreview(snapshot, catalogChoices),
     [snapshot, catalogChoices],
   );
+  const savePlay = useMutation(api.characterSheet.savePlay);
   const editBaseScores = useMutation(api.characterSheet.editBaseScores);
   const editClassLevel = useMutation(api.characterSheet.editClassLevel);
   const addClassLevel = useMutation(api.characterSheet.addClassLevel);
@@ -332,6 +333,13 @@ export function useCharacterSheetController(
       snapshot?.catalogEntries.find((entry) => entry._id === catalogEntryId)
         ?.name ?? null,
     catalogSnapshot: snapshot,
+    savePlay: (
+      expectedRevision: number,
+      data: FunctionArgs<typeof api.characterSheet.savePlay>['data'],
+    ) => {
+      const { characterId } = createOperation();
+      return savePlay({ ...scope, characterId, expectedRevision, data });
+    },
     buildOut: {
       ...buildOut,
       available: sheet?.canBuildOut ?? false,

@@ -128,6 +128,7 @@ import {
   conditionEffectSchema,
   getConditionDefinition,
 } from '../src/lib/character-sheet-conditions';
+import { playStateSchema } from '../src/lib/sheet-play';
 import { zodOutputToConvex } from 'convex-helpers/server/zod4';
 import type { Doc, Id } from './_generated/dataModel';
 import type { WithoutSystemFields } from 'convex/server';
@@ -1333,6 +1334,38 @@ export const read = query({
 });
 
 const writeScope = { ...scope, operationId: v.string() };
+// Play has its own optimistic revision. Spending a slot or marking a
+// consumable never refreshes permanent facts or clears accepted warnings.
+export const savePlay = campaignMutation({
+  args: {
+    ...scope,
+    expectedRevision: v.number(),
+    data: zodOutputToConvex(playStateSchema),
+  },
+  returns: v.null(),
+  async handler(ctx, args) {
+    const parsed = playStateSchema.safeParse(args.data);
+    if (!parsed.success)
+      throw new ConvexError(
+        'Check the number of entries, names and whole counts.',
+      );
+    const sheet = await loadWritableSheet(ctx, args);
+    const base = sheet.entries.find((row) => row.kind === 'base');
+    if (!base) throw new ConvexError('Base scores are unavailable');
+    const revision = base.play?.revision ?? 0;
+    if (base.play && compareValues(base.play.data, parsed.data) === 0)
+      return null;
+    if (args.expectedRevision !== revision)
+      throw new ConvexError(
+        'Daily tracking changed. Review the latest values before saving.',
+      );
+    await ctx.db.patch('characterSheetEntry', base._id, {
+      play: { revision: revision + 1, data: parsed.data },
+    });
+    return null;
+  },
+});
+
 /**
  * An eidolon record without a version takes its Unchained eidolon
  * relationship's version, as the sheet's first record does, so it never

@@ -34,6 +34,7 @@ import { Block, chip, fieldLabel, RemoteNotice } from './sheet-parts';
 import { SheetSummary } from './sheet-summary';
 import { buildSelectedSituations } from './situation-copy';
 import { SituationPicker } from './situation-picker';
+import { DailyTracking } from './daily-tracking';
 import { Skills } from './skills';
 import { SpellcastingBlock } from './spellcasting-block';
 import { useCatalogChoices } from './use-catalog-choices';
@@ -356,6 +357,10 @@ export function CharacterSheetView({
                   />
                 </div>
                 <div className="flex min-w-0 flex-col gap-3 lg:col-span-7">
+                  <DailyTracking
+                    key={sheet.character._id}
+                    controller={controller}
+                  />
                   <Skills controller={controller} />
                   <CharacterSheetSelections
                     key={sheet.character._id}

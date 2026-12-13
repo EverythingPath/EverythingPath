@@ -16,6 +16,7 @@ import { abilityLabels, type ResolvedStatistic } from '~/lib/character-sheet';
 import { cn } from '~/lib/utils';
 import { InlineWarnings } from './inline-warning';
 import { Block, chip, fieldLabel, formatModifier } from './sheet-parts';
+import { performanceOptions } from './versatile-performance';
 import { SkillRankCell } from './skill-rank-cell';
 import { SheetStatistic } from './sheet-statistic';
 import type { useCharacterSheet } from './use-character-sheet';
@@ -155,11 +156,15 @@ function SkillName({ skill }: { skill: Skill }) {
 function SkillRow({
   skill,
   statistic,
+  performance,
+  types,
   selected,
   saveRank,
 }: {
   skill: Skill;
   statistic: ResolvedStatistic;
+  performance?: ResolvedStatistic;
+  types?: Set<string>;
   selected: SelectedLevel | null;
   saveRank: SkillsView['saveRank'];
 }) {
@@ -183,6 +188,19 @@ function SkillRow({
           className="min-h-7 text-sm"
           alternates={{ isStacked: true }}
         />
+        {types && performance ? (
+          <div className="text-muted-foreground text-xs">
+            Or Perform ({[...types].join(', ')}){' '}
+            <SheetStatistic
+              label="Perform"
+              target="skill.prf"
+              statistic={performance}
+              format={formatModifier}
+              className="min-h-7 text-sm"
+              alternates={{ isStacked: true }}
+            />
+          </div>
+        ) : null}
       </td>
       <td className={cn(tableCellClass, 'py-1.5 text-right font-mono text-sm')}>
         {skill.ranks}
@@ -229,6 +247,7 @@ export function Skills({ controller }: { controller: Controller }) {
   const selected = row ? { row, level: row.state.position } : null;
   const sheet = controller.sheet;
   if (!sheet) return null;
+  const options = performanceOptions(controller.catalogSnapshot);
   return (
     <Block
       title="Skills"
@@ -268,6 +287,8 @@ export function Skills({ controller }: { controller: Controller }) {
                     key={skill.key}
                     skill={skill}
                     statistic={sheet.calculated.breakdowns[skill.key]}
+                    types={options.get(skill.key)}
+                    performance={sheet.calculated.breakdowns['skill.prf']}
                     selected={selected}
                     saveRank={saveRank}
                   />

@@ -137,7 +137,7 @@ a character from the list. An outsider should see no rows.
 | --- | --- | --- |
 | 8 | Magus 4 → 5 | Choose Bladebound. Check Black Blade and a single counting Arcane Pool. Give the warhammer +1 and record Shocking Grasp. Look for Bonus Feats at 5. Keep Knowledge Pool in the notes until [Magus 7](https://legacy.aonprd.com/ultimateMagic/spellcasters/magus.html). |
 | 3 | Cleric 8 → 9 | Select Fire and Healing. Check the four granted powers and one domain slot per nonzero spell level. At Wisdom 20, Fire Bolt and Rebuke Death each have eight uses. |
-| 13 | Bard 4 → 5 | With Charisma 18 and Extra Performance, check 20 then 22 rounds. Check Lore Master at 5. |
+| 13 | Bard 4 → 5 | With Charisma 18 and Extra Performance, check 20 then 22 rounds. Choose Oratory for Versatile Performance. Check that Diplomacy and Sense Motive also offer the Perform total. Check Lore Master at 5. |
 | 4 and 4c | Barbarian 8 → 9 | Choose Mad Dog. Create a companion supported by the Barbarian. On its sheet choose Tyrannosaurus, add 4c’s feats and gear, and check Current and Permanent. Reopen 4c after advancing 4. |
 | 6 | Cleric 5 / Monk 1 → 7 | Try a Cleric level on one character and a Monk level on another. Keep the scimitar choice and domain features. Turn off Rebuke Death when using Restorative Touch. Record Aura of Heroism for Cleric 8 in the notes. |
 | 7 | Bloodrager 4 / Monk 1 / Dragon Disciple 3 → 9 | Try one copy per possible next class. Check the bloodline, Breath Weapon and the temporary Bloodrage preview. Record Weapon Focus twice, choosing Claw and Bite. |
@@ -159,26 +159,42 @@ Intelligence increase to reach the paper’s score of 3. In
 routine for it. With the [species advancement](https://legacy.aonprd.com/bestiary/dinosaur.html#dinosaur-tyrannosaurus),
 the sole melee bite deals 2d6 plus twice the Strength modifier before other
 bonuses. Look for a second bite at −5 on a full attack at level 9.
-The paper records 6 Hit Dice. The [companion table](https://legacy.aonprd.com/coreRulebook/classes/druid.html#animal-companions-184)
-gives 7 at effective level 8 and 8 at level 9. The trial uses the table. Record bleed and trip in notes and resolve them
-at the table.
+**Paper discrepancy for 4c.** The owner chose the [companion table](https://legacy.aonprd.com/coreRulebook/classes/druid.html#animal-companions-184)
+for this campaign. It gives 7 Hit Dice at effective level 8 and 8 at level 9.
+Enter 6 in **Daily tracking → Paper Hit Dice** and save. Check the warning
+before and after advancing. The paper value never changes statistics.
 
 Use **Create one-off** for Lethal Stance on 4, Ecclesitheurge and Domain
 Mastery on 6, Scaled Fist on 7 and Carefully Hidden on 10 and 12. Choose
 Archetype, Class feature or Trait as appropriate. Link Ecclesitheurge to
 Cleric and Scaled Fist to Monk. Remove the empty modifier
 for a name alone. An entry with just a name records no mechanical changes.
-Acid, Alchemist’s Fire and Tanglefoot Bag are single-use Gear. Resolve
-their ranged touch attacks and special effects manually using the item
-descriptions and the [Core Rulebook equipment rules](https://legacy.aonprd.com/coreRulebook/equipment.html).
+Use the modifier fields for any bonuses the player can supply. Leave
+unidentified traits on 4 and 6 and the unread second-level spell on 11 blank.
+
+### Daily tracking
+
+Choose **Show tracking** on the full sheet. Enter spells in individual
+prepared slots. Use the extra slots labelled by domain or school where shown.
+Mark a prepared slot spent or increase the spent count for spontaneous
+casting. Cantrips cast at will do not spend a slot. For 6, use **Include
+other lists** in the spell browser to look up spells such as Heroism and
+agree on domain choices with the GM. Recording a preparation leaves the
+Cleric list and known spells unchanged.
+
+Choose **Save tracking**, then reopen the sheet. **Restore daily uses**
+clears spent slots and daily ability uses when saved. It keeps preparations,
+stock, effects and the paper comparison.
+
+Acid, Alchemist’s Fire and Tanglefoot Bag start with one use each. Follow
+the reminders for the ranged touch attack and effects. Record any ongoing
+effect and target with **Add effect**. For 4c open **Track a special attack**. Use 0 rounds for ongoing
+bleed or a prone target. Remove the effect when it ends. The player resolves attacks, saves, damage and recovery
+and updates the number of rounds left.
 For a wand or potion, choose **Sheet entries → Add entry → Item**, check
 **Consumable** and remove the blank modifier. Record its name there so it
-doesn’t consume a spell known. Leave the unidentified Strength
-trait on 4, the uncertain trait on 6 and the unread second-level spell on
-11 blank. Spellcasters that browse their full list do not record daily
-preparations. For 6, search by name and choose **Include other lists** to
-look up spells such as Heroism. This does not grant access to the spell or
-change the Cleric list. Resolve the one-off domain choices at the table.
+doesn’t consume a spell known. In **Daily tracking**, enter the actual
+number of items or charges remaining and decrease it after each use.
 
 ## Try character 10
 

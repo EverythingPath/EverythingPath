@@ -1,0 +1,198 @@
+'use client';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useId, useState } from 'react';
+import { z } from 'zod';
+import { useFieldArray, useForm } from 'react-hook-form';
+import { MaintenanceReason } from '~/components/campaign-shell/maintenance-reason';
+import { Button } from '~/components/ui/button';
+import { Input } from '~/components/ui/input';
+import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
+import { playStateSchema, type PlayState } from '~/lib/sheet-play';
+import { classifyWriteFailure } from '~/lib/write-outcome';
+import { playForm, saveValues } from './play-resources';
+import type { Tracking } from './daily-tracking';
+import { TrackingRow } from './tracking-row';
+// The storage limit applies to changed records, not empty slots.
+const editorSchema = z.object({
+  ...playStateSchema.shape,
+  rows: playStateSchema.shape.rows.element.array(),
+});
+
+export function TrackingEditor({
+  current,
+  changed,
+  companion,
+  begin,
+  discard,
+  save,
+}: {
+  current: Tracking;
+  changed: boolean;
+  companion: boolean;
+  begin: () => void;
+  discard: () => void;
+  save: (data: PlayState) => Promise<void>;
+}) {
+  const maintenance = useInitialMigrationMaintenance();
+  const reason = useId();
+  const [rested, setRested] = useState(false);
+  const [error, setError] = useState('');
+  const { resources, saved } = current;
+  const form = useForm<PlayState>({
+    defaultValues: playForm(resources, saved),
+    resolver: zodResolver(editorSchema),
+  });
+  const {
+    control,
+    register,
+    formState: { errors, isSubmitting },
+    setValue,
+  } = form;
+  const { fields, append, remove } = useFieldArray({ control, name: 'rows' });
+
+  const change = (index: number, value: number) => {
+    begin();
+    setValue(`rows.${index}.value`, value, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
+  function resetDaily() {
+    setRested(true);
+    resources.forEach(({ kind }, i) => {
+      if (kind === 'prepared' || kind === 'daily') change(i, 0);
+    });
+  }
+  async function submit(data: PlayState) {
+    setError('');
+    const values = saveValues(data, saved, rested);
+    if (!playStateSchema.safeParse(values).success) {
+      setError('Keep up to 300 records. Remove unused effects.');
+      return;
+    }
+    try {
+      await save(values);
+    } catch (cause) {
+      const failure = classifyWriteFailure(cause);
+      setError(
+        failure.kind === 'unknown'
+          ? 'Save unconfirmed. Check the latest values before trying again.'
+          : (failure.message ?? 'Save refused.'),
+      );
+    }
+  }
+  return (
+    <form
+      aria-label="Track daily use"
+      aria-busy={isSubmitting}
+      noValidate
+      onChangeCapture={begin}
+      onSubmit={form.handleSubmit(submit, () =>
+        setError('Check the highlighted counts and names.'),
+      )}
+    >
+      <MaintenanceReason notice={maintenance} id={reason} />
+      <fieldset
+        disabled={maintenance.readOnly || isSubmitting}
+        aria-describedby={maintenance.readOnly ? reason : undefined}
+        className="min-w-0 space-y-2 text-sm"
+      >
+        {current.truncated ? (
+          <p className="text-amber-300">
+            Only the first 300 trackable resources are shown. Check unusually
+            high scores or duplicate sources.
+          </p>
+        ) : null}
+        {companion ? (
+          <label className="block">
+            Paper Hit Dice
+            <Input
+              type="number"
+              className="w-24"
+              {...register('paperHitDice', {
+                setValueAs: (raw: string) =>
+                  raw === '' || raw === undefined ? undefined : Number(raw),
+              })}
+            />
+            {errors.paperHitDice ? (
+              <span role="alert">Use a whole number from 0 to 9999.</span>
+            ) : null}
+          </label>
+        ) : null}
+        <p className="text-muted-foreground text-xs">
+          Enter prepared spells, including any domain choices. Names here do not
+          grant spell access. Count items or charges remaining. Add an effect to
+          track its target and remaining rounds. Use 0 for an ongoing effect and
+          remove it when it ends.
+        </p>
+        {fields.map((field, i) => {
+          const resource = resources[i] ?? {
+            key: field.key,
+            kind: 'effect' as const,
+            name: 'Effect ' + (i - resources.length + 1),
+          };
+          return (
+            <TrackingRow
+              key={field.id}
+              resource={resource}
+              form={form}
+              i={i}
+              change={change}
+              remove={() => {
+                begin();
+                remove(i);
+              }}
+            />
+          );
+        })}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              begin();
+              append({
+                key: 'effect:' + crypto.randomUUID(),
+                label: '',
+                value: 1,
+              });
+            }}
+          >
+            Add effect
+          </Button>
+          {resources.some(
+            (row) => row.kind === 'daily' || row.kind === 'prepared',
+          ) ? (
+            <Button type="button" variant="outline" onClick={resetDaily}>
+              Restore daily uses
+            </Button>
+          ) : null}
+        </div>
+        {changed ? (
+          <p role="alert">
+            Tracking changed elsewhere. Keep a copy of your edits before loading
+            the latest values.
+          </p>
+        ) : null}
+        {error ? <p role="alert">{error}</p> : null}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={changed}>
+            Save tracking
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              form.reset();
+              setRested(false);
+              setError('');
+              discard();
+            }}
+          >
+            {changed ? 'Load latest values' : 'Discard edits'}
+          </Button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
