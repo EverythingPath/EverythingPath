@@ -8,6 +8,7 @@ import { economyStateSchema } from './rules-economy-state';
 import { characterActionStateSchema } from './rules-character-state';
 import { eventBenefitsSchema } from './rules-event-benefits';
 import { identitySchema } from './weekly-draft-facts';
+import { abilityKeys } from './character-sheet-abilities';
 import {
   weeklyDraftDataSchema,
   weekStartFactsSchema,
@@ -26,12 +27,20 @@ export const militiaSnapshotSchema = z
       z.strictObject({
         characterId: identitySchema,
         level: z.number().int(),
+        // Frozen snapshots without racial facts retain zero racial Hit Dice.
+        racialHitDice: z.number().int().nonnegative().optional(),
+        // Absent on old snapshots; null preserves unavailable advancement.
+        actualHitDice: z.number().int().nonnegative().nullable().optional(),
         strength: z.number().int(),
         dexterity: z.number().int(),
         constitution: z.number().int(),
         intelligence: z.number().int(),
         wisdom: z.number().int(),
         charisma: z.number().int(),
+        // A listed score is a partial total: the week's rules that read it
+        // require it first. Writers omit the field when every score is
+        // known; an empty list, like the Convex validators, reads the same.
+        unresolvedAbilities: z.array(z.enum(abilityKeys)).optional(),
         isActive: z.boolean(),
       }),
     ),
