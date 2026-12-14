@@ -27,21 +27,26 @@ import { useSkillRankForm } from './use-character-sheet-skills';
  */
 export function SkillRankCell({
   skill,
+  isOwnChange,
   level,
   ranks,
   save,
 }: {
   skill: string;
+  isOwnChange?: boolean;
   level: number;
   ranks: number;
   save: (ranks: number) => Promise<unknown>;
 }) {
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useMaintenanceReasonId(maintenance);
-  const editor = useSkillRankForm({ ranks, save });
+  const editor = useSkillRankForm({ ranks, save, isOwnChange });
   const isDirty = editor.form.formState.isDirty;
   const isSaving = editor.status.kind === 'saving';
   usePendingEdit(isSaving || editor.status.kind === 'error', 'skill ranks');
+  function commit() {
+    if (!maintenance.readOnly && (isDirty || isSaving)) void editor.save();
+  }
   const subject = `${skill} ranks at level ${level}`;
   return (
     <Form {...editor.form}>
@@ -61,14 +66,12 @@ export function SkillRankCell({
                 className="h-11 w-14 text-center font-mono max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1 max-sm:justify-self-end md:h-8"
                 onBlur={() => {
                   field.onBlur();
-                  if (maintenance.readOnly || !isDirty) return;
-                  void editor.save();
+                  commit();
                 }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter') return;
                   event.preventDefault();
-                  if (maintenance.readOnly || !isDirty) return;
-                  void editor.save();
+                  commit();
                 }}
               />
             </FormControl>
@@ -92,7 +95,12 @@ export function SkillRankCell({
               </Button>
             ) : null}
             <SaveFeedback
-              status={editor.status}
+              status={
+                isDirty && editor.status.kind === 'saved'
+                  ? { kind: 'idle' }
+                  : editor.status
+              }
+              savingText="Saving…"
               savedText="Ranks saved."
               shouldHideWhenIdle
             />

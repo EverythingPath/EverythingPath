@@ -1,4 +1,5 @@
 'use client';
+import { flushSync } from 'react-dom';
 import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useId, useState } from 'react';
@@ -21,6 +22,7 @@ const editorSchema = z.object({
 
 export function TrackingEditor({
   current,
+  reveal,
   dirty,
   changed,
   companion,
@@ -29,6 +31,7 @@ export function TrackingEditor({
   save,
 }: {
   current: Tracking;
+  reveal: () => void;
   dirty: boolean;
   changed: boolean;
   companion: boolean;
@@ -92,7 +95,12 @@ export function TrackingEditor({
     isSubmitting,
     readOnly: maintenance.readOnly,
     changed,
-    saveChanges,
+    saveChanges: () => {
+      // Save and leave can submit a collapsed draft. Make invalid fields
+      // reachable before validation tries to focus them.
+      flushSync(reveal);
+      return saveChanges();
+    },
   });
   return (
     <form

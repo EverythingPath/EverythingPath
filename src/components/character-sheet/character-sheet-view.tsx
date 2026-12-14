@@ -1,6 +1,6 @@
 'use client';
 import { ChevronRight } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CharacterSheetOrigin } from '~/lib/campaign-routes';
 import { formatCharacterKind } from '~/lib/character-kind';
 import { AbilityChanges } from './ability-changes';
@@ -284,6 +284,7 @@ export function CharacterSheetView({
       target?.scrollIntoView();
     }
   }, []);
+  const resetSkillFilters = useRef<() => void>(null);
   const situations = useSituationSelection({
     groups: controller.situations,
     scopeKey: sheet.character._id,
@@ -361,7 +362,12 @@ export function CharacterSheetView({
                 calculated={sheet.calculated}
                 incompleteHpReason={describeIncompleteHp(sheet)}
               />
-              {sheetTools(situations, preview.text, conditions)}
+              {sheetTools({
+                situations,
+                preview: preview.text,
+                conditions,
+                resetSkillFilters: () => resetSkillFilters.current?.(),
+              })}
               <CampaignRow
                 character={sheet.character}
                 campaignName={campaignName}
@@ -503,7 +509,10 @@ export function CharacterSheetView({
                   />
                 </div>
                 <div className="flex min-w-0 flex-col gap-3 lg:col-span-7">
-                  <Skills controller={controller} />
+                  <Skills
+                    controller={controller}
+                    resetFiltersRef={resetSkillFilters}
+                  />
                   <CharacterSheetSelections
                     key={sheet.character._id}
                     scope={scope}
@@ -606,18 +615,24 @@ function setupLinks(sheet: ReadySheet) {
     </nav>
   );
 }
-function sheetTools(
-  situations: ReturnType<typeof useSituationSelection>,
-  preview: string,
-  conditions: ReadySheet['sheetEntries'],
-) {
+function sheetTools({
+  situations,
+  preview,
+  conditions,
+  resetSkillFilters,
+}: {
+  situations: ReturnType<typeof useSituationSelection>;
+  preview: string;
+  conditions: ReadySheet['sheetEntries'];
+  resetSkillFilters: () => void;
+}) {
   return (
     <>
       <div
         data-sheet-tools
         className="bg-background sticky top-[var(--sheet-bar)] z-20 mb-2 flex flex-wrap items-center gap-x-3 border-b font-mono text-sm"
       >
-        <SheetFinder />
+        <SheetFinder resetSkillFilters={resetSkillFilters} />
         <a
           className="inline-flex min-h-11 items-center underline underline-offset-4"
           href="#sheet-tracking"

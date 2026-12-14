@@ -60,16 +60,49 @@ const rankField = z.string().superRefine((value, context) => {
 export function useSkillRankForm({
   ranks,
   save,
+  isOwnChange,
 }: {
+  isOwnChange?: boolean;
   ranks: number;
   save: (ranks: number) => Promise<unknown>;
 }) {
-  return useSheetTextFieldForm({
+  const editor = useSheetTextFieldForm({
     value: String(ranks),
     schema: rankField,
+    isOwnChange,
     normalize: (value) => String(Number(value)),
     save: (value) => save(Number(value)),
   });
+  const pending = useRef<{
+    value: string;
+    done: ReturnType<typeof editor.save>;
+  } | null>(null);
+
+  // Pressing Enter and then leaving the field submits once. Wait for
+  // an earlier save before submitting a correction, and leave newer
+  // typing alone.
+  async function saveRanks() {
+    const value = editor.form.getValues('value');
+    const previous = pending.current;
+    if (previous) {
+      const outcome = await previous.done;
+      if (
+        outcome === 'failed' ||
+        previous.value === value ||
+        editor.form.getValues('value') !== value
+      )
+        return outcome;
+      if (pending.current) return pending.current.done;
+    }
+    const done = editor.save();
+    pending.current = { value, done };
+    try {
+      return await done;
+    } finally {
+      pending.current = null;
+    }
+  }
+  return { ...editor, save: saveRanks };
 }
 
 export function useProficiencyChoiceForm({
@@ -92,7 +125,9 @@ function useSheetTextFieldForm({
   schema,
   normalize,
   save: write,
+  isOwnChange,
 }: {
+  isOwnChange?: boolean;
   value: string;
   schema: z.ZodString;
   normalize: (value: string) => string;
@@ -100,18 +135,20 @@ function useSheetTextFieldForm({
 }) {
   const state = useSheetFormState({
     incoming: { value },
+    isOwnChange,
     resolver: zodResolver(z.object({ value: schema })),
     draftPolicy: 'fields',
     // Blur validates this cell while the player is already moving to the next.
     shouldFocusError: false,
   });
-  const { form, source, expected, latest } = state;
+  const { form, expected, latest } = state;
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' });
   const busy = useRef(false);
 
   async function save(): Promise<'saved' | 'failed'> {
     if (busy.current) return 'failed';
     busy.current = true;
+    const source = latest.current.source;
     let outcome: 'saved' | 'failed' = 'failed';
     try {
       await form.handleSubmit(async (values) => {

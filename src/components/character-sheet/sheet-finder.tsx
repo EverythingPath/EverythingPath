@@ -26,7 +26,11 @@ function destinations(root: HTMLElement) {
   for (const el of root.querySelectorAll<HTMLElement>(
     'h2,h3,h4,tr[data-skill],[data-warning-key],[data-sheet-entry]',
   )) {
-    if (el.matches('[hidden], [hidden] *, [data-sheet-entry] :is(h3, h4)'))
+    if (
+      el.matches(
+        '[hidden]:not(tr[data-skill]), [hidden] *, [data-sheet-entry] :is(h3, h4)',
+      )
+    )
       continue;
     const name = destinationName(el);
     if (!name?.trim()) continue;
@@ -50,7 +54,12 @@ function watchConnection(notify: () => void) {
     window.removeEventListener('online', notify);
   };
 }
-export function SheetFinder() {
+export function SheetFinder({
+  resetSkillFilters,
+}: {
+  resetSkillFilters: () => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const online = useSyncExternalStore(
     watchConnection,
     () => navigator.onLine,
@@ -65,6 +74,7 @@ export function SheetFinder() {
       : !section,
   );
   function jump(el: HTMLElement) {
+    if (el.hidden && el.matches('tr[data-skill]')) resetSkillFilters();
     chosen.current = el;
     setLinks(null);
   }
@@ -76,6 +86,7 @@ export function SheetFinder() {
         </span>
       )}
       <button
+        ref={trigger}
         type="button"
         className="inline-flex min-h-11 items-center gap-1 text-sky-300 underline underline-offset-4 md:min-h-8"
         onClick={(event) => {
@@ -99,8 +110,11 @@ export function SheetFinder() {
           onCloseAutoFocus={(event) => {
             const el = chosen.current;
             chosen.current = null;
-            if (!el?.isConnected) return;
             event.preventDefault();
+            if (!el?.isConnected) {
+              trigger.current?.focus();
+              return;
+            }
             for (
               let parent = el.parentElement;
               parent;

@@ -72,7 +72,7 @@ export function TrackingSummary({
                 input?.scrollIntoView({ block: 'center' });
               }}
             >
-              {label} · {spent ? 'Spent' : 'Ready'}
+              {label} · {spent ? 'Spent' : 'Ready'}{' '}
               <span className="text-muted-foreground block text-xs">
                 {name}
               </span>

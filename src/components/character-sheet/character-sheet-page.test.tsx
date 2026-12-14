@@ -1741,3 +1741,28 @@ test('an invalid rank cannot steal the next edit from a different skill', async 
   expect(save.mock.calls).toEqual([[1]]);
   expect(bad).toHaveValue(-1);
 });
+
+test('leaving a rank field a second time during a save commits the correction once', async () => {
+  let accept!: () => void;
+  const first = new Promise<void>((resolve) => {
+    accept = resolve;
+  });
+  const save = vi
+    .fn<(value: number) => Promise<void>>()
+    .mockResolvedValue(undefined)
+    .mockReturnValueOnce(first);
+  render(<SkillRankCell skill="Stealth" level={1} ranks={0} save={save} />);
+  const field = screen.getByRole('spinbutton');
+  fireEvent.change(field, { target: { value: '2' } });
+  fireEvent.blur(field);
+  await waitFor(() => expect(save).toHaveBeenCalledWith(2));
+  fireEvent.change(field, { target: { value: '3' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  fireEvent.blur(field);
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => accept());
+  await screen.findByText('Ranks saved.');
+  expect(save.mock.calls).toEqual([[2], [3]]);
+  fireEvent.change(field, { target: { value: '4' } });
+  await waitFor(() => expect(screen.queryByText('Ranks saved.')).toBeNull());
+});

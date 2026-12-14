@@ -29,6 +29,8 @@ export function TrackingRow({
   } = form;
   const value = useWatch({ control, name: `rows.${i}.value` });
   const suggestionsId = useId();
+  const errorId = useId();
+  const invalidCount = Boolean(errors.rows?.[i]?.value);
   const suggestions = recordedNames(collections, resource.slot);
   const { name, kind, instruction, limit } = resource;
 
@@ -81,14 +83,21 @@ export function TrackingRow({
         >
           −
         </Button>
-        <label className="text-muted-foreground text-xs">
+        <label className="text-muted-foreground flex flex-col text-xs">
           {label}
           <Input
             type="number"
             aria-label={name + ' ' + label}
-            className="w-20"
+            className="w-20 aria-invalid:scroll-mb-16"
+            aria-invalid={invalidCount}
+            aria-describedby={invalidCount ? errorId : undefined}
             {...register(`rows.${i}.value`, { valueAsNumber: true })}
           />
+          {invalidCount && (
+            <span id={errorId} role="alert" className="max-w-28 text-amber-300">
+              Whole number, 0–9999.
+            </span>
+          )}
         </label>
         <Button
           type="button"
@@ -134,11 +143,6 @@ export function TrackingRow({
       {countControl()}
       {kind === 'effect' && value === 0 ? (
         <span className="text-muted-foreground text-xs">Ongoing</span>
-      ) : null}
-      {errors.rows?.[i] ? (
-        <p role="alert" className="w-full text-amber-300">
-          Enter a whole count from 0 to 9999.
-        </p>
       ) : null}
     </div>
   );

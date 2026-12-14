@@ -113,6 +113,7 @@ export function DailyTracking({ controller }: { controller: Controller }) {
           <TrackingEditor
             key={current.key}
             current={current}
+            reveal={() => setExpanded(true)}
             dirty={draft !== null}
             changed={live.key !== current.key}
             companion={Boolean(progression)}

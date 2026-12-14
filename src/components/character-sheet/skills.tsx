@@ -1,5 +1,5 @@
 'use client';
-import { useId, useState, useRef } from 'react';
+import { useId, useState, useRef, useImperativeHandle, type Ref } from 'react';
 import {
   MaintenanceReason,
   MaintenanceReasonScope,
@@ -14,6 +14,7 @@ import {
 } from '~/components/ui/select';
 import { Input } from '~/components/ui/input';
 import { abilityLabels, type ResolvedStatistic } from '~/lib/character-sheet';
+import { isOwnCharacterSheetOperation } from '~/lib/character-sheet-operations';
 import { cn } from '~/lib/utils';
 import { InlineWarnings } from './inline-warning';
 import { Block, chip, fieldLabel, formatModifier } from './sheet-parts';
@@ -27,7 +28,7 @@ type Controller = ReturnType<typeof useCharacterSheet>;
 type SkillsView = ReturnType<typeof useCharacterSheetSkills>;
 type Skill = SkillsView['skills'][number];
 type LevelRow = SkillsView['levels'][number];
-type SelectedLevel = { row: LevelRow; level: number };
+type SelectedLevel = { row: LevelRow; level: number; isOwnChange: boolean };
 
 const tableHeadingClass = cn(
   fieldLabel,
@@ -225,6 +226,7 @@ function SkillRow({
           <SkillRankCell
             key={`${selected.row._id}:${skill.key}`}
             skill={skill.name}
+            isOwnChange={selected.isOwnChange}
             level={selected.level}
             ranks={selected.row.ranksFor(skill.key)}
             save={(ranks) => saveRank(selected.row._id, skill.key, ranks)}
@@ -259,11 +261,22 @@ function SkillRow({
  * table. Class skills and armor check penalties are marked by the name. On
  * the phone each skill wraps into two lines within this block.
  */
-export function Skills({ controller }: { controller: Controller }) {
+export function Skills({
+  controller,
+  resetFiltersRef,
+}: {
+  controller: Controller;
+  resetFiltersRef?: Ref<() => void>;
+}) {
   const { skills, levels, saveRank } = useCharacterSheetSkills(controller);
   const reasonId = useId();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
+  function resetFilters() {
+    setFilter('all');
+    setQuery('');
+  }
+  useImperativeHandle(resetFiltersRef, () => resetFilters);
   const table = useRef<HTMLDivElement>(null);
   const preference =
     'skills:' + controller.sheet?.character._id + ':' + levels.at(-1)?._id;
@@ -277,7 +290,15 @@ export function Skills({ controller }: { controller: Controller }) {
   const pickedIndex = levels.findIndex((row) => row._id === pickedLevelId);
   const index = pickedIndex === -1 ? levels.length - 1 : pickedIndex;
   const row = levels[index];
-  const selected = row ? { row, level: row.state.position } : null;
+  const selected = row
+    ? {
+        row,
+        level: row.state.position,
+        isOwnChange: isOwnCharacterSheetOperation(
+          controller.classes.lastOperationId,
+        ),
+      }
+    : null;
   const sheet = controller.sheet;
   if (!sheet) return null;
   const options = performanceOptions(controller.catalogSnapshot);
@@ -355,10 +376,7 @@ export function Skills({ controller }: { controller: Controller }) {
               <button
                 className="min-h-11 underline"
                 type="button"
-                onClick={() => {
-                  setFilter('all');
-                  setQuery('');
-                }}
+                onClick={resetFilters}
               >
                 Show all skills
               </button>
