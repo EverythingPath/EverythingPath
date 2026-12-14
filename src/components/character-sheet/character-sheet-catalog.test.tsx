@@ -230,17 +230,21 @@ function withCopy(
   });
 }
 
-function openOneOff() {
+function openOneOff(withModifier = true) {
   fireEvent.click(
     within(catalogRegion()).getByRole('button', { name: 'Create one-off' }),
   );
   const form = within(catalogRegion()).getByRole('form', {
     name: 'New one-off',
   });
+  if (withModifier)
+    fireEvent.click(within(form).getByRole('button', { name: 'Add modifier' }));
   return {
     form,
     name: within(form).getByRole('textbox', { name: 'Name' }),
-    value: within(form).getByRole('textbox', { name: 'Modifier 1 value' }),
+    get value() {
+      return within(form).getByRole('textbox', { name: 'Modifier 1 value' });
+    },
     save: () =>
       fireEvent.click(
         within(form).getByRole('button', { name: 'Save one-off' }),
@@ -278,7 +282,7 @@ test('a one-off archetype links only the chosen class on a multiclass sheet', as
       ],
     }),
   );
-  const { form, name, save } = openOneOff();
+  const { form, name, save } = openOneOff(false);
   fireEvent.click(within(form).getByRole('radio', { name: 'Archetype' }));
   const select = within(form).getByRole('combobox', {
     name: 'Class for this archetype',
@@ -292,9 +296,9 @@ test('a one-off archetype links only the chosen class on a multiclass sheet', as
   ).toEqual(['fighter', 'none', 'wizard']);
   fireEvent.change(select, { target: { value: 'wizard' } });
   fireEvent.change(name, { target: { value: 'Trial archetype' } });
-  fireEvent.click(
-    within(form).getByRole('button', { name: 'Remove modifier 1' }),
-  );
+  expect(
+    within(form).queryByRole('textbox', { name: 'Modifier 1 value' }),
+  ).toBeNull();
   save();
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(select).toBeDisabled();
@@ -979,7 +983,8 @@ const catalogCard = (name: string) =>
   within(
     within(catalogRegion()).getByRole('list', { name: 'Catalog entries' }),
   ).getByRole('listitem', { name });
-const addToSheet = (card: HTMLElement) => action(card, 'Add to sheet');
+const addToSheet = (card: HTMLElement) =>
+  within(card).getByRole('button', { name: /^Add (to sheet|another copy)/ });
 
 test('Add to sheet selects global, campaign and Character definitions as they are, keeps a refused choice for a retry, and focuses the new row', async () => {
   const base = withCatalogChoices();
@@ -990,7 +995,9 @@ test('Add to sheet selects global, campaign and Character definitions as they ar
   );
   expect(within(catalogRegion()).getByText('Loading catalog…')).toBeVisible();
   expect(
-    within(catalogRegion()).queryByRole('button', { name: /^Add to sheet/ }),
+    within(catalogRegion()).queryByRole('button', {
+      name: /^Add (to sheet|another copy)/,
+    }),
   ).toBeNull();
 
   definitions = base.catalogEntries.filter(
@@ -1004,7 +1011,10 @@ test('Add to sheet selects global, campaign and Character definitions as they ar
   ).toBeNull();
 
   const feat = catalogCard('Weapon Focus');
-  fireEvent.click(addToSheet(feat));
+  expect(within(feat).getByText('Already on sheet')).toBeVisible();
+  fireEvent.click(
+    within(feat).getByRole('button', { name: /^Add another copy/ }),
+  );
   const form = within(feat).getByRole('form', { name: 'Add Weapon Focus' });
   const choice = within(form).getByRole('textbox', { name: 'Choice' });
   fireEvent.change(choice, { target: { value: 'Longsword' } });
@@ -1568,7 +1578,8 @@ test('a catalog card says Unverified, described by the reasons the read returns,
     within(catalogRegion()).getByRole('button', { name: 'Browse catalog' }),
   );
 
-  const reasons = 'Not in the launch inventory. No curation record.';
+  const reasons =
+    'Outside the set of checked options. No rules review on file.';
   const label = within(catalogCard('Power Attack')).getByText('Unverified');
   expect(label).toBeVisible();
   expect(label).not.toHaveAttribute('title');
@@ -1624,7 +1635,7 @@ test("a released Sheet entry's read-only Definition panel says Unverified with t
     within(hasteRow()).queryByRole('button', { name: 'Edit Haste' }),
   ).toBeNull();
   const reasons =
-    'Verification evidence out of date. Mechanics not yet proven.';
+    'Checks need updating. Check the calculated effects against your rules.';
   const panel = openDefinitionByKeyboard(hasteRow(), 'Haste');
   expect(within(panel).getByText('Unverified')).toBeVisible();
   expect(within(panel).getByText('Unverified')).toHaveAccessibleDescription(
@@ -1640,4 +1651,34 @@ test("a released Sheet entry's read-only Definition panel says Unverified with t
     sheet.show(released(verification));
     expect(within(hasteRow()).queryByText(/verified/i)).toBeNull();
   }
+});
+
+test('accepting a failed search as a name-only one-off creates an entry without another keystroke', async () => {
+  const base = withCatalogChoices();
+  definitions = base.catalogEntries.filter(
+    (entry) => entry.detail.kind !== 'base',
+  );
+  renderSheet(base);
+  const block = within(catalogRegion());
+  fireEvent.click(block.getByRole('button', { name: 'Browse catalog' }));
+  fireEvent.change(block.getByRole('combobox', { name: 'Catalog type' }), {
+    target: { value: 'feat' },
+  });
+  fireEvent.change(block.getByRole('searchbox', { name: 'Search catalog' }), {
+    target: { value: 'Moonlit Pilgrim' },
+  });
+  fireEvent.click(
+    block.getByRole('button', {
+      name: 'Create “Moonlit Pilgrim” for this character',
+    }),
+  );
+  fireEvent.click(block.getByRole('button', { name: 'Save one-off' }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(lastCall('createOneOff').args).toMatchObject({
+    definition: {
+      name: 'Moonlit Pilgrim',
+      modifiers: [],
+      detail: { kind: 'feat' },
+    },
+  });
 });

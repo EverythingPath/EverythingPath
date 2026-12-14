@@ -1,4 +1,5 @@
 'use client';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useId, useState } from 'react';
 import { z } from 'zod';
@@ -20,6 +21,7 @@ const editorSchema = z.object({
 
 export function TrackingEditor({
   current,
+  dirty,
   changed,
   companion,
   begin,
@@ -27,6 +29,7 @@ export function TrackingEditor({
   save,
 }: {
   current: Tracking;
+  dirty: boolean;
   changed: boolean;
   companion: boolean;
   begin: () => void;
@@ -81,15 +84,23 @@ export function TrackingEditor({
       );
     }
   }
+  const saveChanges = form.handleSubmit(submit, () =>
+    setError('Check the highlighted counts and names.'),
+  );
+  useTrackingDraft({
+    dirty,
+    isSubmitting,
+    readOnly: maintenance.readOnly,
+    changed,
+    saveChanges,
+  });
   return (
     <form
       aria-label="Track daily use"
       aria-busy={isSubmitting}
       noValidate
       onChangeCapture={begin}
-      onSubmit={form.handleSubmit(submit, () =>
-        setError('Check the highlighted counts and names.'),
-      )}
+      onSubmit={saveChanges}
     >
       <MaintenanceReason notice={maintenance} id={reason} />
       <fieldset
@@ -120,10 +131,10 @@ export function TrackingEditor({
           </label>
         ) : null}
         <p className="text-muted-foreground text-xs">
-          Enter prepared spells, including any domain choices. Names here do not
-          grant spell access. Count items or charges remaining. Add an effect to
-          track its target and remaining rounds. Use 0 for an ongoing effect and
-          remove it when it ends.
+          Prepare spells from Spells or enter them here. Record domain and other
+          special slots here. Names do not grant spell access. Count items or
+          charges remaining. Add an effect to track its target and remaining
+          rounds. Use 0 for an ongoing effect and remove it when it ends.
         </p>
         <div className="grid max-h-[50dvh] grid-cols-1 gap-x-4 gap-y-2 overflow-y-auto p-1 lg:grid-cols-2">
           {fields.map((field, i) => {
@@ -136,6 +147,7 @@ export function TrackingEditor({
               <TrackingRow
                 key={field.id}
                 resource={resource}
+                collections={current.collections}
                 form={form}
                 i={i}
                 change={change}
@@ -177,7 +189,7 @@ export function TrackingEditor({
           </p>
         ) : null}
         {error ? <p role="alert">{error}</p> : null}
-        <div className="flex flex-wrap gap-2">
+        <div className="bg-card sticky bottom-0 flex flex-wrap gap-2 py-1">
           <Button type="submit" disabled={changed}>
             Save tracking
           </Button>
@@ -196,5 +208,24 @@ export function TrackingEditor({
         </div>
       </fieldset>
     </form>
+  );
+}
+function useTrackingDraft({
+  dirty,
+  isSubmitting,
+  readOnly,
+  changed,
+  saveChanges,
+}: {
+  dirty: boolean;
+  isSubmitting: boolean;
+  readOnly: boolean;
+  changed: boolean;
+  saveChanges: () => Promise<void>;
+}) {
+  usePendingEdit(
+    dirty || isSubmitting,
+    'daily tracking',
+    readOnly || changed || isSubmitting ? undefined : saveChanges,
   );
 }

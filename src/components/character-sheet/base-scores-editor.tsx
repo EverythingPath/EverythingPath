@@ -1,4 +1,5 @@
 'use client';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { MaintenanceReason } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
@@ -12,6 +13,7 @@ import {
 } from '~/components/ui/form';
 import { Input } from '~/components/ui/input';
 import {
+  calculatePointBuy,
   abilityKeys,
   abilityLabels,
   abilityTargets,
@@ -45,12 +47,17 @@ type Abilities = ReadySheet['calculated']['abilities'];
 function PointCounter({
   pointBuy,
   budget,
-  hasOpenWarning,
+  dirty,
+  warnings,
 }: {
   pointBuy: NonNullable<ReadySheet['calculated']['pointBuy']>;
   budget: number;
-  hasOpenWarning: boolean;
+  dirty: boolean;
+  warnings: SheetWarningView[];
 }) {
+  const hasOpenWarning = dirty
+    ? (pointBuy.spent ?? 0) > budget
+    : warnings.some((w) => !w.accepted);
   return (
     <p
       className={cn(
@@ -135,6 +142,11 @@ export function BaseScoresEditor({
   const maintenance = useInitialMigrationMaintenance();
   const editor = useBaseScoresForm({ scores, save });
   const isSaving = editor.status.kind === 'saving';
+  const preview = useScorePreview(editor, {
+    creationSettings,
+    pointBuy,
+    readOnly: maintenance.readOnly,
+  });
   const pointBuyWarnings = warnings.filter(
     (warning) => warning.target.kind === 'pointBuy',
   );
@@ -146,13 +158,12 @@ export function BaseScoresEditor({
       anchor="sheet-scores"
       title="Ability scores"
       aside={
-        pointBuy && creationSettings.abilityMethod.kind === 'pointBuy' ? (
+        preview && creationSettings.abilityMethod.kind === 'pointBuy' ? (
           <PointCounter
-            pointBuy={pointBuy}
+            pointBuy={preview}
             budget={creationSettings.abilityMethod.budget}
-            hasOpenWarning={pointBuyWarnings.some(
-              (warning) => !warning.accepted,
-            )}
+            dirty={editor.dirty}
+            warnings={pointBuyWarnings}
           />
         ) : null
       }
@@ -176,7 +187,9 @@ export function BaseScoresEditor({
           <div aria-hidden className={`${columns} ${fieldLabel} pb-0.5`}>
             <span />
             <span className="text-center">Base</span>
-            <span className="text-right">Current</span>
+            <span className="text-right">
+              {editor.dirty ? 'Saved' : 'Current'}
+            </span>
             <span className="text-right">Mod</span>
           </div>
           {abilityKeys.map((ability) => (
@@ -227,6 +240,25 @@ export function BaseScoresEditor({
                     role={fieldState.error ? 'alert' : undefined}
                     className="col-span-4"
                   />
+                  {editor.remoteFields.get(ability) &&
+                    fieldState.isDirty &&
+                    Number(field.value) !== scores[ability] && (
+                      <div className="col-span-4 text-sm text-amber-300">
+                        {abilityLabels[ability]} · Saved {scores[ability]} ·
+                        Yours {field.value}
+                        <button
+                          type="button"
+                          className="ml-2 min-h-11 underline"
+                          onClick={() =>
+                            editor.form.resetField(ability, {
+                              defaultValue: String(scores[ability]),
+                            })
+                          }
+                        >
+                          Use saved {abilityLabels[ability]}
+                        </button>
+                      </div>
+                    )}
                   <PermanentValues
                     label={abilityLabels[ability]}
                     current={abilities[ability]}
@@ -251,6 +283,11 @@ export function BaseScoresEditor({
             >
               {isSaving ? 'Saving…' : 'Save scores'}
             </Button>
+            {editor.dirty && !isSaving && (
+              <span role="status" className="text-sm text-amber-300">
+                Unsaved scores
+              </span>
+            )}
             <SaveFeedback status={editor.status} savedText="Scores saved." />
             <MaintenanceReason notice={maintenance} />
             <RemoteNotice
@@ -268,4 +305,36 @@ export function BaseScoresEditor({
       </Form>
     </Block>
   );
+}
+
+function useScorePreview(
+  editor: ReturnType<typeof useBaseScoresForm>,
+  {
+    creationSettings,
+    pointBuy,
+    readOnly,
+  }: {
+    creationSettings: CreationSettings;
+    pointBuy: ReadySheet['calculated']['pointBuy'];
+    readOnly: boolean;
+  },
+) {
+  const isSaving = editor.status.kind === 'saving';
+  usePendingEdit(
+    editor.dirty || isSaving,
+    'scores',
+    readOnly || isSaving ? undefined : editor.save,
+  );
+  const draft = editor.form.watch();
+  const preview = editor.dirty
+    ? calculatePointBuy({
+        abilityMethod: creationSettings.abilityMethod,
+        baseModifiers: abilityKeys.map((key) => ({
+          target: abilityTargets[key],
+          bonusType: 'base',
+          value: Number(draft[key]),
+        })),
+      })
+    : pointBuy;
+  return preview;
 }

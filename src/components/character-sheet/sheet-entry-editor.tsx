@@ -1,4 +1,5 @@
 'use client';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { MaintenanceReason } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
@@ -117,6 +118,7 @@ export function SheetEntryEditor({
     editor.form.formState.isDirty || editor.adjustmentForm.formState.isDirty;
   const isSaving = editor.status.kind === 'saving';
   const isSaved = editor.status.kind === 'saved';
+  usePendingEdit(isDirty || isSaving, 'sheet entry');
   const kind = editor.form.watch('kind');
   const defaultCasterLevel = editor.form.watch('defaultCasterLevel');
   const isArmor = kind === 'item' && editor.form.watch('isArmor');
@@ -204,7 +206,7 @@ export function SheetEntryEditor({
           onDismiss={editor.dismissRemoteChange}
         />
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="bg-card sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
         <Button
           type="submit"
           size="sm"

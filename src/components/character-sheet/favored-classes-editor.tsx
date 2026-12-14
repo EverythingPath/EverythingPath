@@ -45,7 +45,9 @@ export function FavoredClassesEditor({
     <div className="flex flex-col gap-1">
       <p className={fieldLabel}>Favored class</p>
       {classChoices.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No classes available.</p>
+        <p className="text-muted-foreground text-sm">
+          Choose a class in Class Levels to set a favored class.
+        </p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {classChoices.map((classChoice) => {

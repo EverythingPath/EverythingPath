@@ -260,7 +260,7 @@ test('the summary keeps Actual and Effective Hit Dice and progression level apar
   ).toBeVisible();
   expect(familiar().getByRole('link', { name: 'Ama' })).toHaveAttribute(
     'href',
-    '/characters/master',
+    '/characters/master#sheet-companions',
   );
   expect(
     familiar().getByText('Representative base creatures: Cat, Raven and Toad.'),

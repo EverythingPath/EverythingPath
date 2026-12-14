@@ -1,4 +1,5 @@
 'use client';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { useMaintenanceReasonId } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
@@ -40,6 +41,7 @@ export function SkillRankCell({
   const editor = useSkillRankForm({ ranks, save });
   const isDirty = editor.form.formState.isDirty;
   const isSaving = editor.status.kind === 'saving';
+  usePendingEdit(isSaving || editor.status.kind === 'error', 'skill ranks');
   const subject = `${skill} ranks at level ${level}`;
   return (
     <Form {...editor.form}>
@@ -47,7 +49,7 @@ export function SkillRankCell({
         control={editor.form.control}
         name="value"
         render={({ field, fieldState }) => (
-          <FormItem className="flex flex-col items-start gap-1">
+          <FormItem className="flex flex-col items-start gap-1 max-sm:contents max-sm:[&>*:not(input)]:col-span-full max-sm:[&>*:not(input)]:max-w-full">
             <FormControl>
               <Input
                 {...field}
@@ -56,7 +58,7 @@ export function SkillRankCell({
                 type="number"
                 inputMode="numeric"
                 autoComplete="off"
-                className="h-10 w-14 text-center font-mono md:h-8"
+                className="h-11 w-14 text-center font-mono max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1 max-sm:justify-self-end md:h-8"
                 onBlur={() => {
                   field.onBlur();
                   if (maintenance.readOnly || !isDirty) return;

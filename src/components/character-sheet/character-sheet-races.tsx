@@ -16,6 +16,7 @@ import { listGrantEntryWarnings } from './grant-entry-row';
 import { RacePicker } from './race-picker';
 import { RacialAbilityScoreSummary } from './racial-ability-score-summary';
 import { RaceEquivalenceChoice } from './race-equivalence-choice';
+import { RacialAbilityScoreChoice } from './racial-ability-score-choice';
 import { RacialRowChoices } from './racial-row-choices';
 import { RacialStatisticsEditor } from './racial-statistics-editor';
 import { RacialTraitOptions } from './racial-trait-options';
@@ -153,6 +154,19 @@ export function CharacterSheetRaces({
             racial={calculated.racial}
             actions={actions}
           />
+          {races.choiceRows
+            .filter(
+              (choice) =>
+                choice.counting &&
+                choice.abilityScoreChoice &&
+                traitRowIds.has(choice.rowId),
+            )
+            .map((choice) => (
+              <div key={choice.rowId}>
+                <p className={fieldLabel}>{choice.name}</p>
+                <RacialAbilityScoreChoice row={choice} actions={actions} />
+              </div>
+            ))}
           {races.raceRows.map((race) => (
             <RaceRuleValues key={race.rowId} race={race} />
           ))}
@@ -163,15 +177,6 @@ export function CharacterSheetRaces({
           />
           {hasRace ? (
             <RacialAbilityScoreSummary breakdowns={calculated.breakdowns} />
-          ) : null}
-          {showsStatistics ? (
-            <RacialStatisticsEditor
-              key={statistics.entryId}
-              statistics={statistics}
-              warnings={raceWarnings}
-              warningController={warningController}
-              actions={actions}
-            />
           ) : null}
           <div className="flex flex-col gap-1">
             <p className={fieldLabel}>Racial traits</p>
@@ -197,6 +202,15 @@ export function CharacterSheetRaces({
           {hasRace ? (
             <RacialTraitOptions
               options={races.traitOptions}
+              actions={actions}
+            />
+          ) : null}
+          {showsStatistics ? (
+            <RacialStatisticsEditor
+              key={statistics.entryId}
+              statistics={statistics}
+              warnings={raceWarnings}
+              warningController={warningController}
               actions={actions}
             />
           ) : null}

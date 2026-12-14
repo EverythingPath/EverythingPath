@@ -20,14 +20,14 @@ describe('unverified reasons', () => {
 
   it('gives an unreviewed curation record its own phrase, not the generic one', () => {
     expect(describeUnverifiedReasons(['curation record not reviewed'])).toEqual(
-      ['Curation not yet reviewed'],
+      ['Rules review pending'],
     );
     expect(
       describeUnverified([
         'no curation record',
         'curation record not reviewed',
       ]),
-    ).toBe('No curation record. Curation not yet reviewed.');
+    ).toBe('No rules review on file. Rules review pending.');
   });
 
   it('gives every reason a phrase of its own', () => {

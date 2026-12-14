@@ -1,4 +1,6 @@
 'use client';
+import type { Tracking } from './daily-tracking';
+import { useId } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
@@ -7,12 +9,14 @@ import type { Resource } from './play-resources';
 
 export function TrackingRow({
   resource,
+  collections,
   form,
   i,
   change,
   remove,
 }: {
   resource: Resource;
+  collections: Tracking['collections'];
   form: UseFormReturn<PlayState>;
   i: number;
   change: (i: number, value: number) => void;
@@ -24,8 +28,35 @@ export function TrackingRow({
     formState: { errors },
   } = form;
   const value = useWatch({ control, name: `rows.${i}.value` });
+  const suggestionsId = useId();
+  const suggestions = recordedNames(collections, resource.slot);
   const { name, kind, instruction, limit } = resource;
 
+  function labelField() {
+    if (!['effect', 'prepared', 'atWill'].includes(kind)) return null;
+    return (
+      <>
+        {' '}
+        <Input
+          aria-label={name}
+          data-sheet-entry={kind === 'effect' ? undefined : true}
+          list={suggestions.length ? suggestionsId : undefined}
+          placeholder={
+            kind === 'effect' ? 'Effect and target' : 'Prepared spell'
+          }
+          maxLength={160}
+          {...register(`rows.${i}.label`)}
+        />
+        {suggestions.length > 0 && (
+          <datalist id={suggestionsId}>
+            {suggestions.map((name) => (
+              <option value={name} key={name} />
+            ))}
+          </datalist>
+        )}
+      </>
+    );
+  }
   function countControl() {
     const isDaily = kind === 'daily';
     const label = isDaily ? 'spent' : kind === 'stock' ? 'remaining' : 'rounds';
@@ -98,16 +129,7 @@ export function TrackingRow({
         {instruction ? (
           <p className="text-muted-foreground text-xs">{instruction}</p>
         ) : null}
-        {['effect', 'prepared', 'atWill'].includes(kind) ? (
-          <Input
-            aria-label={name}
-            placeholder={
-              kind === 'effect' ? 'Effect and target' : 'Prepared spell'
-            }
-            maxLength={160}
-            {...register(`rows.${i}.label`)}
-          />
-        ) : null}
+        {labelField()}
       </div>
       {countControl()}
       {kind === 'effect' && value === 0 ? (
@@ -120,4 +142,19 @@ export function TrackingRow({
       ) : null}
     </div>
   );
+}
+function recordedNames(
+  collections: Tracking['collections'],
+  slot: Resource['slot'],
+) {
+  if (!slot) return [];
+  const spells =
+    collections.find((c) => c.classEntryId === slot.castingId)?.spells ?? [];
+  return [
+    ...new Set(
+      spells
+        .filter((s) => s.spellLevel === slot.level && !s.offList && !s.twoSlots)
+        .map((s) => s.name),
+    ),
+  ].sort();
 }

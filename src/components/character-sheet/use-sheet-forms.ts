@@ -26,6 +26,10 @@ import {
   numberPattern,
 } from './numeric-form-fields';
 
+function draftStatus(status: SaveStatus, dirty: boolean): SaveStatus {
+  return dirty && status.kind === 'saved' ? { kind: 'idle' } : status;
+}
+
 function buildIntegerField(label: string) {
   return numberField(label).pipe(
     z
@@ -88,7 +92,7 @@ function useSheetForm<T extends FieldValues>({
 }) {
   const [source, setSource] = useState(values);
   const [baseline, setBaseline] = useState(values);
-  const [hasRemoteChange, setHasRemoteChange] = useState(false);
+  const [remoteFields, setRemoteFields] = useState(new Map<string, boolean>());
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' });
   const expected = useRef<Partial<T>>({});
   const isBusy = useRef(false);
@@ -103,24 +107,25 @@ function useSheetForm<T extends FieldValues>({
   });
   // Subscribe even if the presentation only reads errors, so keepDirtyValues
   // knows which fields must survive a subscription update.
+  const dirty = form.formState.isDirty;
   void form.formState.dirtyFields;
   void form.formState.errors;
   if (Object.keys(values).some((key) => values[key] !== source[key])) {
     const next = { ...baseline };
-    let hasRemoteChanges = false;
+    const changed = new Map<string, boolean>();
     for (const key in values) {
       if (values[key] === source[key]) continue;
       next[key] = values[key];
       if (isEqual(expected.current[key], values[key])) {
         delete expected.current[key];
       } else if (isRemoteChange(key, source[key], values[key])) {
-        hasRemoteChanges = true;
+        changed.set(key, Object.keys(form.formState.dirtyFields).includes(key));
       }
     }
     setSource(values);
     setBaseline(next);
-    if (hasRemoteChanges && !isOwnCharacterSheetOperation(operationId))
-      setHasRemoteChange(true);
+    if (changed.size && !isOwnCharacterSheetOperation(operationId))
+      setRemoteFields(new Map([...remoteFields, ...changed]));
   }
 
   async function submit(valuesToSave: T) {
@@ -134,6 +139,7 @@ function useSheetForm<T extends FieldValues>({
       if (status.kind === 'error') setStatus({ kind: 'idle' });
       return;
     }
+    setRemoteFields(new Map());
     expected.current = { ...expected.current, ...changes };
     setStatus({ kind: 'saving' });
     try {
@@ -179,10 +185,12 @@ function useSheetForm<T extends FieldValues>({
 
   return {
     form,
-    status,
-    hasRemoteChange,
+    dirty,
+    status: draftStatus(status, dirty),
+    hasRemoteChange: remoteFields.size > 0,
+    remoteFields,
     save,
-    dismissRemoteChange: () => setHasRemoteChange(false),
+    dismissRemoteChange: () => setRemoteFields(new Map()),
   };
 }
 

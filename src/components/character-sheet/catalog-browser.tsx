@@ -8,7 +8,13 @@ import type { SheetCatalog } from './sheet-catalog-context';
 import { action } from './sheet-parts';
 
 /** Browse catalog: a disclosure over the definitions Add to sheet offers. */
-export function CatalogBrowser({ catalog }: { catalog: SheetCatalog }) {
+export function CatalogBrowser({
+  catalog,
+  create,
+}: {
+  catalog: SheetCatalog;
+  create?: (name: string, kind: string) => void;
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const panelId = useId();
   return (
@@ -32,7 +38,9 @@ export function CatalogBrowser({ catalog }: { catalog: SheetCatalog }) {
         Browse catalog
       </Button>
       <div id={panelId}>
-        {isOpen ? <CatalogDefinitionBrowser catalog={catalog} /> : null}
+        {isOpen ? (
+          <CatalogDefinitionBrowser catalog={catalog} create={create} />
+        ) : null}
       </div>
     </div>
   );

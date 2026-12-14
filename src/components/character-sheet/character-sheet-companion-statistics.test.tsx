@@ -266,6 +266,10 @@ test('unavailable progression reads Unresolved for the main Hit Dice, attack, sa
   view.rerender(<CharacterSheetBlocks blocks={[...blocks]} />);
   for (const hitDice of screen.getAllByText('Hit Dice', { selector: 'dt' }))
     expect(hitDice.nextElementSibling).toHaveTextContent('6');
+  expect(screen.getByRole('link', { name: '7 · Progression' })).toHaveAttribute(
+    'href',
+    '#sheet-animal-progression',
+  );
   expect(featBudget).toHaveTextContent('3');
   expect(
     screen.getByRole('button', { name: 'Base attack bonus +4, breakdown' }),

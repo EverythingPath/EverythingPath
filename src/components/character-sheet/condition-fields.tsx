@@ -75,7 +75,7 @@ export function ConditionPicker({
           const option = options.find((condition) => condition.key === next);
           if (option) onSelect(option.key);
         }}
-        className="grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+        className="max-h-[34dvh] grid-cols-2 gap-1.5 overflow-y-auto p-1 sm:grid-cols-3 lg:grid-cols-4"
       >
         <RadioGroupItem
           value={customCondition}

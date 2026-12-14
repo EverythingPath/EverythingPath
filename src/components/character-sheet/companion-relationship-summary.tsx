@@ -23,7 +23,13 @@ export function CompanionRelationshipSummary({
     <div className={cn('flex flex-col gap-0.5', className)}>
       <span className={fieldLabel}>{row.roleLabel}</span>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <CompanionName row={row} />
+        <CompanionName
+          row={
+            row.role === 'associated' && row.href
+              ? { ...row, href: row.href + '#sheet-companions' }
+              : row
+          }
+        />
         <span className={chip}>{row.kindLabel}</span>
         <span className={row.status === 'active' ? chip : mutedChip}>
           {row.statusLabel}

@@ -18,8 +18,12 @@ export function CompanionName({
     );
   return (
     <GuardedLink
+      data-sheet-entry
       href={row.href}
-      className={cn(text, 'underline-offset-4 hover:underline')}
+      className={cn(
+        text,
+        'inline-flex min-h-11 items-center text-sky-300 underline underline-offset-4',
+      )}
     >
       {row.name}
     </GuardedLink>

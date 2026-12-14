@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { TrackingSummary } from './tracking-summary';
 import { Button } from '~/components/ui/button';
 import { playResources } from './play-resources';
 import { TrackingEditor } from './tracking-editor';
@@ -23,6 +24,7 @@ function tracking(snapshot: CharacterSheetSnapshot) {
     ),
     isAnimal: snapshot.calculated.companionProgression?.kind === 'animal',
     resources,
+    collections: snapshot.calculated.spellCollections.collections,
     truncated,
     revision,
     saved: saved?.data,
@@ -54,11 +56,13 @@ export function DailyTracking({ controller }: { controller: Controller }) {
   if (!snapshot || !controller.sheet) return null;
   const live = tracking(snapshot);
   const current = draft ?? live;
+  const showEditor = Boolean(expanded || draft);
   const progression = snapshot.calculated.companionProgression;
   const warning = live.warning;
   return (
     <Block
       title="Daily tracking"
+      anchor="sheet-tracking"
       className="py-1 [&>header]:mb-0 [&>header]:items-center"
       aside={
         <Button
@@ -72,11 +76,16 @@ export function DailyTracking({ controller }: { controller: Controller }) {
         </Button>
       }
     >
+      <TrackingSummary
+        tracking={live}
+        hidden={showEditor}
+        open={() => setExpanded(true)}
+      />
       {warning ? <p className="text-sm text-amber-300">{warning}</p> : null}
       <p role="status" className="text-muted-foreground text-xs">
         {draft ? 'Unsaved tracking changes' : message}
       </p>
-      {expanded || draft ? (
+      {showEditor ? (
         <div hidden={!expanded} className="py-2">
           {live.isAnimal ? (
             <details className="mb-2 text-sm">
@@ -104,6 +113,7 @@ export function DailyTracking({ controller }: { controller: Controller }) {
           <TrackingEditor
             key={current.key}
             current={current}
+            dirty={draft !== null}
             changed={live.key !== current.key}
             companion={Boolean(progression)}
             begin={() => {

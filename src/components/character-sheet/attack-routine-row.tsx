@@ -190,6 +190,11 @@ export function AttackRoutineRow({
               {row.name}
             </h3>
             <OptionChips chips={row.optionChips} />
+            {row.proficiencyPenalty && hasAttacks ? (
+              <span className="text-xs text-amber-300">
+                Not proficient · −{Math.abs(row.proficiencyPenalty)} to attack
+              </span>
+            ) : null}
           </div>
           <p className="text-muted-foreground font-mono text-xs [overflow-wrap:anywhere]">
             {facts}

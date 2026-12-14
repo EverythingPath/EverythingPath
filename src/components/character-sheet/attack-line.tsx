@@ -312,6 +312,7 @@ export function AttackLine({
         ) : null}
       </span>
       <span className="ml-auto flex flex-wrap items-center justify-end gap-x-1">
+        <span className="text-muted-foreground text-xs md:hidden">Attack</span>
         <SheetStatistic
           label={`${name}: attack`}
           statistic={line.attack.statistic}
@@ -320,6 +321,7 @@ export function AttackLine({
           className={number}
           alternates={{}}
         />
+        <span className="text-muted-foreground text-xs md:hidden">Damage</span>
         <SheetStatistic
           label={`${name}: damage`}
           statistic={line.damage.statistic}

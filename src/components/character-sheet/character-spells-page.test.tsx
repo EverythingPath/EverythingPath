@@ -98,7 +98,7 @@ test('a wizard opens on the Spellbook by level; Add Spells and Done swap the cla
   ).toBeVisible();
   expect(screen.getByRole('link', { name: 'Sheet' })).toHaveAttribute(
     'href',
-    characterSheetPath(characterId, sheetOrigin),
+    characterSheetPath(characterId, sheetOrigin) + '#sheet-spells',
   );
   expect(screen.getAllByRole('link')).toHaveLength(1);
   const book = within(region('Spellbook'));
@@ -333,7 +333,7 @@ test('the route opens the Spells page from the address with the sheet’s origin
   render(<CharacterSpellsRoute />);
   expect(screen.getByRole('link', { name: 'Sheet' })).toHaveAttribute(
     'href',
-    characterSheetPath(characterId, sheetOrigin),
+    characterSheetPath(characterId, sheetOrigin) + '#sheet-spells',
   );
   expect(region('Spellbook')).toBeVisible();
 });

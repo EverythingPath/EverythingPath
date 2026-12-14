@@ -1,5 +1,5 @@
 'use client';
-import { useId, useState } from 'react';
+import { useId, useState, useRef } from 'react';
 import {
   MaintenanceReason,
   MaintenanceReasonScope,
@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '~/components/ui/select';
+import { Input } from '~/components/ui/input';
 import { abilityLabels, type ResolvedStatistic } from '~/lib/character-sheet';
 import { cn } from '~/lib/utils';
 import { InlineWarnings } from './inline-warning';
@@ -83,13 +84,11 @@ function RankAllocation({
   levels,
   selected,
   onSelect,
-  warningController,
   reasonId,
 }: {
   levels: LevelRow[];
   selected: SelectedLevel | null;
   onSelect: (entryId: string) => void;
-  warningController: Controller['warnings'];
   /** The block's one maintenance reason, stated beside the selector. */
   reasonId: string;
 }) {
@@ -103,7 +102,9 @@ function RankAllocation({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className="text-muted-foreground">Allocate ranks at level</span>
+        <span className="text-muted-foreground max-sm:sr-only">
+          Allocate ranks at level
+        </span>
         <Select value={selected.row._id} onValueChange={onSelect}>
           <SelectTrigger
             aria-label="Allocate ranks at level"
@@ -123,10 +124,6 @@ function RankAllocation({
         <RankSummary metadata={selected.row.metadata} />
         <MaintenanceReason id={reasonId} notice={maintenance} />
       </div>
-      <InlineWarnings
-        warnings={selected.row.warnings}
-        controller={warningController}
-      />
     </div>
   );
 }
@@ -161,7 +158,9 @@ function SkillRow({
   types,
   selected,
   saveRank,
+  hidden,
 }: {
+  hidden: boolean;
   skill: Skill;
   statistic: ResolvedStatistic;
   performance?: ResolvedStatistic;
@@ -171,12 +170,16 @@ function SkillRow({
 }) {
   return (
     <tr
+      hidden={hidden}
       data-skill={skill.key}
-      className="border-foreground/10 border-b align-top"
+      className="border-foreground/10 border-b align-top max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_3.25rem_4rem] max-sm:items-center max-sm:py-1"
     >
       <th
         scope="row"
-        className={cn(tableCellClass, 'py-1.5 text-left text-sm font-normal')}
+        className={cn(
+          tableCellClass,
+          'py-1.5 text-left text-sm font-normal wrap-anywhere',
+        )}
       >
         <SkillName skill={skill} />
       </th>
@@ -186,7 +189,7 @@ function SkillRow({
           statistic={statistic}
           target={skill.key}
           format={formatModifier}
-          className="min-h-7 text-sm"
+          className="min-h-11 min-w-11 justify-center text-sm md:min-h-8 md:min-w-8"
           alternates={{ isStacked: true }}
         />
         {types && performance ? (
@@ -203,11 +206,22 @@ function SkillRow({
           </div>
         ) : null}
       </td>
-      <td className={cn(tableCellClass, 'py-1.5 text-right font-mono text-sm')}>
+      <td
+        className={cn(
+          tableCellClass,
+          'py-1.5 text-right font-mono text-sm max-sm:col-start-2 max-sm:row-start-2 max-sm:text-xs',
+        )}
+      >
+        <span className="sm:hidden">Ranks </span>
         {skill.ranks}
       </td>
       {selected ? (
-        <td className={tableCellClass}>
+        <td
+          className={cn(
+            tableCellClass,
+            'max-sm:contents max-sm:[&>span]:col-span-full',
+          )}
+        >
           <SkillRankCell
             key={`${selected.row._id}:${skill.key}`}
             skill={skill.name}
@@ -215,12 +229,19 @@ function SkillRow({
             ranks={selected.row.ranksFor(skill.key)}
             save={(ranks) => saveRank(selected.row._id, skill.key, ranks)}
           />
+          {selected.row.metadata?.exceededSkillRankCaps.some(
+            (r) => r.skill === skill.key,
+          ) && (
+            <span className="block text-xs text-amber-300">
+              Above limit of {selected.row.metadata.skillRankCap}
+            </span>
+          )}
         </td>
       ) : null}
       <td
         className={cn(
           tableCellClass,
-          'text-muted-foreground py-1.5 font-mono text-sm',
+          'text-muted-foreground py-1.5 font-mono text-sm max-sm:col-start-1 max-sm:row-start-2',
         )}
       >
         <abbr title={abilityLabels[skill.ability]} className="no-underline">
@@ -236,12 +257,23 @@ function SkillRow({
  * breakdown, its ranks across all levels, and an input spending the chosen
  * Class Level's ranks, with that level's budget and cap read above the
  * table. Class skills and armor check penalties are marked by the name. On
- * the phone the table scrolls within this block.
+ * the phone each skill wraps into two lines within this block.
  */
 export function Skills({ controller }: { controller: Controller }) {
   const { skills, levels, saveRank } = useCharacterSheetSkills(controller);
   const reasonId = useId();
-  const [pickedLevelId, setPickedLevelId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const table = useRef<HTMLDivElement>(null);
+  const preference =
+    'skills:' + controller.sheet?.character._id + ':' + levels.at(-1)?._id;
+  const [pickedLevelId, setPickedLevelId] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(preference);
+    } catch {
+      return null;
+    }
+  });
   const pickedIndex = levels.findIndex((row) => row._id === pickedLevelId);
   const index = pickedIndex === -1 ? levels.length - 1 : pickedIndex;
   const row = levels[index];
@@ -249,6 +281,14 @@ export function Skills({ controller }: { controller: Controller }) {
   const sheet = controller.sheet;
   if (!sheet) return null;
   const options = performanceOptions(controller.catalogSnapshot);
+  const matches = (skill: Skill) =>
+    skill.name.toLowerCase().includes(query.trim().toLowerCase()) &&
+    (filter === 'all' ||
+      (filter === 'class'
+        ? skill.classSkill
+        : filter === 'trained'
+          ? skill.ranks > 0
+          : Boolean(row?.ranksFor(skill.key))));
   return (
     <Block
       anchor="sheet-skills"
@@ -261,16 +301,76 @@ export function Skills({ controller }: { controller: Controller }) {
     >
       <MaintenanceReasonScope id={reasonId}>
         <div className="space-y-2">
-          <RankAllocation
-            levels={levels}
-            selected={selected}
-            onSelect={setPickedLevelId}
-            warningController={controller.warnings}
-            reasonId={reasonId}
-          />
-          <div data-skills-table className="overflow-x-auto">
-            <table className="w-full min-w-80 border-collapse text-sm">
-              <thead>
+          <div className="flex items-center gap-2">
+            <Input
+              type="search"
+              aria-label="Find a skill"
+              placeholder="Find a skill"
+              className="h-11 min-w-0 flex-1 text-base"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter')
+                  table.current
+                    ?.querySelector<HTMLInputElement>('tr:not([hidden]) input')
+                    ?.focus();
+              }}
+            />
+            <select
+              aria-label="Filter skills"
+              className="bg-background h-11 max-w-[48%] border px-1 text-sm"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            >
+              <option value="all">All skills</option>
+              <option value="class">Class skills</option>
+              <option value="trained">Trained</option>
+              <option value="level">This level</option>
+            </select>
+          </div>
+          <div className="bg-card sticky top-[var(--sheet-top,0px)] z-10 py-1 [@media(max-height:500px)]:static">
+            <RankAllocation
+              levels={levels}
+              selected={selected}
+              onSelect={(id) => {
+                setPickedLevelId(id);
+                try {
+                  sessionStorage.setItem(preference, id);
+                } catch {
+                  /* Optional tab preference. */
+                }
+              }}
+              reasonId={reasonId}
+            />
+          </div>
+          {selected && (
+            <InlineWarnings
+              warnings={selected.row.warnings}
+              controller={controller.warnings}
+            />
+          )}
+          {!skills.some(matches) && (
+            <p role="status" className="text-sm">
+              No matching skills.{' '}
+              <button
+                className="min-h-11 underline"
+                type="button"
+                onClick={() => {
+                  setFilter('all');
+                  setQuery('');
+                }}
+              >
+                Show all skills
+              </button>
+            </p>
+          )}
+          <div
+            ref={table}
+            data-skills-table
+            className="[&_input]:scroll-mt-24 [@media(max-height:500px)]:[&_input]:scroll-mt-0"
+          >
+            <table className="w-full border-collapse text-sm max-sm:block max-sm:[&_tbody]:block">
+              <thead className="max-sm:sr-only">
                 <tr className="border-foreground/20 border-b">
                   <th className={tableHeadingClass}>Skill</th>
                   <th className={cn(tableHeadingClass, 'text-right')}>Total</th>
@@ -287,6 +387,7 @@ export function Skills({ controller }: { controller: Controller }) {
                 {skills.map((skill) => (
                   <SkillRow
                     key={skill.key}
+                    hidden={!matches(skill)}
                     skill={skill}
                     statistic={sheet.calculated.breakdowns[skill.key]}
                     types={options.get(skill.key)}

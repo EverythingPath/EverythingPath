@@ -12,8 +12,8 @@ export function CampaignCharactersTable({
   scope: CampaignScope;
 }) {
   return (
-    <table className="w-full border-collapse text-sm">
-      <thead>
+    <table className="w-full border-collapse text-sm max-md:block max-md:[&_tbody]:block">
+      <thead className="max-md:sr-only">
         <tr className="border-foreground/20 border-b">
           <th scope="col" className={cn(headerCellClass, 'w-full')}>
             Name

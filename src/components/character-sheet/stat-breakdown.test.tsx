@@ -340,3 +340,11 @@ test('once the prerequisite is active the Situation resolves as usual, and a set
   );
   expect(group).not.toHaveTextContent('not now');
 });
+
+test('the header never promotes a partial hit point breakdown to a resolved total', () => {
+  const sheet = buildSheet({
+    levels: [{ id: 'one', hp: 8, classId: 'fighter' }],
+  });
+  renderSheet({ ...sheet, calculated: { ...sheet.calculated, hp: null } });
+  expect(trigger('HP')).toHaveAccessibleName('HP not complete, breakdown');
+});

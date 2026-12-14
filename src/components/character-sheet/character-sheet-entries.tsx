@@ -394,6 +394,7 @@ export function CharacterSheetEntries({
   return (
     <Block
       title="Sheet entries"
+      anchor="sheet-entries"
       aside={
         <p className="text-muted-foreground font-mono text-xs">
           {rows.length} {rows.length === 1 ? 'entry' : 'entries'}
@@ -407,39 +408,27 @@ export function CharacterSheetEntries({
           subject="entries"
           onDismiss={actions.dismissRemoteChange}
         />
-        {rows.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No entries.</p>
-        ) : (
-          <ul className="divide-foreground/10 divide-y">
-            {rows.map((row) => (
-              <li key={row.entryId} aria-label={row.name}>
-                <SheetEntryRow
-                  row={row}
-                  conditionEffect={findRowConditionEffect(
-                    row,
-                    conditionEffects,
-                  )}
-                  isBusy={isBusy}
-                  isOpen={openEntryId === row.entryId}
-                  actions={actions}
-                  warnings={listEntryModifierWarnings(warnings, row.entryId)}
-                  targetWarnings={listSpellEffectTargetWarnings(
-                    warnings,
-                    row.entryId,
-                  )}
-                  warningController={warningController}
-                  onEdit={() =>
-                    setOpen(
-                      openEntryId === row.entryId
-                        ? null
-                        : { kind: 'entry', entryId: row.entryId },
-                    )
-                  }
-                />
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={action}
+            disabled={maintenance.readOnly || open?.kind === 'new'}
+            onClick={() => setOpen({ kind: 'new' })}
+          >
+            <Plus aria-hidden className="size-4" />
+            Add entry
+          </Button>
+          <span className="text-muted-foreground text-sm">
+            Record a condition, effect, item or spell.
+          </span>
+          <SaveFeedback
+            status={actions.status}
+            savedText="Sheet entries saved."
+          />
+          <MaintenanceReason notice={maintenance} />
+        </div>
         {openEntryId !== null ? (
           <EntryEditor
             key={openEntryId}
@@ -458,25 +447,73 @@ export function CharacterSheetEntries({
             onClose={close}
           />
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className={action}
-            disabled={maintenance.readOnly || open?.kind === 'new'}
-            onClick={() => setOpen({ kind: 'new' })}
-          >
-            <Plus aria-hidden className="size-4" />
-            Add entry
-          </Button>
-          <SaveFeedback
-            status={actions.status}
-            savedText="Sheet entries saved."
-          />
-          <MaintenanceReason notice={maintenance} />
-        </div>
+        {rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No entries.</p>
+        ) : (
+          entryGroups(rows).map(({ kind, entries }) => {
+            const list = (
+              <ul className="divide-foreground/10 divide-y">
+                {entries.map((row) => (
+                  <li key={row.entryId} data-sheet-entry aria-label={row.name}>
+                    <SheetEntryRow
+                      row={row}
+                      conditionEffect={findRowConditionEffect(
+                        row,
+                        conditionEffects,
+                      )}
+                      isBusy={isBusy}
+                      isOpen={openEntryId === row.entryId}
+                      actions={actions}
+                      warnings={listEntryModifierWarnings(
+                        warnings,
+                        row.entryId,
+                      )}
+                      targetWarnings={listSpellEffectTargetWarnings(
+                        warnings,
+                        row.entryId,
+                      )}
+                      warningController={warningController}
+                      onEdit={() =>
+                        setOpen(
+                          openEntryId === row.entryId
+                            ? null
+                            : { kind: 'entry', entryId: row.entryId },
+                        )
+                      }
+                    />
+                  </li>
+                ))}
+              </ul>
+            );
+            return (
+              <details
+                key={kind}
+                open={kind !== 'spell' || entries.length <= 4}
+              >
+                <summary className="text-muted-foreground min-h-11 cursor-pointer py-3 text-sm">
+                  {sheetEntryKindLabels[kind]} · {entries.length}
+                </summary>
+                {list}
+              </details>
+            );
+          })
+        )}
       </div>
     </Block>
   );
+}
+
+function entryGroups(rows: Row[]) {
+  const grouped = new Map<Row['detail']['kind'], Row[]>();
+  for (const row of rows) {
+    const kind = row.detail.kind;
+    const group = grouped.get(kind) ?? [];
+    group.push(row);
+    grouped.set(kind, group);
+  }
+  return [...grouped]
+    .map(([kind, entries]) => ({ kind, entries }))
+    .sort(
+      (a, b) => Number(b.kind === 'condition') - Number(a.kind === 'condition'),
+    );
 }

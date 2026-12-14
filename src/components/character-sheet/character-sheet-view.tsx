@@ -1,6 +1,6 @@
 'use client';
 import { ChevronRight } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { CharacterSheetOrigin } from '~/lib/campaign-routes';
 import { formatCharacterKind } from '~/lib/character-kind';
 import { AbilityChanges } from './ability-changes';
@@ -32,6 +32,8 @@ import { SelectionOrderProvider } from './selection-order-context';
 import { RevealEntryRowProvider } from './reveal-entry-row';
 import { SheetCatalogProvider } from './sheet-catalog-context';
 import { Block, chip, fieldLabel, RemoteNotice } from './sheet-parts';
+import { SheetFinder } from './sheet-finder';
+import { useBreakpoint } from '../use-breakpoint';
 import { SheetSummary } from './sheet-summary';
 import { buildSelectedSituations } from './situation-copy';
 import { SituationPicker } from './situation-picker';
@@ -96,12 +98,18 @@ function CharacterBlock({
   sheet: ReadySheet;
   controller: Controller;
 }) {
-  const [initiallyOpen] = useState(!sheet.races.selectedRaceId);
+  const [initiallyOpen] = useState(
+    !sheet.races.selectedRaceId &&
+      !sheet.calculated.companionProgression &&
+      !sheet.calculated.familiar &&
+      !isAssociated(controller),
+  );
   const { buildOut } = controller;
   const { race, favored, traits } = identitySummary(sheet);
   return (
     <Block
       title="Character"
+      anchor="sheet-identity"
       aside={
         buildOut.available ? <BuildOutControl buildOut={buildOut} /> : null
       }
@@ -210,6 +218,7 @@ function CampaignRow({
   campaignName?: string;
   action: ReactNode;
 }) {
+  const wide = useBreakpoint('wide');
   return (
     <div
       data-sheet-campaign
@@ -223,7 +232,16 @@ function CampaignRow({
         />
         {character.isActive ? null : <span className={chip}>Archived</span>}
       </p>
-      {action}
+      {wide ? (
+        action
+      ) : (
+        <details className="w-full">
+          <summary className="flex min-h-11 cursor-pointer items-center underline underline-offset-4">
+            Manage character
+          </summary>
+          {action}
+        </details>
+      )}
     </div>
   );
 }
@@ -259,10 +277,34 @@ export function CharacterSheetView({
   /** The Character's archive or delete control, bound to the route scope. */
   lifecycle: ReactNode;
 }) {
+  useEffect(() => {
+    if (['#sheet-spells', '#sheet-companions'].includes(location.hash)) {
+      const target = document.getElementById(location.hash.slice(1));
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView();
+    }
+  }, []);
   const situations = useSituationSelection({
     groups: controller.situations,
     scopeKey: sheet.character._id,
   });
+  const associated = isAssociated(controller);
+  const companions = (
+    <CharacterCompanions
+      controller={controller.companions}
+      warningController={controller.warnings}
+      characterId={sheet.character._id}
+      createNaturalAttack={controller.attacks.createNaturalAttack}
+    />
+  );
+  const preview = buildSelectedSituations({
+    groups: controller.situations,
+    selection: situations,
+    findPrerequisiteName: controller.findPrerequisiteName,
+  });
+  const conditions = sheet.sheetEntries.filter(
+    (r) => r.active && r.detail.kind === 'condition',
+  );
   // The next level's class panel, which asks for the classes on a sheet
   // with no level.
   const [isClassPanelOpen, setIsClassPanelOpen] = useState(false);
@@ -284,11 +326,7 @@ export function CharacterSheetView({
             spellcastings={sheet.calculated.spellcastings}
             unresolved={describeSheetUnresolved(sheet, controller.familiar)}
             findPrerequisiteName={controller.findPrerequisiteName}
-            selected={buildSelectedSituations({
-              groups: controller.situations,
-              selection: situations,
-              findPrerequisiteName: controller.findPrerequisiteName,
-            })}
+            selected={preview}
             entryNotes={sheet.calculated.entryNotes}
           >
             <SelectionOrderProvider
@@ -323,6 +361,7 @@ export function CharacterSheetView({
                 calculated={sheet.calculated}
                 incompleteHpReason={describeIncompleteHp(sheet)}
               />
+              {sheetTools(situations, preview.text, conditions)}
               <CampaignRow
                 character={sheet.character}
                 campaignName={campaignName}
@@ -335,6 +374,16 @@ export function CharacterSheetView({
                 onDismiss={controller.warnings.dismissRemoteChange}
               />
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                {controller.familiar.isAvailable ||
+                (controller.familiar.isLoading && sheet.calculated.familiar) ? (
+                  <div className="min-w-0 lg:col-span-12">
+                    <CharacterSheetFamiliar controller={controller.familiar} />
+                  </div>
+                ) : null}
+                {associated && (
+                  <div className="min-w-0 lg:col-span-12">{companions}</div>
+                )}
+                {!associated && setupLinks(sheet)}
                 <div className="min-w-0 lg:col-span-12">
                   <CharacterBlock
                     key={sheet.character._id}
@@ -366,12 +415,6 @@ export function CharacterSheetView({
                     findPrerequisiteName={controller.findPrerequisiteName}
                   />
                 </div>
-                {controller.familiar.isAvailable ||
-                (controller.familiar.isLoading && sheet.calculated.familiar) ? (
-                  <div className="min-w-0 lg:col-span-12">
-                    <CharacterSheetFamiliar controller={controller.familiar} />
-                  </div>
-                ) : null}
                 <div className="min-w-0 lg:col-span-12">
                   <ClassLevels
                     scope={scope}
@@ -452,12 +495,7 @@ export function CharacterSheetView({
                     rows={sheet.abilityChanges}
                     actions={controller.abilityChanges}
                   />
-                  <CharacterCompanions
-                    controller={controller.companions}
-                    warningController={controller.warnings}
-                    characterId={sheet.character._id}
-                    createNaturalAttack={controller.attacks.createNaturalAttack}
-                  />
+                  {!associated && companions}
                   <CharacterSheetCatalog />
                   <CreationSettingsEditor
                     settings={sheet.calculated.creationSettings}
@@ -529,5 +567,94 @@ export function CharacterSheetView({
         </RevealEntryRowProvider>
       </SheetCatalogProvider>
     </CharacterSheetFrame>
+  );
+}
+
+function setupLinks(sheet: ReadySheet) {
+  const hasClass = sheet.levels.some((row) => row.state.classEntryId);
+  if (hasClass && sheet.races.selectedRaceId) return null;
+  return (
+    <nav
+      aria-label="Character setup"
+      className="flex flex-wrap items-center gap-x-4 border px-3 text-sm lg:col-span-12"
+    >
+      <strong>Start here</strong>
+      <a
+        className="py-3 text-sky-300 underline underline-offset-4"
+        href="#sheet-levels"
+      >
+        {hasClass ? 'Class levels' : 'Choose class'}
+      </a>
+      <a
+        className="py-3 text-sky-300 underline underline-offset-4"
+        href="#sheet-identity"
+      >
+        Race &amp; favored class
+      </a>
+      <a
+        className="py-3 text-sky-300 underline underline-offset-4"
+        href="#sheet-creation"
+      >
+        Rolled or point buy
+      </a>
+      <a
+        className="py-3 text-sky-300 underline underline-offset-4"
+        href="#sheet-scores"
+      >
+        Enter scores
+      </a>
+    </nav>
+  );
+}
+function sheetTools(
+  situations: ReturnType<typeof useSituationSelection>,
+  preview: string,
+  conditions: ReadySheet['sheetEntries'],
+) {
+  return (
+    <>
+      <div
+        data-sheet-tools
+        className="bg-background sticky top-[var(--sheet-bar)] z-20 mb-2 flex flex-wrap items-center gap-x-3 border-b font-mono text-sm"
+      >
+        <SheetFinder />
+        <a
+          className="inline-flex min-h-11 items-center underline underline-offset-4"
+          href="#sheet-tracking"
+        >
+          Tracking
+        </a>
+        <a
+          className="inline-flex min-h-11 items-center underline underline-offset-4"
+          href="#sheet-entries"
+        >
+          Conditions
+        </a>
+        {situations.selectedKeys.length > 0 && (
+          <button
+            type="button"
+            className="min-h-11 max-w-full truncate text-sky-300"
+            title={preview}
+            onClick={situations.clear}
+          >
+            Clear preview · {preview}
+          </button>
+        )}
+      </div>
+      {conditions.length > 0 && (
+        <a
+          href="#sheet-entries"
+          className="block py-2 text-sm wrap-anywhere text-amber-300 underline underline-offset-4"
+        >
+          Active conditions · {conditions.map((r) => r.name).join(', ')}
+        </a>
+      )}
+    </>
+  );
+}
+
+function isAssociated(controller: Controller) {
+  return controller.companions.rows?.some(
+    (row) => row.role === 'associated' && row.status === 'active',
   );
 }

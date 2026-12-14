@@ -312,7 +312,7 @@ test('an unverified card says so and is described by its reasons in plain words,
   expect(within(card).getByText('Unverified')).toBeVisible();
   expect(within(card).getByText('Unverified')).not.toHaveAttribute('title');
   expect(card).toHaveAccessibleDescription(
-    'No curation record. Mechanics not yet proven. Not yet verified. Trade attack for damage.',
+    'No rules review on file. Check the calculated effects against your rules. Not yet verified. Trade attack for damage.',
   );
   expect(screen.queryByText('a new reason')).toBeNull();
   for (const name of ['Dodge', 'Toughness']) {
@@ -324,7 +324,7 @@ test('an unverified card says so and is described by its reasons in plain words,
   // Before staging, the card's reasons are for a screen reader only.
   expect(
     within(card).getByText(
-      'No curation record. Mechanics not yet proven. Not yet verified.',
+      'No rules review on file. Check the calculated effects against your rules. Not yet verified.',
     ),
   ).toHaveClass('sr-only');
 
@@ -334,7 +334,7 @@ test('an unverified card says so and is described by its reasons in plain words,
   expect(card).toHaveAttribute('aria-pressed', 'true');
   const staged = screen.getByRole('group', { name: 'General feats selection' });
   const reasons = within(staged).getByText(
-    'No curation record. Mechanics not yet proven. Not yet verified.',
+    'No rules review on file. Check the calculated effects against your rules. Not yet verified.',
   );
   expect(reasons).toBeVisible();
   expect(reasons).not.toHaveClass('sr-only');
@@ -367,11 +367,11 @@ test('a retired unverified card shows Unverified and its reasons as text and sti
   const card = screen.getByRole('button', { name: 'Cleave' });
   expect(card).toBeDisabled();
   expect(within(card).getByText('Unverified')).toBeVisible();
-  const reasons = within(card).getByText('No curation record.');
+  const reasons = within(card).getByText('No rules review on file.');
   expect(reasons).toBeVisible();
   expect(reasons).not.toHaveClass('sr-only');
   expect(card).toHaveAccessibleDescription(
-    `${retiredChoiceReason} No curation record.`,
+    `${retiredChoiceReason} No rules review on file.`,
   );
   fireEvent.click(card);
   expect(card).toHaveAttribute('aria-pressed', 'false');
@@ -401,7 +401,9 @@ test.each([
       ],
     });
     const card = screen.getByRole('button', { name: 'Power Attack' });
-    const reasons = within(card).getByText('Mechanics not yet proven.');
+    const reasons = within(card).getByText(
+      'Check the calculated effects against your rules.',
+    );
     expect(reasons).toBeVisible();
     expect(reasons).not.toHaveClass('sr-only');
     fireEvent.click(card, { detail: 0 });

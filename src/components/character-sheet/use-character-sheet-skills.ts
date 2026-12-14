@@ -102,6 +102,8 @@ function useSheetTextFieldForm({
     incoming: { value },
     resolver: zodResolver(z.object({ value: schema })),
     draftPolicy: 'fields',
+    // Blur validates this cell while the player is already moving to the next.
+    shouldFocusError: false,
   });
   const { form, source, expected, latest } = state;
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' });

@@ -32,6 +32,8 @@ export function focusEntryRow(entryId: string) {
     ...document.querySelectorAll<HTMLElement>(`[${entryFocusAttribute}]`),
   ].find((element) => element.getAttribute(entryFocusAttribute) === entryId);
   if (!target) return false;
+  const group = target.closest('details');
+  if (group) group.open = true;
   revealSheetTarget(target);
   target.focus();
   return true;

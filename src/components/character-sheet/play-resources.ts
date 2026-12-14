@@ -7,6 +7,7 @@ export type Resource = {
   kind: 'prepared' | 'atWill' | 'daily' | 'stock' | 'effect';
   limit?: number;
   instruction?: string;
+  slot?: { castingId: string; level: number };
 };
 
 // Core Rulebook, special substances and items. Tie reminders to reviewed
@@ -84,6 +85,7 @@ export function playResources(snapshot: CharacterSheetSnapshot) {
       add({
         key: key + ':' + i,
         name: `${name} · slot ${i}`,
+        slot: { castingId: casting.classEntryId, level: slot.spellLevel },
         kind,
       });
     }

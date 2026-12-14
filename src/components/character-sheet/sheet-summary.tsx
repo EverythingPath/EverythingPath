@@ -9,7 +9,13 @@ import type { useCharacterSheet } from './use-character-sheet';
 type Controller = ReturnType<typeof useCharacterSheet>;
 type Calculated = Pick<
   NonNullable<Controller['sheet']>['calculated'],
-  'level' | 'hitDice' | 'hp' | 'breakdowns' | 'derivedStatistics'
+  | 'level'
+  | 'hitDice'
+  | 'hp'
+  | 'companionProgression'
+  | 'familiar'
+  | 'breakdowns'
+  | 'derivedStatistics'
 >;
 
 // From tablet width the row sticks directly under the shell's top bar, whose
@@ -25,19 +31,31 @@ function usePinnedUnderTopBar(row: RefObject<HTMLElement | null>) {
       '[data-shell-frame] > header',
     );
     if (!summary || typeof ResizeObserver === 'undefined') return;
+    const tools = summary
+      .closest('main')
+      ?.querySelector<HTMLElement>('[data-sheet-tools]');
     const measure = () => {
-      const top = header?.offsetHeight ?? 0;
+      const top =
+        header && getComputedStyle(header).position === 'sticky'
+          ? header.offsetHeight
+          : 0;
       summary.style.top = `${top}px`;
       const pinned =
         getComputedStyle(summary).position === 'sticky'
           ? summary.offsetHeight
           : 0;
-      document.documentElement.style.scrollPaddingTop = `${top + pinned + 8}px`;
+      const root = summary.closest('main');
+      const bar = top + pinned;
+      const offset = bar + (tools?.offsetHeight ?? 0);
+      root?.style.setProperty('--sheet-bar', `${bar}px`);
+      root?.style.setProperty('--sheet-top', `${offset}px`);
+      document.documentElement.style.scrollPaddingTop = `${offset + 8}px`;
     };
     measure();
     const observer = new ResizeObserver(measure);
     if (header) observer.observe(header);
     observer.observe(summary);
+    if (tools) observer.observe(tools);
     return () => {
       observer.disconnect();
       document.documentElement.style.scrollPaddingTop = '';
@@ -68,6 +86,29 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function levelSummary({
+  companionProgression: progression,
+  level,
+  familiar,
+}: Calculated) {
+  if (progression?.kind === 'animal' && progression.status === 'active')
+    return (
+      <>
+        <Figure label="Effective level">
+          <a
+            href="#sheet-animal-progression"
+            className="inline-flex min-h-11 items-center text-sky-300 underline underline-offset-4 md:min-h-8"
+          >
+            {progression.effectiveLevel} · Progression
+          </a>
+        </Figure>
+        {level > 0 && <Figure label="Class levels">{level}</Figure>}
+      </>
+    );
+  if (!level && (familiar || progression)) return null;
+  return <Figure label="Level">{level}</Figure>;
+}
+
 export function SheetSummary({
   name,
   calculated,
@@ -94,7 +135,7 @@ export function SheetSummary({
           {name}
         </h1>
         <dl className="flex flex-wrap gap-x-3">
-          <Figure label="Level">{calculated.level}</Figure>
+          {levelSummary(calculated)}
           <Figure label="Hit Dice">
             {isHitDiceUnresolved ? (
               <span className="text-muted-foreground text-sm">Unresolved</span>
@@ -115,7 +156,12 @@ export function SheetSummary({
               statistic={calculated.breakdowns.hp}
               target="hp"
               incompleteReason={
-                calculated.hp === null ? incompleteHpReason : null
+                calculated.hp === null
+                  ? (incompleteHpReason ??
+                    (calculated.companionProgression
+                      ? 'HP not complete. Check hit points gained in companion progression.'
+                      : 'HP not complete. Check missing hit points.'))
+                  : null
               }
               className="min-h-11 min-w-8 text-xl md:min-h-8 md:min-w-6"
             />

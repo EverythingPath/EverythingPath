@@ -23,6 +23,8 @@ import {
   defaultAbilityScores,
   type AbilityScores,
 } from '~/lib/character-sheet';
+import { playResources } from './play-resources';
+import { SkillRankCell } from './skill-rank-cell';
 import { CharacterSheetPage } from './character-sheet-page';
 import { CharacterSheetBlocks } from './character-sheet-blocks-test-fixture';
 import { buildPoolPicksSheet } from './pool-picks-test-fixture';
@@ -399,6 +401,9 @@ test('an independent private URL loads and edits the sheet without a campaign or
   expect(lastCall().args.campaignId).toBeUndefined();
   await act(async () => lastCall().resolve(null));
   expect(screen.getByText('Scores saved.')).toBeVisible();
+  fireEvent.change(score('Strength'), { target: { value: '18' } });
+  expect(screen.queryByText('Scores saved.')).not.toBeInTheDocument();
+  expect(screen.getByText('Unsaved scores')).toBeVisible();
 });
 
 test('maintenance keeps the sheet readable and navigation available while disabling every edit with a nearby reason', async () => {
@@ -1558,6 +1563,37 @@ test('a named class shows in its row and in its delete question', () => {
   expect(screen.queryByRole('button', { name: /Build out/ })).toBeNull();
 });
 
+test('the prepared spell summary opens the exact spent slot without spending a second copy', () => {
+  const wizard = buildSheet({
+    scores: { ...defaultAbilityScores, intelligence: 18 },
+    levels: [{ id: 'one', hp: 6, classId: 'wizard' }],
+  });
+  const slots = playResources(wizard).resources.filter(
+    (r) => r.kind === 'prepared' && r.slot?.level === 1,
+  );
+  const rows = slots
+    .slice(0, 2)
+    .map(({ key }, value) => ({ key, value, label: 'Shield' }));
+  renderSheet({
+    ...wizard,
+    entries: wizard.entries.map((entry) =>
+      entry.kind === 'base'
+        ? { ...entry, play: { revision: 1, data: { rows } } }
+        : entry,
+    ),
+  });
+  const tracking = within(
+    screen.getByRole('region', { name: 'Daily tracking' }),
+  );
+  fireEvent.click(tracking.getByText('Prepared spells · 2'));
+  fireEvent.click(tracking.getByRole('button', { name: /Shield · Spent/ }));
+  expect(tracking.getByLabelText(slots[1]!.name)).toHaveFocus();
+  expect(
+    tracking.getByRole('button', { name: slots[0]!.name + ' spent' }),
+  ).toHaveAttribute('aria-pressed', 'false');
+  expect(calls).toEqual([]);
+});
+
 test('a saved character opens on the play summary and keeps a tracking draft through a race review', () => {
   renderSheet(
     buildSheet({
@@ -1680,4 +1716,28 @@ test("a class feature's pool picks show under its Class features row, and nothin
   expect(
     screen.getAllByRole('combobox', { name: /Arcanist Exploit/ }),
   ).toHaveLength(1);
+});
+
+test('an invalid rank cannot steal the next edit from a different skill', async () => {
+  const save = vi.fn(async () => undefined);
+  render(
+    <>
+      <SkillRankCell skill="Stealth" level={1} ranks={0} save={save} />
+      <SkillRankCell skill="Climb" level={1} ranks={0} save={save} />
+    </>,
+  );
+  const [bad, good] = screen.getAllByRole('spinbutton');
+  bad!.focus();
+  fireEvent.change(bad!, { target: { value: '-1' } });
+  good!.focus();
+  await screen.findByText(/Ranks must be/);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(good).toHaveFocus();
+  fireEvent.change(good!, { target: { value: '1' } });
+  fireEvent.blur(good!);
+  await screen.findByText('Ranks saved.');
+  expect(save.mock.calls).toEqual([[1]]);
+  expect(bad).toHaveValue(-1);
 });

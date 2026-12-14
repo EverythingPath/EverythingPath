@@ -82,7 +82,7 @@ export function SelectionRow({
   }
 
   return (
-    <li aria-label={row.name} className="py-2">
+    <li data-sheet-entry aria-label={row.name} className="py-2">
       <div className="flex items-start gap-x-3">
         <button
           type="button"

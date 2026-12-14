@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useId, useRef } from 'react';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import type { AnimalCompanionProgressionState } from '~/lib/character-sheet-companion-progression';
 import { Button } from '~/components/ui/button';
 import { Form } from '~/components/ui/form';
@@ -42,8 +43,17 @@ export function CharacterCompanionProgressionEditor({
   const form = useCompanionProgressionForm(choices);
   const headingId = useId();
   const element = useRef<HTMLFormElement>(null);
-  const isSaving = status.kind === 'saving';
+  const { isDirty, isSubmitting } = form.formState;
+  const isSaving = status.kind === 'saving' || isSubmitting;
   const isLocked = isDisabled || isSaving;
+  const save = form.handleSubmit((values) =>
+    onSave(companionProgressionInput(values, choices)),
+  );
+  usePendingEdit(
+    isDirty || isSaving,
+    'companion choices',
+    isLocked ? undefined : save,
+  );
   const heading = choices
     ? 'Edit companion choices'
     : 'Set up companion progression';
@@ -65,9 +75,7 @@ export function CharacterCompanionProgressionEditor({
         onSubmit={(event) => {
           event.preventDefault();
           if (isLocked) return;
-          void form.handleSubmit((values) =>
-            onSave(companionProgressionInput(values, choices)),
-          )();
+          void save();
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;

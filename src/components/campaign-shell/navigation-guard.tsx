@@ -11,7 +11,9 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { LeaveDialog } from './leave-dialog';
 import Link from 'next/link';
+import { PendingEdits, type PendingEdit } from './pending-edits';
 import { useRouter } from 'next/navigation';
 import { Button } from '~/components/ui/button';
 import {
@@ -53,9 +55,24 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
   const [blocked, setBlocked] = useState<Departure | null>(null);
   const [failed, setFailed] = useState<Departure | null>(null);
   const committing = useRef(false);
+  const [edits] = useState(() => new Set<PendingEdit>());
+  const [saving, setSaving] = useState(false);
+  const savingIntent = useRef<Departure | null>(null);
+  const savedDeparture = useRef<Departure | null>(null);
+  const pending = blocked ? Array.from(edits) : [];
+
+  useEffect(() => {
+    function confirmReload(event: BeforeUnloadEvent) {
+      if (!edits.size) return;
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', confirmReload);
+    return () => window.removeEventListener('beforeunload', confirmReload);
+  }, [edits]);
   const hasPendingWork = useCallback(
-    () => store?.getPendingWork() ?? false,
-    [store],
+    () => edits.size > 0 || Boolean(store?.getPendingWork()),
+    [store, edits],
   );
   // Runs a commit synchronously (links and modal openers stay synchronous)
   // and reports a throw or a later rejection. `latch` holds off further
@@ -99,44 +116,52 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
       }),
     [hasPendingWork],
   );
+  // Let editors commit their validation and write results before leaving.
+  useEffect(() => {
+    if (blocked || !savedDeparture.current) return;
+    const departure = savedDeparture.current;
+    savedDeparture.current = null;
+    if (!hasPendingWork()) run(departure, true);
+  }, [blocked, hasPendingWork, run]);
+
+  async function saveAndLeave(departure: Departure) {
+    savingIntent.current = departure;
+    setSaving(true);
+    try {
+      for (const edit of Array.from(edits)) {
+        if (savingIntent.current !== departure) return;
+        await edit.save?.();
+      }
+      if (savingIntent.current === departure)
+        savedDeparture.current = departure;
+    } catch {
+      // The form shows the save failure with the player's edits intact.
+    } finally {
+      if (savingIntent.current === departure) closeDialog();
+    }
+  }
+
+  function closeDialog() {
+    savingIntent.current = null;
+    setSaving(false);
+    setBlocked(null);
+  }
   const guard = useMemo(
     () => ({ requestDeparture, navigate, hasPendingWork }),
     [requestDeparture, navigate, hasPendingWork],
   );
   return (
     <GuardContext.Provider value={guard}>
-      {children}
-      <Dialog
-        open={blocked !== null}
-        onOpenChange={(open) => {
-          if (!open) setBlocked(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Changes are still saving</DialogTitle>
-            <DialogDescription>
-              Leaving now may lose changes that have not finished saving. Wait a
-              moment, or leave anyway.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBlocked(null)}>
-              Stay
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                const departure = blocked;
-                setBlocked(null);
-                if (departure) run(departure, true);
-              }}
-            >
-              Leave anyway
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PendingEdits.Provider value={edits}>{children}</PendingEdits.Provider>
+      <LeaveDialog
+        blocked={blocked}
+        pending={pending}
+        saving={saving}
+        workspacePending={Boolean(store?.getPendingWork())}
+        saveAndLeave={saveAndLeave}
+        close={closeDialog}
+        leave={(departure) => run(departure, true)}
+      />
       <Dialog
         open={failed !== null}
         onOpenChange={(open) => {
