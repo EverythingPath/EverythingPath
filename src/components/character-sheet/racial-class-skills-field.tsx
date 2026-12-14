@@ -86,7 +86,7 @@ export function RacialClassSkillsField({
               >
                 <SelectTrigger
                   aria-label="Add class skill"
-                  className="h-10 w-full rounded-none font-mono text-sm sm:w-56 md:h-8 md:py-1"
+                  className="w-full rounded-none font-mono text-sm data-[size=default]:h-11 sm:w-56 md:py-1 md:data-[size=default]:h-8"
                 >
                   <SelectValue placeholder="Add class skill" />
                 </SelectTrigger>

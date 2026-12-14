@@ -190,10 +190,10 @@ export function BaseScoresEditor({
           <div aria-hidden className={`${columns} ${fieldLabel} pb-0.5`}>
             <span />
             <span className="text-center">Base</span>
-            <span className="text-right">
+            <span className="text-center">
               {editor.dirty ? 'Saved' : 'Current'}
             </span>
-            <span className="text-right">Mod</span>
+            <span className="text-center">Mod</span>
           </div>
           {abilityKeys.map((ability) => (
             <FormField
@@ -217,7 +217,7 @@ export function BaseScoresEditor({
                       className="h-11 px-1 text-center font-mono md:h-8"
                     />
                   </FormControl>
-                  <span className="flex justify-end font-mono text-base">
+                  <span className="flex justify-center font-mono text-base">
                     <span className="sr-only">
                       {abilityLabels[ability]} total{' '}
                     </span>
@@ -229,7 +229,7 @@ export function BaseScoresEditor({
                       className="text-base"
                     />
                   </span>
-                  <span className="flex justify-end font-mono text-base">
+                  <span className="flex justify-center font-mono text-base">
                     <SheetStatistic
                       label={`${abilityLabels[ability]} modifier`}
                       statistic={modifierBreakdowns[ability]}
@@ -239,10 +239,9 @@ export function BaseScoresEditor({
                       className="text-base"
                     />
                   </span>
-                  <FormMessage
-                    role={fieldState.error ? 'alert' : undefined}
-                    className="col-span-4"
-                  />
+                  {fieldState.error && (
+                    <FormMessage role="alert" className="col-span-4" />
+                  )}
                   {editor.remoteFields.get(ability) &&
                     fieldState.isDirty &&
                     Number(field.value) !== scores[ability] && (

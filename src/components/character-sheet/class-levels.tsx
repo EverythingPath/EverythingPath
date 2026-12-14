@@ -25,7 +25,7 @@ import { InlineWarnings } from './inline-warning';
 import { currentClasses } from './level-comparison';
 import { LevelComparisonDialog } from './level-comparison-dialog';
 import {
-  action,
+  fieldAction,
   Block,
   chip,
   fieldLabel,
@@ -383,7 +383,7 @@ export function ClassLevels({
               type="button"
               size="sm"
               variant="outline"
-              className={cn(action, 'max-[410px]:w-full')}
+              className={cn(fieldAction, 'max-[410px]:w-full')}
               aria-describedby={maintenance.readOnly ? reasonId : undefined}
               disabled={isBusy || maintenance.readOnly}
               onClick={() => {

@@ -16,7 +16,7 @@ import type { useRacialStatisticsForm } from './use-racial-statistics-form';
 type Form = ReturnType<typeof useRacialStatisticsForm>['form'];
 type Values = Form extends UseFormReturn<infer V> ? V : never;
 
-export const racialInput = 'h-10 font-mono text-sm md:h-8';
+export const racialInput = 'h-11 font-mono text-sm md:h-8';
 
 /**
  * One typed field of the racial Hit Dice editor: its small label above, the

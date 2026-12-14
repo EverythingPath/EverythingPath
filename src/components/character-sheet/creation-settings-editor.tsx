@@ -55,7 +55,7 @@ export function CreationSettingsEditor({
             void editor.save();
           }}
         >
-          <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+          <div className="grid grid-cols-2 items-start gap-2 sm:flex sm:flex-wrap sm:gap-x-6">
             <AbilityMethodField {...field} />
             {isPointBuy ? (
               <NumberSettingField
@@ -75,7 +75,7 @@ export function CreationSettingsEditor({
             <Button
               type="submit"
               size="sm"
-              className={action}
+              className={action + ' max-sm:w-full'}
               disabled={isSaving || maintenance.readOnly}
             >
               {isSaving ? 'Saving…' : 'Save creation settings'}

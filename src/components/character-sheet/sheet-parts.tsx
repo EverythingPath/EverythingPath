@@ -18,6 +18,13 @@ export const chip =
 export const missingChoice = 'ring-2 ring-sky-400/80';
 /** Touch-sized on the phone, compact from 768px. */
 export const action = 'min-h-11 md:min-h-9';
+/** Match the input or class picker on the same line. */
+export const fieldAction = 'h-11 md:h-8';
+
+/** The adjacent Equipment and Attacks blocks share the same button columns. */
+export const addActions = '@container grid w-full grid-cols-2 gap-1.5';
+export const addAction =
+  'h-auto min-h-11 min-w-0 justify-start gap-1 rounded-none py-1 text-left text-xs whitespace-normal only:col-span-full has-[>svg]:px-2 md:min-h-9';
 
 export function Block({
   anchor,

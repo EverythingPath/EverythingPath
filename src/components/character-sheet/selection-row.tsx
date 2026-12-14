@@ -83,92 +83,100 @@ export function SelectionRow({
 
   return (
     <li data-sheet-entry aria-label={row.name} className="py-2">
-      <div className="flex items-start gap-x-3">
-        <button
-          type="button"
-          role="switch"
-          {...{ [entryFocusAttribute]: row.rowId }}
-          aria-checked={row.active}
-          aria-label={`${row.name}: ${row.active ? 'on' : 'off'}`}
-          aria-describedby={reasonId}
-          disabled={isDisabled}
-          onClick={() =>
-            void controls.edit(row.entryId, { active: !row.active })
-          }
-          className={cn(
-            'inline-flex size-11 shrink-0 items-center justify-center border md:mt-0.5 md:size-7',
-            row.active
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-foreground/40 hover:border-foreground text-transparent',
-            'disabled:opacity-50',
-          )}
-        >
-          <Check aria-hidden className="size-4" />
-        </button>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          {/* Name left, level gained and Remove right; the name wraps. */}
-          <div className="flex items-start gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1 md:py-0.5">
-              <h4
-                className={cn(
-                  'font-sans text-base leading-tight [overflow-wrap:anywhere]',
-                  !row.active && 'text-muted-foreground',
-                )}
-              >
-                {row.name}
-              </h4>
-              <RuleValueChips
-                featureNumbers={row.featureNumbers}
-                dailyMaxima={row.dailyMaxima}
-              />
-              {row.active ? null : <span className={mutedChip}>Off</span>}
-              {isUnplaced ? (
-                <span className={cn(chip, 'text-sky-300')}>
-                  Not tied to a level
-                </span>
-              ) : null}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {row.kind === 'feat' ? (
-                <ChoiceSelect
-                  label="Level gained"
-                  value={level?.entryId ?? ''}
-                  emptyLabel="No level"
-                  options={levels.map((option) => ({
-                    value: option.entryId,
-                    label: option.label,
-                  }))}
-                  disabled={isDisabled}
-                  className="h-11 w-28 text-xs md:h-8 md:w-32"
-                  onValueChange={(value) =>
-                    void controls.edit(row.entryId, {
-                      gainedAtClassLevel:
-                        findRecordedLevel(levels, value || null)?.entryId ??
-                        null,
-                    })
-                  }
-                />
-              ) : null}
-              {row.canRemove ? (
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive size-11 md:size-8"
-                  aria-describedby={reasonId}
-                  disabled={isDisabled}
-                  onClick={() => {
-                    void controls.remove(row.entryId).then((isRemoved) => {
-                      if (isRemoved) onRemoved?.();
-                    });
-                  }}
-                >
-                  <X aria-hidden className="size-4" />
-                  <span className="sr-only">Remove {row.name}</span>
-                </Button>
-              ) : null}
-            </div>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 sm:gap-x-3">
+        <div className="col-span-full grid grid-cols-subgrid items-start gap-y-1">
+          <button
+            type="button"
+            role="switch"
+            {...{ [entryFocusAttribute]: row.rowId }}
+            aria-checked={row.active}
+            aria-label={`${row.name}: ${row.active ? 'on' : 'off'}`}
+            aria-describedby={reasonId}
+            disabled={isDisabled}
+            onClick={() =>
+              void controls.edit(row.entryId, { active: !row.active })
+            }
+            className={cn(
+              'inline-flex size-11 shrink-0 items-center justify-center border md:size-8',
+              row.active
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-foreground/40 hover:border-foreground text-transparent',
+              'disabled:opacity-50',
+            )}
+          >
+            <Check aria-hidden className="size-4" />
+          </button>
+          <div
+            className={cn(
+              'flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 md:min-h-8',
+              row.kind === 'feat' && 'max-sm:col-span-2',
+            )}
+          >
+            <h4
+              className={cn(
+                'font-sans text-base leading-tight [overflow-wrap:anywhere]',
+                !row.active && 'text-muted-foreground',
+              )}
+            >
+              {row.name}
+            </h4>
+            <RuleValueChips
+              featureNumbers={row.featureNumbers}
+              dailyMaxima={row.dailyMaxima}
+            />
+            {row.active ? null : <span className={mutedChip}>Off</span>}
+            {isUnplaced ? (
+              <span className={cn(chip, 'text-sky-300')}>
+                Not tied to a level
+              </span>
+            ) : null}
           </div>
+          <div
+            className={cn(
+              'flex min-w-0 items-center gap-1',
+              row.kind === 'feat' && 'max-sm:col-span-full',
+            )}
+          >
+            {row.kind === 'feat' ? (
+              <ChoiceSelect
+                label="Level gained"
+                value={level?.entryId ?? ''}
+                emptyLabel="No level"
+                options={levels.map((option) => ({
+                  value: option.entryId,
+                  label: option.label,
+                }))}
+                disabled={isDisabled}
+                className="w-full text-xs sm:w-28 md:w-32"
+                onValueChange={(value) =>
+                  void controls.edit(row.entryId, {
+                    gainedAtClassLevel:
+                      findRecordedLevel(levels, value || null)?.entryId ?? null,
+                  })
+                }
+              />
+            ) : null}
+            {row.canRemove ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="text-muted-foreground hover:text-destructive size-11 md:size-8"
+                aria-describedby={reasonId}
+                disabled={isDisabled}
+                onClick={() => {
+                  void controls.remove(row.entryId).then((isRemoved) => {
+                    if (isRemoved) onRemoved?.();
+                  });
+                }}
+              >
+                <X aria-hidden className="size-4" />
+                <span className="sr-only">Remove {row.name}</span>
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        <div className="col-span-full flex min-w-0 flex-col gap-1 sm:col-start-2">
           <RowCatalogDefinition rowId={row.rowId} />
           <SelectionDescription text={row.description} />
           {recorded.length > 0 ? (

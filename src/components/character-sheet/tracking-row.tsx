@@ -30,6 +30,7 @@ export function TrackingRow({
   const value = useWatch({ control, name: `rows.${i}.value` });
   const suggestionsId = useId();
   const errorId = useId();
+  const countId = useId();
   const invalidCount = Boolean(errors.rows?.[i]?.value);
   const suggestions = recordedNames(collections, resource.slot);
   const { name, kind, instruction, limit } = resource;
@@ -66,6 +67,7 @@ export function TrackingRow({
       <Button
         type="button"
         variant="outline"
+        className="w-full self-end sm:w-40"
         aria-pressed={value > 0}
         aria-label={`${name} spent`}
         onClick={() => change(i, value ? 0 : 1)}
@@ -73,51 +75,53 @@ export function TrackingRow({
         {value ? 'Spent · restore' : 'Mark spent'}
       </Button>
     ) : kind === 'atWill' ? null : (
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="grid grid-cols-[auto_5rem_auto] items-center gap-x-1">
+        <label
+          htmlFor={countId}
+          className="text-muted-foreground col-start-2 text-center text-xs"
+        >
+          {label}
+        </label>
         <Button
           type="button"
           variant="outline"
+          size="icon"
+          className="col-start-1 max-md:size-11"
           aria-label={'Decrease ' + name}
           disabled={value <= 0}
           onClick={() => change(i, value - 1)}
         >
           −
         </Button>
-        <label className="text-muted-foreground flex flex-col text-xs">
-          {label}
-          <Input
-            type="number"
-            aria-label={name + ' ' + label}
-            className="w-20 aria-invalid:scroll-mb-16"
-            aria-invalid={invalidCount}
-            aria-describedby={invalidCount ? errorId : undefined}
-            {...register(`rows.${i}.value`, { valueAsNumber: true })}
-          />
-          {invalidCount && (
-            <span id={errorId} role="alert" className="max-w-28 text-amber-300">
-              Whole number, 0–9999.
-            </span>
-          )}
-        </label>
+        <Input
+          id={countId}
+          type="number"
+          aria-label={name + ' ' + label}
+          className="px-1 text-center font-mono aria-invalid:scroll-mb-16"
+          aria-invalid={invalidCount}
+          aria-describedby={invalidCount ? errorId : undefined}
+          {...register(`rows.${i}.value`, { valueAsNumber: true })}
+        />
         <Button
           type="button"
           variant="outline"
+          size="icon"
+          className="max-md:size-11"
           aria-label={'Increase ' + name}
           disabled={value >= 9999}
           onClick={() => change(i, value + 1)}
         >
           +
         </Button>
-        {kind === 'effect' ? (
-          <Button
-            type="button"
-            variant="ghost"
-            aria-label={'Remove ' + name}
-            onClick={remove}
+        {invalidCount && (
+          <span
+            id={errorId}
+            role="alert"
+            className="col-span-full text-xs text-amber-300"
           >
-            Remove
-          </Button>
-        ) : null}
+            Whole number, 0–9999.
+          </span>
+        )}
       </div>
     );
   }
@@ -141,6 +145,17 @@ export function TrackingRow({
         {labelField()}
       </div>
       {countControl()}
+      {kind === 'effect' ? (
+        <Button
+          type="button"
+          variant="ghost"
+          aria-label={'Remove ' + name}
+          onClick={remove}
+        >
+          Remove
+        </Button>
+      ) : null}
+
       {kind === 'effect' && value === 0 ? (
         <span className="text-muted-foreground text-xs">Ongoing</span>
       ) : null}

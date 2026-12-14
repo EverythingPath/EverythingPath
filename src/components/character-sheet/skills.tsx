@@ -178,7 +178,7 @@ function SkillRow({
     <tr
       hidden={hidden}
       data-skill={skill.key}
-      className="border-foreground/10 border-b align-top max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_3.25rem_4rem] max-sm:items-center max-sm:py-1"
+      className="border-foreground/10 border-b align-middle max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_3.25rem_4rem] max-sm:items-center max-sm:py-1"
     >
       <th
         scope="row"
@@ -189,7 +189,7 @@ function SkillRow({
       >
         <SkillName skill={skill} />
       </th>
-      <td className={cn(tableCellClass, 'text-right')}>
+      <td className={cn(tableCellClass, 'text-center')}>
         <SheetStatistic
           label={skill.name}
           statistic={statistic}
@@ -215,7 +215,7 @@ function SkillRow({
       <td
         className={cn(
           tableCellClass,
-          'py-1.5 text-right font-mono text-sm max-sm:col-start-2 max-sm:row-start-2 max-sm:text-xs',
+          'py-1.5 text-center font-mono text-sm max-sm:col-start-2 max-sm:row-start-2 max-sm:text-xs',
         )}
       >
         <span className="sm:hidden">Ranks </span>
@@ -248,7 +248,7 @@ function SkillRow({
       <td
         className={cn(
           tableCellClass,
-          'text-muted-foreground py-1.5 font-mono text-sm max-sm:col-start-1 max-sm:row-start-2',
+          'text-muted-foreground py-1.5 font-mono text-sm max-sm:col-start-1 max-sm:row-start-2 sm:text-center',
         )}
       >
         <abbr title={abilityLabels[skill.ability]} className="no-underline">
@@ -398,14 +398,20 @@ export function Skills({
               <thead className="max-sm:sr-only">
                 <tr className="border-foreground/20 border-b">
                   <th className={tableHeadingClass}>Skill</th>
-                  <th className={cn(tableHeadingClass, 'text-right')}>Total</th>
-                  <th className={cn(tableHeadingClass, 'text-right')}>Ranks</th>
+                  <th className={cn(tableHeadingClass, 'text-center')}>
+                    Total
+                  </th>
+                  <th className={cn(tableHeadingClass, 'text-center')}>
+                    Ranks
+                  </th>
                   {selected ? (
-                    <th className={tableHeadingClass}>
+                    <th className={cn(tableHeadingClass, 'text-center')}>
                       At level {selected.level}
                     </th>
                   ) : null}
-                  <th className={tableHeadingClass}>Ability</th>
+                  <th className={cn(tableHeadingClass, 'text-center')}>
+                    Ability
+                  </th>
                 </tr>
               </thead>
               <tbody>

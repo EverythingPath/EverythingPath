@@ -54,7 +54,7 @@ export function SkillRankCell({
         control={editor.form.control}
         name="value"
         render={({ field, fieldState }) => (
-          <FormItem className="flex flex-col items-start gap-1 max-sm:contents max-sm:[&>*:not(input)]:col-span-full max-sm:[&>*:not(input)]:max-w-full">
+          <FormItem className="flex flex-col items-center gap-1 max-sm:contents max-sm:[&>*:not(input)]:col-span-full max-sm:[&>*:not(input)]:max-w-full">
             <FormControl>
               <Input
                 {...field}

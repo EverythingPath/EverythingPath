@@ -9,11 +9,10 @@ import {
 } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
-import { cn } from '~/lib/utils';
 import { EquipmentRow } from './equipment-row';
 import { EquipmentSummary } from './equipment-summary';
 import type { CatalogDefinition } from './sheet-catalog-context';
-import { action, Block, RemoteNotice } from './sheet-parts';
+import { addAction, addActions, Block, RemoteNotice } from './sheet-parts';
 import type { SpellEffectView } from './spell-effect-target-chips';
 import type {
   SheetWarningView,
@@ -61,17 +60,20 @@ export function Equipment({
       anchor="sheet-gear"
       title="Equipment"
       aside={
-        <div className="flex flex-wrap gap-1">
+        <div className={addActions}>
           {shared && (
             <Button
               type="button"
               variant="outline"
               aria-expanded={items}
-              className={cn(action, 'h-auto px-2 text-xs')}
+              size="sm"
+              className={addAction}
               onClick={() => setItems(!items)}
             >
               <Plus aria-hidden className="size-3" />
-              Add armor or item
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> armor or item
+              </span>
             </Button>
           )}
           {attacks ? (
@@ -79,14 +81,16 @@ export function Equipment({
               type="button"
               variant="outline"
               size="sm"
-              className={cn(action, 'h-auto gap-1 rounded-none px-2 text-xs')}
+              className={addAction}
               aria-expanded={isAddingWeapon}
               aria-controls={isAddingWeapon ? weaponPickerId : undefined}
               disabled={!canAddWeapon}
               onClick={() => setIsAddingWeapon(!isAddingWeapon)}
             >
               <Plus aria-hidden className="size-3" />
-              Add weapon
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> weapon
+              </span>
             </Button>
           ) : null}
         </div>
