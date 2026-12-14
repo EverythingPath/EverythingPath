@@ -1,4 +1,7 @@
-import { calculateFixtureSheet as calculateCharacterSheet } from './character-sheet-test-fixture';
+import {
+  buildSheet,
+  calculateFixtureSheet as calculateCharacterSheet,
+} from './character-sheet-test-fixture';
 import {
   act,
   fireEvent,
@@ -1553,6 +1556,48 @@ test('a named class shows in its row and in its delete question', () => {
     }),
   ).toBeVisible();
   expect(screen.queryByRole('button', { name: /Build out/ })).toBeNull();
+});
+
+test('a saved character opens on the play summary and keeps a tracking draft through a race review', () => {
+  renderSheet(
+    buildSheet({
+      race: { key: 'elf' },
+      levels: [{ id: 'first', classId: 'fighter', hp: 10 }],
+      favoredClassIds: ['fighter'],
+    }),
+  );
+  expect(fieldValue('Race')).toHaveTextContent('Elf');
+  expect(fieldValue('Favored class')).toHaveTextContent('Fighter');
+  const identity = characterRegion().getByText(
+    'Race, racial traits & favored class',
+  );
+  expect(identity.closest('details')).not.toHaveAttribute('open');
+
+  const attack = screen.getByRole('button', {
+    name: 'Summary Base attack bonus +1, breakdown',
+  });
+  fireEvent.click(attack);
+  const panel = screen.getByRole('group', {
+    name: 'Summary Base attack bonus breakdown',
+  });
+  expect(within(panel).getByText('Fighter 1')).toBeVisible();
+  fireEvent.keyDown(panel, { key: 'Escape' });
+  expect(attack).toHaveFocus();
+
+  const tracking = within(
+    screen.getByRole('region', { name: 'Daily tracking' }),
+  );
+  fireEvent.click(tracking.getByRole('button', { name: 'Show tracking' }));
+  fireEvent.click(tracking.getByRole('button', { name: 'Add effect' }));
+  fireEvent.change(tracking.getByLabelText('Effect 1'), {
+    target: { value: 'Haste' },
+  });
+  fireEvent.click(tracking.getByRole('button', { name: 'Hide tracking' }));
+  fireEvent.click(identity);
+  expect(characterRegion().getByRole('region', { name: 'Race' })).toBeVisible();
+  fireEvent.click(tracking.getByRole('button', { name: 'Show tracking' }));
+  expect(tracking.getByLabelText('Effect 1')).toHaveValue('Haste');
+  expect(calls).toEqual([]);
 });
 
 test('the sheet hosts the Companions section with its actions beside the other blocks', () => {

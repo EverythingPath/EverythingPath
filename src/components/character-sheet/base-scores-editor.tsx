@@ -142,6 +142,7 @@ export function BaseScoresEditor({
   );
   return (
     <Block
+      anchor="sheet-scores"
       title="Ability scores"
       aside={
         pointBuy && creationSettings.abilityMethod.kind === 'pointBuy' ? (

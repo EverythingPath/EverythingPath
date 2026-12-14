@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { fieldLabel } from './sheet-parts';
+import { cn } from '~/lib/utils';
+import { fieldLabel, formatModifier } from './sheet-parts';
 import { useIsUnresolved } from './unresolved-statistics';
 import { SheetStatistic } from './sheet-statistic';
 import type { useCharacterSheet } from './use-character-sheet';
@@ -8,7 +9,7 @@ import type { useCharacterSheet } from './use-character-sheet';
 type Controller = ReturnType<typeof useCharacterSheet>;
 type Calculated = Pick<
   NonNullable<Controller['sheet']>['calculated'],
-  'level' | 'hitDice' | 'hp' | 'breakdowns'
+  'level' | 'hitDice' | 'hp' | 'breakdowns' | 'derivedStatistics'
 >;
 
 // From tablet width the row sticks directly under the shell's top bar, whose
@@ -44,33 +45,39 @@ function usePinnedUnderTopBar(row: RefObject<HTMLElement | null>) {
   }, [row]);
 }
 
-// Level and Hit Dice are counts with nothing to explain; HP opens its
-// breakdown, and while a Class Level still lacks hit points it stays "not
-// complete" rather than showing the partial sum as HP.
+// The narrow sheet keeps the seven figures used most often in play.
+const combatFigures = [
+  ['ac', 'AC', 'Armor Class', false, true],
+  ['touchAc', 'Touch', 'Touch AC', false, false],
+  ['flatFootedAc', 'FF', 'Flat-footed AC', false, false],
+  ['fortitude', 'Fort', 'Fortitude', true, true],
+  ['reflex', 'Ref', 'Reflex', true, true],
+  ['will', 'Will', 'Will', true, true],
+  ['bab', 'BAB', 'Base attack bonus', true, true],
+  ['initiative', 'Init', 'Initiative', true, true],
+  ['cmb', 'CMB', 'Combat Maneuver Bonus', true, false],
+  ['cmd', 'CMD', 'Combat Maneuver Defense', false, false],
+] as const;
+
 function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col items-start">
+    <div className="flex items-baseline gap-1">
       <dt className={fieldLabel}>{label}</dt>
-      <dd className="font-mono text-xl leading-none">{children}</dd>
+      <dd className="font-mono text-sm">{children}</dd>
     </div>
   );
 }
 
-/**
- * The summary row: the name left, level, Hit Dice and HP right. Pinned from
- * tablet width; on the phone it stacks and scrolls with the sheet so no
- * second wall of controls is fixed. The row stays compact (PRD Decision 3):
- * unresolved HP shows as a dash here and is explained under the Class
- * Levels it is summed from.
- */
 export function SheetSummary({
   name,
   calculated,
   incompleteHpReason,
+  navigation,
 }: {
   name: string;
   calculated: Calculated;
   incompleteHpReason: string | null;
+  navigation?: ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
   usePinnedUnderTopBar(row);
@@ -80,31 +87,64 @@ export function SheetSummary({
     <div
       ref={row}
       data-sheet-summary
-      className="bg-background/95 border-foreground/15 z-20 -mx-4 mb-3 flex flex-col gap-y-1.5 border-b px-4 py-1.5 backdrop-blur md:sticky md:-mx-6 md:flex-row md:flex-wrap md:items-end md:justify-between md:gap-x-4 md:px-6"
+      className="bg-background/95 border-foreground/15 z-20 -mx-4 mb-3 flex flex-col gap-y-1.5 border-b px-4 py-1.5 backdrop-blur md:sticky md:-mx-6 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-x-4 md:gap-y-0 md:px-6"
     >
-      <h1 className="min-w-0 font-sans text-xl leading-tight [overflow-wrap:anywhere] md:flex-1">
-        {name}
-      </h1>
-      <dl className="flex flex-wrap items-end gap-x-5 gap-y-1 md:shrink-0 md:flex-nowrap md:justify-end">
-        <Figure label="Level">{calculated.level}</Figure>
-        <Figure label="Hit Dice">
-          {isHitDiceUnresolved ? (
-            <span className="text-muted-foreground text-sm">Unresolved</span>
-          ) : (
-            calculated.hitDice
-          )}
-        </Figure>
-        <Figure label="HP">
-          <SheetStatistic
-            label="HP"
-            statistic={calculated.breakdowns.hp}
-            target="hp"
-            incompleteReason={
-              calculated.hp === null ? incompleteHpReason : null
-            }
-            className="-mx-1 text-xl"
-          />
-        </Figure>
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 md:block md:flex-1">
+        <h1 className="font-sans text-xl leading-tight [overflow-wrap:anywhere]">
+          {name}
+        </h1>
+        <dl className="flex flex-wrap gap-x-3">
+          <Figure label="Level">{calculated.level}</Figure>
+          <Figure label="Hit Dice">
+            {isHitDiceUnresolved ? (
+              <span className="text-muted-foreground text-sm">Unresolved</span>
+            ) : (
+              calculated.hitDice
+            )}
+          </Figure>
+        </dl>
+      </div>
+      {navigation}
+      <dl className="flex items-start justify-between md:gap-3">
+        <div className="flex flex-col items-center">
+          <dt className={fieldLabel}>HP</dt>
+          <dd>
+            <SheetStatistic
+              isNarrow
+              label="HP"
+              statistic={calculated.breakdowns.hp}
+              target="hp"
+              incompleteReason={
+                calculated.hp === null ? incompleteHpReason : null
+              }
+              className="min-h-11 min-w-8 text-xl md:min-h-8 md:min-w-6"
+            />
+          </dd>
+        </div>
+        {combatFigures.map(([key, short, name, signed, mobile]) => (
+          <div
+            key={key}
+            title={name}
+            className={cn(
+              'flex-col items-center',
+              mobile ? 'flex' : 'hidden lg:flex',
+            )}
+          >
+            <dt className={fieldLabel}>{short}</dt>
+            <dd>
+              <SheetStatistic
+                isNarrow
+                label={`Summary ${name}`}
+                target={
+                  key === 'bab' ? key : { kind: 'derived', statistic: key }
+                }
+                statistic={calculated.derivedStatistics[key]}
+                format={signed ? formatModifier : String}
+                className="min-h-11 min-w-8 text-lg md:min-h-8 md:min-w-6"
+              />
+            </dd>
+          </div>
+        ))}
       </dl>
     </div>
   );

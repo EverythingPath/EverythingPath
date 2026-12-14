@@ -20,11 +20,13 @@ export const missingChoice = 'ring-2 ring-sky-400/80';
 export const action = 'min-h-11 md:min-h-9';
 
 export function Block({
+  anchor,
   title,
   aside,
   children,
   className,
 }: {
+  anchor?: string;
   title: string;
   aside?: ReactNode;
   children: ReactNode;
@@ -33,6 +35,8 @@ export function Block({
   const id = useId();
   return (
     <section
+      id={anchor}
+      tabIndex={anchor ? -1 : undefined}
       aria-labelledby={id}
       className={cn('border-foreground/20 bg-card border p-3', className)}
     >
@@ -193,7 +197,17 @@ export function formatModifier(modifier: number) {
   return modifier >= 0 ? `+${modifier}` : String(modifier);
 }
 
-/** Honour reduced motion for the scroll to an appended level. */
+/** A linked warning or entry can live inside a collapsed identity editor. */
+export function revealSheetTarget(target: HTMLElement) {
+  let parent = target.closest('details');
+  while (parent) {
+    parent.open = true;
+    parent = parent.parentElement?.closest('details') ?? null;
+  }
+  target.scrollIntoView?.({ block: 'nearest', behavior: getScrollBehavior() });
+}
+
+/** Honour reduced motion when scrolling to a sheet control. */
 export function getScrollBehavior(): ScrollBehavior {
   const shouldReduceMotion =
     typeof window !== 'undefined' &&

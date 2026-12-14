@@ -66,13 +66,14 @@ export function CharacterMoveControl({
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 className={action}
                 disabled={!movement.canReviewMove}
               >
                 {isInCampaign ? (
                   <>
-                    <ArrowRightLeft aria-hidden /> Move to campaign
+                    <ArrowRightLeft aria-hidden /> Move{' '}
+                    <span className="sr-only">to campaign</span>
                   </>
                 ) : (
                   <>
@@ -107,12 +108,14 @@ export function CharacterMoveControl({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   className={action}
                   disabled={!movement.canReviewMove}
+                  title={departureNote(isMilitiaOnly, companions)}
                   aria-describedby={leaveNoteId}
                 >
-                  <LogOut aria-hidden /> Leave campaign
+                  <LogOut aria-hidden /> Leave{' '}
+                  <span className="sr-only">campaign</span>
                 </Button>
               </DialogTrigger>
               {isLeaveOpen ? (
@@ -145,7 +148,7 @@ export function CharacterMoveControl({
         </div>
       )}
       {isInCampaign && !isPending ? (
-        <p id={leaveNoteId} className="text-muted-foreground text-xs">
+        <p id={leaveNoteId} className="sr-only">
           {departureNote(isMilitiaOnly, companions)}
         </p>
       ) : null}

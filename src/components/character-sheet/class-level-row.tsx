@@ -2,6 +2,7 @@
 import { useId, useRef } from 'react';
 import { Form } from '~/components/ui/form';
 import { cn } from '~/lib/utils';
+import { LevelProgress } from './level-progress';
 import { RowCatalogDefinition } from './row-catalog-definition';
 import { ClassLevelActions } from './class-level-actions';
 import { CastingAdvancesCell } from './class-level-casting-advances';
@@ -36,13 +37,13 @@ export function getLevelAnchorId(entryId: string) {
   return `sheet-level-${entryId}`;
 }
 
-/** Level · Class · Hit points · Favored · Ability · actions, from tablet width. */
+/** Level · Class · Hit points · Favored · Ability · ranks and gains · definition · actions. */
 export const levelColumns =
-  'md:grid-cols-[4.5rem_minmax(8rem,10rem)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] md:gap-x-3';
+  'md:grid-cols-[3.5rem_minmax(0,1.2fr)_minmax(5.5rem,0.9fr)_minmax(0,1.2fr)_minmax(0,1fr)_2rem_8rem] md:gap-x-1 lg:grid-cols-[3.5rem_minmax(0,1.2fr)_5.5rem_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.8fr)_2rem_8rem] lg:gap-x-2';
 
-const cell = 'col-span-2 md:col-span-1 md:row-start-1';
+const cell = 'min-w-0 md:row-start-1';
 const actionsCell =
-  'col-start-2 row-start-1 flex items-center justify-end md:col-start-6';
+  'col-span-2 col-start-1 row-start-1 ml-16 flex items-center justify-end md:col-span-1 md:col-start-7 md:ml-0 lg:col-start-8';
 
 /** The class's own name for its rules: the original version's, where offered. */
 export function findFamilyName(
@@ -138,14 +139,14 @@ export function ClassLevelRow({
       id={getLevelAnchorId(row._id)}
       aria-labelledby={headingId}
       className={cn(
-        'border-foreground/20 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border p-2 md:items-start',
+        'border-foreground/20 grid grid-cols-2 items-start gap-2 border-t py-2 md:gap-y-0 md:px-2 md:py-1.5',
         levelColumns,
       )}
     >
       <h3
         id={headingId}
         tabIndex={-1}
-        className="col-start-1 row-start-1 self-center font-mono text-base md:py-1.5"
+        className="col-start-1 row-start-1 w-fit self-center font-mono text-base md:self-start md:py-1.5"
       >
         Level {level}
       </h3>
@@ -201,6 +202,7 @@ export function ClassLevelRow({
           isDue={metadata?.abilityIncreaseDue ?? false}
           className={cn(cell, 'md:col-start-5')}
         />
+        <LevelProgress level={level} metadata={metadata} />
         <ClassLevelActions
           level={level}
           className={chosenClass?.name ?? 'Unspecified'}
@@ -216,24 +218,24 @@ export function ClassLevelRow({
         <ChoicesFeedback
           level={level}
           editor={choices}
-          className="col-span-2 md:col-span-6"
+          className="col-span-full"
         />
       </Form>
       <CastingAdvancesCell
         entryId={row._id}
         classes={classes}
         warningController={warningController}
-        className="col-span-2 md:col-span-6"
+        className="col-span-full"
       />
       <PrerequisiteGroups
         groups={row.prerequisites}
         warningController={warningController}
-        className="col-span-2 md:col-span-6"
+        className="col-span-full"
       />
       <RowCatalogDefinition
         rowId={row._id}
         target={{ kind: 'entry', entryId: row._id }}
-        className="col-span-2 mt-0 min-w-0 md:col-span-6"
+        compact
       />
     </li>
   );

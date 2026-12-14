@@ -95,7 +95,7 @@ export function TrackingEditor({
       <fieldset
         disabled={maintenance.readOnly || isSubmitting}
         aria-describedby={maintenance.readOnly ? reason : undefined}
-        className="min-w-0 space-y-2 text-sm"
+        className="min-w-0 space-y-2 text-sm max-md:[&_button]:min-h-11 max-md:[&_input]:min-h-11"
       >
         {current.truncated ? (
           <p className="text-amber-300">
@@ -125,26 +125,28 @@ export function TrackingEditor({
           track its target and remaining rounds. Use 0 for an ongoing effect and
           remove it when it ends.
         </p>
-        {fields.map((field, i) => {
-          const resource = resources[i] ?? {
-            key: field.key,
-            kind: 'effect' as const,
-            name: 'Effect ' + (i - resources.length + 1),
-          };
-          return (
-            <TrackingRow
-              key={field.id}
-              resource={resource}
-              form={form}
-              i={i}
-              change={change}
-              remove={() => {
-                begin();
-                remove(i);
-              }}
-            />
-          );
-        })}
+        <div className="grid max-h-[50dvh] grid-cols-1 gap-x-4 gap-y-2 overflow-y-auto p-1 lg:grid-cols-2">
+          {fields.map((field, i) => {
+            const resource = resources[i] ?? {
+              key: field.key,
+              kind: 'effect' as const,
+              name: 'Effect ' + (i - resources.length + 1),
+            };
+            return (
+              <TrackingRow
+                key={field.id}
+                resource={resource}
+                form={form}
+                i={i}
+                change={change}
+                remove={() => {
+                  begin();
+                  remove(i);
+                }}
+              />
+            );
+          })}
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"

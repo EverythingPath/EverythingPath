@@ -218,6 +218,7 @@ export function ClassLevels({
 
   return (
     <Block
+      anchor="sheet-levels"
       title="Class Levels"
       aside={
         <p className="text-muted-foreground font-mono text-xs">
@@ -266,9 +267,12 @@ export function ClassLevels({
                 <span>Hit points</span>
                 <span>Favored</span>
                 <span>Ability</span>
+                <span className="hidden gap-2 lg:flex">
+                  <span className="w-10">Ranks</span>Gained
+                </span>
                 <span />
               </div>
-              <ul className="space-y-2">
+              <ul className="border-foreground/20 border-b">
                 {rows.map((row, index) => (
                   <ClassLevelRow
                     key={row._id}

@@ -250,6 +250,7 @@ export function Skills({ controller }: { controller: Controller }) {
   const options = performanceOptions(controller.catalogSnapshot);
   return (
     <Block
+      anchor="sheet-skills"
       title="Skills"
       aside={
         <p className="text-muted-foreground font-mono text-xs">

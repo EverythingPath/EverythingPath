@@ -55,6 +55,7 @@ export function Equipment({
     useHasGearCatalog() || (attacks?.weaponCatalog.length ?? 0) > 0;
   return (
     <Block
+      anchor="sheet-gear"
       title="Equipment"
       aside={
         attacks ? (

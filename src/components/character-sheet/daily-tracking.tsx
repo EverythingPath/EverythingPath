@@ -59,9 +59,11 @@ export function DailyTracking({ controller }: { controller: Controller }) {
   return (
     <Block
       title="Daily tracking"
+      className="py-1 [&>header]:mb-0 [&>header]:items-center"
       aside={
         <Button
           type="button"
+          className="min-h-11 px-2 md:h-8 md:min-h-8"
           variant="outline"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
@@ -75,7 +77,7 @@ export function DailyTracking({ controller }: { controller: Controller }) {
         {draft ? 'Unsaved tracking changes' : message}
       </p>
       {expanded || draft ? (
-        <div hidden={!expanded}>
+        <div hidden={!expanded} className="py-2">
           {live.isAnimal ? (
             <details className="mb-2 text-sm">
               <summary className="cursor-pointer">

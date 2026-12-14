@@ -1,7 +1,8 @@
 'use client';
+import { ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { CharacterSheetOrigin } from '~/lib/campaign-routes';
-import { formatCharacterKind, type CharacterKind } from '~/lib/character-kind';
+import { formatCharacterKind } from '~/lib/character-kind';
 import { AbilityChanges } from './ability-changes';
 import { AttackRoutines } from './attack-routines';
 import { BaseScoresEditor } from './base-scores-editor';
@@ -52,20 +53,52 @@ import {
 type Controller = ReturnType<typeof useCharacterSheet>;
 type ReadySheet = NonNullable<Controller['sheet']>;
 
-// Existing metadata, shown; this slice has no sheet-side identity editor.
-// The name is in the summary row, so it is not repeated here. A minimal
-// Character offers its one-way Build out here, once.
+function hasIdentityWarning(sheet: ReadySheet) {
+  const sources = new Set([
+    sheet.calculated.racial.raceEntryId,
+    ...sheet.races.rows.map((row) => row.rowId),
+  ]);
+  return sheet.warnings.some(
+    ({ target, accepted }) =>
+      !accepted &&
+      (target.kind === 'favoredClasses' ||
+        ((target.kind === 'entry' || target.kind === 'modifier') &&
+          sources.has(target.entryId))),
+  );
+}
+
+function identitySummary(sheet: ReadySheet) {
+  const { races, classChoices, favoredClassIds } = sheet;
+  const race = races.raceOptions.find(
+    (option) => option.catalogEntryId === races.selectedRaceId,
+  );
+  const favored = classChoices.filter((option) =>
+    favoredClassIds.includes(option._id),
+  );
+  const traits = races.rows
+    .filter((row) => row.counting)
+    .map((row) => row.name);
+  return {
+    race: race?.name ?? (races.selectedRaceId ? 'Unavailable' : 'Choose'),
+    favored:
+      favored.map((option) => option.name).join(', ') ||
+      (favoredClassIds.length ? 'Unavailable' : 'Choose'),
+    traits: traits.join(' · '),
+  };
+}
+
+// A new sheet opens on the race picker. Choosing a race keeps the editor
+// open for follow-up choices. Closing it keeps any drafts mounted.
 function CharacterBlock({
-  kind,
-  notes,
-  buildOut,
-  favoredClasses,
+  sheet,
+  controller,
 }: {
-  kind: CharacterKind;
-  notes: string;
-  buildOut: Controller['buildOut'];
-  favoredClasses: ReactNode;
+  sheet: ReadySheet;
+  controller: Controller;
 }) {
+  const [initiallyOpen] = useState(!sheet.races.selectedRaceId);
+  const { buildOut } = controller;
+  const { race, favored, traits } = identitySummary(sheet);
   return (
     <Block
       title="Character"
@@ -73,19 +106,67 @@ function CharacterBlock({
         buildOut.available ? <BuildOutControl buildOut={buildOut} /> : null
       }
     >
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-4 lg:grid-cols-8">
-        <div className="flex flex-col gap-0.5">
+      <dl className="grid grid-cols-[auto_1fr_1fr] gap-x-3 gap-y-1 text-sm wrap-anywhere md:grid-cols-[auto_1fr_1fr_3fr]">
+        <div>
           <dt className={fieldLabel}>Kind</dt>
-          <dd className="text-sm">{formatCharacterKind(kind)}</dd>
+          <dd>{formatCharacterKind(sheet.character.kind)}</dd>
         </div>
-        <div className="col-span-2 flex flex-col gap-0.5 md:col-span-3 lg:col-span-7">
+        <div>
+          <dt className={fieldLabel}>Race</dt>
+          <dd>{race}</dd>
+        </div>
+        <div>
+          <dt className={fieldLabel}>Favored class</dt>
+          <dd>{favored}</dd>
+        </div>
+        <div className="col-span-full md:col-span-1">
           <dt className={fieldLabel}>Notes</dt>
-          <dd className="text-sm [overflow-wrap:anywhere]">
-            {notes.trim() ? notes : '—'}
-          </dd>
+          <dd>{sheet.character.description.trim() || '—'}</dd>
         </div>
       </dl>
-      <div className="mt-2">{favoredClasses}</div>
+      {traits ? (
+        <p className="text-muted-foreground mt-1 text-xs wrap-anywhere">
+          {traits}
+        </p>
+      ) : null}
+      <details className="group/identity" open={initiallyOpen}>
+        <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-1 font-mono text-sm md:min-h-7">
+          <ChevronRight
+            aria-hidden
+            className="size-4 shrink-0 group-open/identity:rotate-90"
+          />
+          Race, racial traits &amp; favored class
+          {hasIdentityWarning(sheet) ? (
+            <span className="text-amber-300 group-open/identity:hidden">
+              Review warnings
+            </span>
+          ) : null}
+          {controller.races.hasRemoteChange ? (
+            <span className="text-xs text-sky-300 group-open/identity:hidden">
+              Updated by another player
+            </span>
+          ) : null}
+        </summary>
+        <div className="mt-2 space-y-2">
+          <FavoredClassesEditor
+            classChoices={sheet.classChoices}
+            favoredClassIds={sheet.favoredClassIds}
+            warnings={sheet.warnings}
+            warningController={controller.warnings}
+            save={controller.saveFavoredClasses}
+          />
+          <CharacterSheetRaces
+            races={sheet.races}
+            statistics={sheet.raceStatistics}
+            raceNames={sheet.raceNames}
+            calculated={sheet.calculated}
+            actions={controller.races}
+            grants={controller.grants}
+            warnings={sheet.warnings}
+            warningController={controller.warnings}
+          />
+        </div>
+      </details>
     </Block>
   );
 }
@@ -150,14 +231,9 @@ function CampaignRow({
 /**
  * The living sheet (approved variant B, #208): the pinned summary row, the
  * campaign row that scrolls with the body, the Situation picker whose
- * choices show alternate totals beside the numbers they change, then Character,
- * Race, a familiar’s own Familiar summary, Class Levels,
- * Archetypes and Ability scores with their damage and drain in the left five of the
- * sheet's twelve columns with Defenses, Equipment, Offense, Attacks and
- * Proficiencies, and the skills, Feats & traits after Skills, personal
- * adjustments, sheet entries,
- * granted and dormant entries, Companions, the catalog and the creation settings beside them,
- * then the Spellcasting section across the full width. Each calculation warning sits by its
+ * choices show alternate totals beside the numbers they change. Identity,
+ * tracking, spellcasting and levels span the sheet above the two columns.
+ * Each calculation warning sits by its
  * subject (unresolved HP under the Class Levels it is summed from, a
  * formula under its Modifier); only another player's acceptances are
  * announced for the sheet. A familiar's numbers that need its base creature
@@ -220,6 +296,29 @@ export function CharacterSheetView({
               view={sheet.selections}
             >
               <SheetSummary
+                navigation={
+                  <nav
+                    aria-label="Sheet sections"
+                    className="order-last flex flex-wrap items-center justify-between gap-x-1 font-mono text-sm md:max-lg:basis-full md:max-lg:justify-start md:max-lg:gap-x-5 lg:order-none lg:gap-x-2"
+                  >
+                    {[
+                      'Spells',
+                      'Levels',
+                      'Scores',
+                      'Gear',
+                      'Attacks',
+                      'Skills',
+                    ].map((label) => (
+                      <a
+                        className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center underline decoration-dotted underline-offset-4 md:min-h-8"
+                        key={label}
+                        href={'#sheet-' + label.toLowerCase()}
+                      >
+                        {label}
+                      </a>
+                    ))}
+                  </nav>
+                }
                 name={sheet.character.name}
                 calculated={sheet.calculated}
                 incompleteHpReason={describeIncompleteHp(sheet)}
@@ -235,38 +334,36 @@ export function CharacterSheetView({
                 subject="warnings"
                 onDismiss={controller.warnings.dismissRemoteChange}
               />
-              <SituationPicker
-                groups={controller.situations}
-                selection={situations}
-                findPrerequisiteName={controller.findPrerequisiteName}
-              />
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
                 <div className="min-w-0 lg:col-span-12">
                   <CharacterBlock
-                    kind={sheet.character.kind}
-                    notes={sheet.character.description}
-                    buildOut={controller.buildOut}
-                    favoredClasses={
-                      <FavoredClassesEditor
-                        classChoices={sheet.classChoices}
-                        favoredClassIds={sheet.favoredClassIds}
-                        warnings={sheet.warnings}
-                        warningController={controller.warnings}
-                        save={controller.saveFavoredClasses}
-                      />
-                    }
+                    key={sheet.character._id}
+                    sheet={sheet}
+                    controller={controller}
                   />
                 </div>
-                <div className="min-w-0 lg:col-span-12">
-                  <CharacterSheetRaces
-                    races={sheet.races}
-                    statistics={sheet.raceStatistics}
-                    raceNames={sheet.raceNames}
-                    calculated={sheet.calculated}
-                    actions={controller.races}
-                    grants={controller.grants}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
+                <div className="min-w-0 space-y-2 lg:col-span-12">
+                  <DailyTracking
+                    key={sheet.character._id}
+                    controller={controller}
+                  />
+                  <SpellcastingBlock
+                    characterName={sheet.character.name}
+                    spellcastings={sheet.calculated.spellcastings}
+                    unresolved={sheet.calculated.spellcastingUnresolved}
+                    spells={{
+                      characterId: sheet.character._id,
+                      origin,
+                      collections: sheet.calculated.spellCollections,
+                      warnings: sheet.warnings,
+                      warningController: controller.warnings,
+                      writes: controller.spells,
+                    }}
+                  />
+                  <SituationPicker
+                    groups={controller.situations}
+                    selection={situations}
+                    findPrerequisiteName={controller.findPrerequisiteName}
                   />
                 </div>
                 {controller.familiar.isAvailable ||
@@ -355,12 +452,19 @@ export function CharacterSheetView({
                     rows={sheet.abilityChanges}
                     actions={controller.abilityChanges}
                   />
+                  <CharacterCompanions
+                    controller={controller.companions}
+                    warningController={controller.warnings}
+                    characterId={sheet.character._id}
+                    createNaturalAttack={controller.attacks.createNaturalAttack}
+                  />
+                  <CharacterSheetCatalog />
+                  <CreationSettingsEditor
+                    settings={sheet.calculated.creationSettings}
+                    save={controller.saveCreationSettings}
+                  />
                 </div>
                 <div className="flex min-w-0 flex-col gap-3 lg:col-span-7">
-                  <DailyTracking
-                    key={sheet.character._id}
-                    controller={controller}
-                  />
                   <Skills controller={controller} />
                   <CharacterSheetSelections
                     key={sheet.character._id}
@@ -417,32 +521,6 @@ export function CharacterSheetView({
                     }}
                     warnings={sheet.warnings}
                     warningController={controller.warnings}
-                  />
-                  <CharacterCompanions
-                    controller={controller.companions}
-                    warningController={controller.warnings}
-                    characterId={sheet.character._id}
-                    createNaturalAttack={controller.attacks.createNaturalAttack}
-                  />
-                  <CharacterSheetCatalog />
-                  <CreationSettingsEditor
-                    settings={sheet.calculated.creationSettings}
-                    save={controller.saveCreationSettings}
-                  />
-                </div>
-                <div className="min-w-0 lg:col-span-12">
-                  <SpellcastingBlock
-                    characterName={sheet.character.name}
-                    spellcastings={sheet.calculated.spellcastings}
-                    unresolved={sheet.calculated.spellcastingUnresolved}
-                    spells={{
-                      characterId: sheet.character._id,
-                      origin,
-                      collections: sheet.calculated.spellCollections,
-                      warnings: sheet.warnings,
-                      warningController: controller.warnings,
-                      writes: controller.spells,
-                    }}
                   />
                 </div>
               </div>

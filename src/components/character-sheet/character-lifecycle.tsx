@@ -84,13 +84,13 @@ export function CharacterLifecycle({
   );
   if (!character.campaignId)
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2 md:gap-x-3">
         {membership}
         <DeleteCharacterControl name={character.name} lifecycle={lifecycle} />
       </div>
     );
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2 md:gap-x-3">
       {membership}
       <CharacterOwnerControl
         characterName={character.name}

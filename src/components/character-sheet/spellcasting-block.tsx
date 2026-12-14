@@ -403,6 +403,7 @@ export function SpellcastingBlock({
     : [];
   return (
     <Block
+      anchor="sheet-spells"
       title="Spellcasting"
       aside={
         globalUnresolved ? (

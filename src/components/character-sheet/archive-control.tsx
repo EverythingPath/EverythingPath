@@ -22,7 +22,7 @@ export function ArchiveControl({
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant="ghost"
         className={action}
         disabled={isBusy || maintenance.readOnly}
         onClick={() => {
@@ -30,7 +30,8 @@ export function ArchiveControl({
           void lifecycle.saveIsActive(!character.isActive);
         }}
       >
-        {character.isActive ? 'Archive character' : 'Restore character'}
+        {character.isActive ? 'Archive' : 'Restore'}{' '}
+        <span className="max-md:sr-only">character</span>
       </Button>
       <SaveFeedback
         status={lifecycle.status}

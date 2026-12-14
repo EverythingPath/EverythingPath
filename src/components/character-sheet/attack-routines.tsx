@@ -178,6 +178,7 @@ export function AttackRoutines({
   return (
     <div ref={wrapper}>
       <Block
+        anchor="sheet-attacks"
         title="Attacks"
         aside={
           <span className="flex flex-wrap gap-1">
