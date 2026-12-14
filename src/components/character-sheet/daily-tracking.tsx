@@ -63,7 +63,7 @@ export function DailyTracking({ controller }: { controller: Controller }) {
       aside={
         <Button
           type="button"
-          className="min-h-11 px-2 md:h-8 md:min-h-8"
+          className="min-h-11 px-2 max-sm:font-mono md:h-8 md:min-h-8"
           variant="outline"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}

@@ -145,7 +145,7 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-// "Per day 0 At will · 1st 2": the strip the summary line carries so a
+// "Per day 0 At will 1st 2": the strip the summary line carries so a
 // player reads the day's allowance without opening anything. Totals an
 // Archetype choice decides dash, and the strip says once what they wait for.
 function PerDayStrip({ casting }: { casting: Spellcasting }) {
@@ -166,15 +166,14 @@ function PerDayStrip({ casting }: { casting: Spellcasting }) {
   return (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
       <span className={fieldLabel}>Per day</span>
-      {casting.slots.map((slot, index) => (
-        <span key={slot.spellLevel} className="flex items-baseline gap-x-1">
-          {index > 0 ? (
-            <span aria-hidden className="text-muted-foreground/60">
-              ·
-            </span>
-          ) : null}
+      {casting.slots.map((slot) => (
+        <span
+          key={slot.spellLevel}
+          className="flex items-baseline gap-x-1 whitespace-nowrap"
+        >
           <span className="text-muted-foreground text-sm">
-            {formatSpellLevel(slot.spellLevel)}
+            {' '}
+            {formatSpellLevel(slot.spellLevel)}{' '}
           </span>
           <PerDay casting={casting} slot={slot} className="text-sm" />
         </span>

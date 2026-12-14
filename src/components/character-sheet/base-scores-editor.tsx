@@ -66,7 +66,8 @@ function PointCounter({
 }
 
 // Label | base input | current total | modifier, the message under the row.
-const columns = 'grid grid-cols-[minmax(0,1fr)_4.5rem_3.5rem_3rem] gap-x-3';
+const columns =
+  'grid grid-cols-[minmax(0,1fr)_3.25rem_3.25rem_2.25rem] gap-x-1 sm:grid-cols-[minmax(0,1fr)_4.5rem_3.5rem_3rem] sm:gap-x-3';
 
 type AbilityValue = Abilities[Ability];
 
@@ -197,7 +198,7 @@ export function BaseScoresEditor({
                       type="text"
                       inputMode="decimal"
                       autoComplete="off"
-                      className="h-10 text-center font-mono md:h-8"
+                      className="h-11 px-1 text-center font-mono md:h-8"
                     />
                   </FormControl>
                   <span className="flex justify-end font-mono text-base">

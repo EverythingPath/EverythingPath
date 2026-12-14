@@ -4,6 +4,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 // Server rendering and browsers without matchMedia start in the tablet
 // layout: wide panes, with desktop-only pickers kept in their sheets.
 const breakpoints = {
+  compact: { query: '(width < 64rem)', fallback: false },
   wide: { query: '(min-width: 768px)', fallback: true },
   desktop: { query: '(min-width: 1280px)', fallback: false },
 };

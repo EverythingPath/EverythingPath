@@ -147,7 +147,6 @@ function chooseClass(picker: HTMLElement, name: string) {
     within(screen.getByRole('dialog')).getByRole('radio', { name }),
   );
 }
-/** Reduced motion and the tablet width answer the same media query here. */
 const media = (matches: boolean) => ({
   matches,
   addEventListener: () => undefined,
@@ -271,6 +270,24 @@ test('a class, plain hit points, an alternative favored class bonus and an abili
   noWizard();
 });
 
+test('a compact level keeps the saved summary and the unfinished hit point edit when collapsed', () => {
+  window.matchMedia = vi.fn().mockReturnValue(media(true));
+  renderSheet(buildSheet({ levels: [{ id: 'a', hp: 8, classId: 'fighter' }] }));
+  const summary = within(row(1)).getByText('Fighter 1', {
+    selector: 'summary span',
+  });
+  expect(summary).toBeVisible();
+  expect(within(row(1)).getByText('8 HP')).toBeVisible();
+  fireEvent.click(summary);
+  fireEvent.change(hpInput(1), { target: { value: '9' } });
+  fireEvent.click(summary);
+  expect(within(row(1)).getByText('Unsaved edits')).toBeVisible();
+  expect(within(row(1)).getByText('8 HP')).toBeVisible();
+  fireEvent.click(summary);
+  expect(hpInput(1)).toHaveValue('9');
+  expect(calls).toHaveLength(0);
+});
+
 test('Level up as the chosen next class appends an empty-HP row that only this device scrolls to and focuses, honouring reduced motion; a remote append is announced without moving', async () => {
   window.matchMedia = vi.fn().mockReturnValue(media(true));
   const fighter: Level = { id: 'a', hp: 8, classId: 'fighter' };
@@ -293,7 +310,10 @@ test('Level up as the chosen next class appends an empty-HP row that only this d
   await waitFor(() => expect(hpInput(2)).toHaveFocus());
   expect(row(2)).toHaveAttribute('id', 'sheet-level-b');
   expect(hpInput(2)).toHaveValue('');
-  expect(within(row(2)).getByText('Wizard 1')).toBeVisible();
+  expect(
+    within(row(2)).getByText('Wizard 1', { selector: 'summary span' }),
+  ).toBeVisible();
+  expect(hpInput(2)).toBeVisible();
   expect(scrollIntoView).toHaveBeenCalledTimes(1);
   expect(scrollIntoView).toHaveBeenCalledWith({
     block: 'center',
@@ -304,6 +324,7 @@ test('Level up as the chosen next class appends an empty-HP row that only this d
     within(levelsRegion()).queryByText(/updated by another player/),
   ).not.toBeInTheDocument();
 
+  fireEvent.click(within(row(1)).getByText('8 HP'));
   classPicker(1).focus();
   view.show(
     buildSheet({

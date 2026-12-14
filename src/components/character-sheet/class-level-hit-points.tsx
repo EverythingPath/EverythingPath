@@ -23,7 +23,7 @@ import type {
   SheetWarningView,
   useCharacterSheet,
 } from './use-character-sheet';
-import { useClassLevelForm } from './use-sheet-forms';
+import type { useClassLevelForm } from './use-sheet-forms';
 
 type Controller = ReturnType<typeof useCharacterSheet>;
 
@@ -35,24 +35,21 @@ type Controller = ReturnType<typeof useCharacterSheet>;
  */
 export function ClassLevelHitPoints({
   level,
-  hpGained,
+  editor,
   hitDie,
   warnings,
   warningController,
-  save,
   className,
 }: {
   level: number;
-  hpGained: number | null;
+  editor: ReturnType<typeof useClassLevelForm>;
   hitDie: number | null;
   warnings: SheetWarningView[];
   warningController: Controller['warnings'];
-  save: (hpGained: number | null) => Promise<void>;
   className?: string;
 }) {
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useMaintenanceReasonId(maintenance);
-  const editor = useClassLevelForm({ hpGained, save });
   const isDirty = editor.form.formState.isDirty;
   const isSaving = editor.status.kind === 'saving';
   return (
@@ -71,9 +68,9 @@ export function ClassLevelHitPoints({
           control={editor.form.control}
           name="hpGained"
           render={({ field, fieldState }) => (
-            <FormItem className="gap-1">
+            <FormItem className="min-w-0 gap-1">
               <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-                <FormLabel className="w-full font-mono text-xs font-normal uppercase md:sr-only">
+                <FormLabel className="w-full font-mono text-[11px] font-normal tracking-wide uppercase lg:sr-only">
                   Hit points{' '}
                   <span className="sr-only">gained at level {level}</span>
                 </FormLabel>
@@ -109,10 +106,9 @@ export function ClassLevelHitPoints({
                   </Button>
                 ) : null}
               </div>
-              <FormMessage
-                role={fieldState.error ? 'alert' : undefined}
-                className="max-w-sm"
-              />
+              {fieldState.error ? (
+                <FormMessage role="alert" className="max-w-sm wrap-anywhere" />
+              ) : null}
             </FormItem>
           )}
         />

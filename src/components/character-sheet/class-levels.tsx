@@ -6,6 +6,7 @@ import {
   MaintenanceReasonScope,
 } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
+import { useBreakpoint } from '~/components/use-breakpoint';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
 import type { CharacterScope } from './character-scope';
@@ -103,6 +104,7 @@ function useScrollToAppended(
   useEffect(() => {
     if (!appended || !rows.some((row) => row._id === appended)) return;
     const input = findRowInput(appended);
+    input?.closest('details')?.setAttribute('open', '');
     input?.scrollIntoView({ block: 'center', behavior: getScrollBehavior() });
     input?.focus({ preventScroll: true });
     levels.acknowledgeAppend();
@@ -181,6 +183,7 @@ export function ClassLevels({
   saveHitPoints: Controller['saveHitPoints'];
   saveClassLevel: Controller['saveClassLevel'];
 }) {
+  const compact = useBreakpoint('compact');
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useId();
   const isBusy = levels.status.kind === 'saving';
@@ -260,7 +263,7 @@ export function ClassLevels({
             <>
               <div
                 aria-hidden
-                className={cn('hidden px-2 md:grid', levelColumns, fieldLabel)}
+                className={cn('hidden px-2 lg:grid', levelColumns, fieldLabel)}
               >
                 <span>Level</span>
                 <span>Class</span>
@@ -276,6 +279,7 @@ export function ClassLevels({
                 {rows.map((row, index) => (
                   <ClassLevelRow
                     key={row._id}
+                    compact={compact}
                     row={row}
                     index={index}
                     count={rows.length}
@@ -333,7 +337,7 @@ export function ClassLevels({
           <div
             id={nextLevelId}
             tabIndex={-1}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-sm outline-none"
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1 text-sm outline-none"
           >
             <span className="text-muted-foreground">
               Level {rows.length + 1} as
@@ -344,7 +348,7 @@ export function ClassLevels({
               selectedName={nextClass?.name ?? null}
               choicesView={choicesView}
               disabled={maintenance.readOnly}
-              className="w-44 max-w-full"
+              className="w-auto min-w-28 flex-1 sm:w-44 sm:flex-none"
               onValueChange={(_classEntryId, choice) =>
                 setPicked(
                   choice
@@ -360,7 +364,7 @@ export function ClassLevels({
               type="button"
               size="sm"
               variant="outline"
-              className={action}
+              className={cn(action, 'max-[410px]:w-full')}
               aria-describedby={maintenance.readOnly ? reasonId : undefined}
               disabled={isBusy || maintenance.readOnly}
               onClick={() => {

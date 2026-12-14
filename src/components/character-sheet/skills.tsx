@@ -107,7 +107,8 @@ function RankAllocation({
         <Select value={selected.row._id} onValueChange={onSelect}>
           <SelectTrigger
             aria-label="Allocate ranks at level"
-            className="h-10 w-64 rounded-none font-mono text-sm md:h-8 md:py-1"
+            title={describeLevelOption(selected.row)}
+            className="w-full rounded-none font-mono text-sm data-[size=default]:h-11 sm:w-64 md:py-1 md:data-[size=default]:h-8"
           >
             <SelectValue />
           </SelectTrigger>

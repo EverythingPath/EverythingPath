@@ -482,12 +482,13 @@ export function ClassPicker({
             variant="outline"
             role="combobox"
             aria-label={label}
+            title={selectedName ?? undefined}
             aria-describedby={
               choicesView.isChoosingDescribedByReason ? reasonId : undefined
             }
             disabled={disabled || !choicesView.isChoosingEnabled}
             className={cn(
-              'h-10 w-full min-w-0 justify-between gap-1 rounded-none px-3 font-mono text-sm font-normal md:h-8',
+              'h-11 w-full min-w-0 justify-between gap-1 rounded-none px-2 font-mono text-sm font-normal md:h-8',
               isMissing && missingChoice,
               !selectedName && 'text-muted-foreground',
               className,

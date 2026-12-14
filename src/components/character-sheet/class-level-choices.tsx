@@ -96,9 +96,8 @@ const abilityOptions: ChoiceOption[] = abilityKeys.map((ability) => ({
   label: `+1 ${abilityLabels[ability]}`,
 }));
 
-const levelTrigger =
-  'min-h-11 min-w-0 gap-1 px-2 text-left whitespace-normal data-[size=default]:h-auto md:min-h-8 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:wrap-anywhere';
-const cellLabel = cn(fieldLabel, 'md:sr-only');
+const levelTrigger = 'gap-1 px-2 text-left';
+const cellLabel = cn(fieldLabel, 'lg:sr-only');
 
 type CellProps = {
   level: number;
@@ -209,7 +208,12 @@ export function FavoredClassBonusCell({
   const isMissing = isChoiceMissing(warnings, 'favoredClassBonus');
   const isAlternative = editor.form.watch('favoredClassBonus') === 'alt';
   return (
-    <div className={cn('flex min-w-0 flex-col gap-1', className)}>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-1 max-[360px]:col-span-full',
+        className,
+      )}
+    >
       <span aria-hidden className={cellLabel}>
         Favored
       </span>
@@ -296,7 +300,9 @@ export function AbilityIncreaseCell({
       control={editor.form.control}
       name="abilityIncrease"
       render={({ field }) => (
-        <FormItem className={cn('min-w-0 gap-1', className)}>
+        <FormItem
+          className={cn('min-w-0 gap-1 max-[360px]:col-span-full', className)}
+        >
           <span aria-hidden className={cellLabel}>
             Ability
           </span>

@@ -294,7 +294,7 @@ test('a Wizard 1 / Cleric 1 with Intelligence and Wisdom 18 has two independent 
       }),
     ).toBeVisible();
     expect(within(row).getByText('Per day').parentElement).toHaveTextContent(
-      /^Per day0At will·1st2$/,
+      /^Per day 0 At will 1st 2$/,
     );
 
     fireEvent.click(summary(name));
@@ -351,7 +351,7 @@ test('a short Intelligence +4 Spell Effect raises Wizard concentration and DC by
   expect(
     within(levelRow('Wizard', '1st')).getByText('1 base + 1 bonus'),
   ).toBeVisible();
-  expect(summary('Wizard').closest('li')).toHaveTextContent('1st2');
+  expect(summary('Wizard').closest('li')).toHaveTextContent('1st 2');
   expect(
     screen.getByRole('button', { name: 'Cleric concentration +5, breakdown' }),
   ).toBeVisible();
@@ -610,7 +610,7 @@ test('a paladin before 4th has no spells yet and no caster level, a paladin at 4
   expect(within(first).getByText('0')).toBeVisible();
   expect(within(first).queryByText('At will')).not.toBeInTheDocument();
   expect(within(table('Paladin')).getAllByRole('columnheader')).toHaveLength(3);
-  expect(summary('Paladin').closest('li')).toHaveTextContent('Per day1st0');
+  expect(summary('Paladin').closest('li')).toHaveTextContent('Per day 1st 0');
 
   // CRB sorcerer 1: cantrips at will with 4 known; 3 1st-level spells, 2 known.
   view.rerender(blockOf(classInput('sorcerer', 'Sorcerer', 1)));
@@ -996,7 +996,7 @@ test('a cleric with the Fire domain has one extra 1st-level spell per day, says 
   const line = within(summary('Cleric').closest('li') as HTMLElement);
   // CRB cleric 3 with Wisdom 10: 2 first-level spells, plus the domain slot.
   expect(line.getByText('Per day').parentElement).toHaveTextContent(
-    /^Per day0At will·1st3·2nd2$/,
+    /^Per day 0 At will 1st 3 2nd 2$/,
   );
   expect(line.getByText('2 granted')).toBeVisible();
   expect(

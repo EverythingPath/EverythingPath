@@ -35,11 +35,11 @@ export function CatalogDefinitionControls({
     ? {
         outer: 'contents',
         trigger:
-          'col-start-2 row-start-4 justify-end md:col-start-6 md:row-start-1 lg:col-start-7',
-        label: 'md:sr-only',
+          'col-span-full justify-end lg:col-span-1 lg:col-start-7 lg:row-start-1',
+        label: 'lg:sr-only',
         scope: 'sr-only',
-        button: 'md:size-8 md:has-[>svg]:px-0',
-        arrow: 'md:hidden',
+        button: 'lg:size-8 lg:has-[>svg]:px-0',
+        arrow: 'lg:hidden',
       }
     : {};
   const [isOpen, setIsOpen] = useState(false);
@@ -80,7 +80,7 @@ export function CatalogDefinitionControls({
           onClick={() => setIsOpen(!isOpen)}
         >
           {compact ? (
-            <BookOpen aria-hidden className="hidden size-4 md:block" />
+            <BookOpen aria-hidden className="hidden size-4 lg:block" />
           ) : null}
           <ChevronRight
             aria-hidden
