@@ -320,6 +320,7 @@ test('Level up as the chosen next class appends an empty-HP row that only this d
     behavior: 'auto',
   });
   expect(screen.getByText('Level 3 as')).toBeVisible();
+  expect(nextClass).toHaveTextContent('Unspecified');
   expect(
     within(levelsRegion()).queryByText(/updated by another player/),
   ).not.toBeInTheDocument();
@@ -1797,4 +1798,66 @@ test('a saved power the reward no longer lists is marked so, though the sheet st
       `Level 1: ${domainReward} isn’t counted: it can’t add to the power chosen for it.`,
     ),
   ).toBeVisible();
+});
+
+test('compare any two existing classes, swap one, then append only the chosen path and optional roll', async () => {
+  const levels: Level[] = [
+    { id: 'a', hp: 10, classId: 'fighter' },
+    { id: 'b', hp: 5, classId: 'wizard' },
+    { id: 'c', hp: 6, classId: 'rogue' },
+  ];
+  const view = renderSheet(buildSheet({ levels }));
+  fireEvent.click(button('Compare classes'));
+  const dialog = within(screen.getByRole('dialog'));
+  const click = (name: string | RegExp) =>
+    fireEvent.click(dialog.getByRole('button', { name }));
+  expect(dialog.queryByRole('table')).toBeNull();
+  click(/^Fighter/);
+  click(/^Wizard/);
+  expect(dialog.getByRole('row', { name: 'Current +2 +2 +2' })).toBeVisible();
+  expect(dialog.getByRole('row', { name: 'Fighter 2 +3 +2 +2' })).toBeVisible();
+  expect(dialog.getByRole('row', { name: 'Wizard 2 +2 +2 +3' })).toBeVisible();
+  click('Choose Fighter 2');
+  const roll = dialog.getByRole('textbox');
+  fireEvent.change(roll, { target: { value: 'abc' } });
+  click('Add Fighter 2');
+  await waitFor(() => expect(roll).toHaveAttribute('aria-invalid', 'true'));
+  expect(calls).toHaveLength(0);
+  fireEvent.change(roll, { target: { value: '9' } });
+  await waitFor(() => expect(roll).toHaveAttribute('aria-invalid', 'false'));
+  click(/^Rogue/);
+  click('Keep Wizard');
+  expect(dialog.queryByRole('button', { name: /^Add / })).toBeNull();
+  click('Choose Rogue 2');
+  expect(dialog.getByText(/Outside 1–8/)).toBeVisible();
+  expect(calls).toHaveLength(0);
+  click('Add Rogue 2');
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(lastCall().args).toMatchObject({ classEntryId: 'rogue', hpGained: 9 });
+  await settle(
+    view,
+    { levels: [...levels, { id: 'd', classId: 'rogue', hp: 9 }] },
+    'd',
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(hpInput(4)).toHaveValue('9');
+});
+
+test('both classes are visible immediately and HP may be deferred', async () => {
+  renderSheet(
+    buildSheet({
+      levels: [
+        { id: 'a', hp: 10, classId: 'fighter' },
+        { id: 'b', hp: 6, classId: 'rogue' },
+      ],
+    }),
+  );
+  fireEvent.click(button('Compare classes'));
+  expect(button('Choose Rogue 2')).toBeVisible();
+  fireEvent.click(button('Choose Fighter 2'));
+  expect(screen.getByRole('textbox', { name: /HP roll/ })).toHaveValue('');
+  fireEvent.click(button('Add Fighter 2'));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(lastCall().args).toMatchObject({ classEntryId: 'fighter' });
+  expect(lastCall().args).not.toHaveProperty('hpGained');
 });

@@ -2486,6 +2486,7 @@ export const addClassLevel = campaignMutation({
     ...writeScope,
     position: v.optional(v.number()),
     classEntryId: v.optional(v.union(v.id('catalogEntry'), v.null())),
+    hpGained: v.optional(v.number()),
   },
   returns: v.id('characterSheetEntry'),
   async handler(ctx, args) {
@@ -2510,6 +2511,7 @@ export const addClassLevel = campaignMutation({
         )
       : null;
     const chosen = selected ? continuedClassDefinition(sheet, selected) : null;
+    if (args.hpGained !== undefined) requireFiniteNumber(args.hpGained);
     if (sheet.entries.length >= maxCharacterChildRows)
       throw new ConvexError('Character sheet is too large');
     const entryId = await ctx.db.insert('characterSheetEntry', {
@@ -2520,7 +2522,7 @@ export const addClassLevel = campaignMutation({
         kind: 'classLevel',
         classEntryId: chosen ?? selected?._id ?? null,
         position,
-        hpGained: null,
+        hpGained: args.hpGained ?? null,
       },
     });
     const entry = await ctx.db.get('characterSheetEntry', entryId);

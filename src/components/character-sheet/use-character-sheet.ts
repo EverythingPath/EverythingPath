@@ -414,7 +414,7 @@ export function useCharacterSheetController(
             );
           },
         }),
-      add: (classEntryId?: Id<'catalogEntry'> | null) =>
+      add: (classEntryId?: Id<'catalogEntry'> | null, hpGained?: number) =>
         guardedWrite({
           busy: isBusy,
           setStatus,
@@ -425,6 +425,7 @@ export function useCharacterSheetController(
               await addClassLevel({
                 ...createOperation(),
                 ...(classEntryId !== undefined ? { classEntryId } : {}),
+                ...(hpGained !== undefined ? { hpGained } : {}),
               }),
             );
           },

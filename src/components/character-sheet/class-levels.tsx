@@ -22,6 +22,8 @@ import {
   levelColumns,
 } from './class-level-row';
 import { InlineWarnings } from './inline-warning';
+import { currentClasses } from './level-comparison';
+import { LevelComparisonDialog } from './level-comparison-dialog';
 import {
   action,
   Block,
@@ -206,13 +208,21 @@ export function ClassLevels({
         : null,
     [snapshot, steadyChoices, isReadOnly],
   );
-  // The next level's class: the last level's until the player picks one.
-  const [picked, setPicked] = useState<PickedNextLevelClass | null>(null);
+  const paths = useMemo(
+    () => (snapshot ? currentClasses(snapshot) : []),
+    [snapshot],
+  );
+  const [pick, setPick] = useState<{
+    position: number;
+    choice: PickedNextLevelClass;
+  }>();
+  const picked = pick?.position === rows.length + 1 ? pick.choice : null;
   // Takes focus when the next level's panel closes under maintenance, which
   // disables the field.
   const nextLevelId = useId();
   if (!snapshot || !choicesView) return null;
-  const nextClass = choicesView.nextLevelClass(picked);
+  const nextClass =
+    paths.length > 1 && !picked ? null : choicesView.nextLevelClass(picked);
   // One notice for the section: a version switch also changes the levels.
   const remoteMessage = levels.hasRemoteChange
     ? 'Class Levels updated by another player.'
@@ -224,9 +234,21 @@ export function ClassLevels({
       anchor="sheet-levels"
       title="Class Levels"
       aside={
-        <p className="text-muted-foreground font-mono text-xs">
-          {rows.length} {rows.length === 1 ? 'level' : 'levels'}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-muted-foreground font-mono text-xs">
+            {rows.length} {rows.length === 1 ? 'level' : 'levels'}
+          </p>
+          {!isReadOnly && paths.length > 0 && (
+            <LevelComparisonDialog
+              key={rows
+                .map((row) => row._id + ':' + row.state.classEntryId)
+                .join('/')}
+              snapshot={snapshot}
+              classes={paths}
+              levels={levels}
+            />
+          )}
+        </div>
       }
     >
       <MaintenanceReasonScope id={reasonId}>
@@ -350,11 +372,12 @@ export function ClassLevels({
               disabled={maintenance.readOnly}
               className="w-auto min-w-28 flex-1 sm:w-44 sm:flex-none"
               onValueChange={(_classEntryId, choice) =>
-                setPicked(
-                  choice
+                setPick({
+                  position: rows.length + 1,
+                  choice: choice
                     ? choicesView.pickNextLevelClass(choice)
                     : { kind: 'unspecified' },
-                )
+                })
               }
               onOpenChange={onClassPanelOpenChange}
               fallbackFocusId={nextLevelId}

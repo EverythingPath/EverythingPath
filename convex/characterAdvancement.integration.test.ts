@@ -185,6 +185,7 @@ test('new levels continue one chosen class definition; explicitly switching a co
   const later = await member.mutation(api.characterSheet.addClassLevel, {
     ...scope,
     classEntryId: copy,
+    hpGained: 7,
     operationId: 'append',
   });
   const inserted = await member.mutation(api.characterSheet.addClassLevel, {
@@ -196,6 +197,9 @@ test('new levels continue one chosen class definition; explicitly switching a co
   const beforeSwitch = withSheetCatalog(
     await owner.query(api.characterSheet.read, scope),
   );
+  expect(beforeSwitch?.entries.find((row) => row._id === later)).toMatchObject({
+    state: { classEntryId: fighter._id, hpGained: 7 },
+  });
   expect(
     beforeSwitch?.entries
       .filter((entry) => entry.kind === 'classLevel')
