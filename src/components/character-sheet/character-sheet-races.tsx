@@ -108,6 +108,12 @@ export function CharacterSheetRaces({
       option.entryId === null ? [] : [[option.entryId, option]],
     ),
   );
+  const abilityRows = races.choiceRows.filter(
+    (choice) =>
+      choice.counting &&
+      choice.abilityScoreChoice &&
+      traitRowIds.has(choice.rowId),
+  );
   const equivalenceRows = races.choiceRows.filter(
     (choice) => !traitRowIds.has(choice.rowId) && choice.raceChoices.length > 0,
   );
@@ -154,19 +160,16 @@ export function CharacterSheetRaces({
             racial={calculated.racial}
             actions={actions}
           />
-          {races.choiceRows
-            .filter(
-              (choice) =>
-                choice.counting &&
-                choice.abilityScoreChoice &&
-                traitRowIds.has(choice.rowId),
-            )
-            .map((choice) => (
-              <div key={choice.rowId}>
-                <p className={fieldLabel}>{choice.name}</p>
-                <RacialAbilityScoreChoice row={choice} actions={actions} />
-              </div>
-            ))}
+          {abilityRows.map((choice) => (
+            <div key={choice.rowId}>
+              <p className={fieldLabel}>
+                {abilityRows.length > 1 || choice.abilityChoiceCount === 2
+                  ? choice.name
+                  : 'Racial bonus · +2'}
+              </p>
+              <RacialAbilityScoreChoice row={choice} actions={actions} />
+            </div>
+          ))}
           {races.raceRows.map((race) => (
             <RaceRuleValues key={race.rowId} race={race} />
           ))}
@@ -176,7 +179,10 @@ export function CharacterSheetRaces({
             warningController={warningController}
           />
           {hasRace ? (
-            <RacialAbilityScoreSummary breakdowns={calculated.breakdowns} />
+            <RacialAbilityScoreSummary
+              breakdowns={calculated.breakdowns}
+              hasChoice={abilityRows.length > 0}
+            />
           ) : null}
           <div className="flex flex-col gap-1">
             <p className={fieldLabel}>Racial traits</p>

@@ -132,7 +132,8 @@ test('a catalog weapon card adds Gear with its default routine, and another rout
   expect(
     within(attacksBlock()).getAllByRole('button', { name: /^Edit / }),
   ).toHaveLength(1);
-  expect(card('Longsword')).toHaveTextContent('Longsword · One hand · Melee');
+  expect(within(card('Longsword')).getByText('Longsword')).toBeVisible();
+  expect(within(card('Longsword')).getByText('One hand · Melee')).toBeVisible();
 
   fireEvent.click(
     within(attacksBlock()).getByRole('button', { name: 'Add attack routine' }),
@@ -638,9 +639,12 @@ test('a sheet without Gear creates an unarmed routine from the built-in strike, 
   ).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(card('Unarmed strike')).toHaveTextContent(
-    'Unarmed strike · One hand · Melee',
-  );
+  expect(
+    within(card('Unarmed strike')).getByText('Unarmed strike'),
+  ).toBeVisible();
+  expect(
+    within(card('Unarmed strike')).getByText('One hand · Melee'),
+  ).toBeVisible();
   expect(
     within(card('Unarmed strike')).getAllByText('Nonlethal').length,
   ).toBeGreaterThan(0);

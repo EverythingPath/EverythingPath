@@ -167,9 +167,12 @@ test('a ranged routine shows its range increment and its source', () => {
       { ...strike, weaponEntryId: 'bow', hands: 'two', mode: 'ranged' },
     ]),
   );
-  const range = within(list(card, 'Single attack')).getByRole('button', {
-    name: 'Sword strike single attack: range increment 100 ft., breakdown',
-  });
+  const range = within(list(card, 'Single or full attack')).getByRole(
+    'button',
+    {
+      name: 'Sword strike single attack: range increment 100 ft., breakdown',
+    },
+  );
   fireEvent.keyDown(range, { key: 'Enter' });
   fireEvent.click(range);
   expect(
@@ -177,9 +180,11 @@ test('a ranged routine shows its range increment and its source', () => {
       name: 'Sword strike single attack: range increment breakdown',
     }),
   ).toHaveTextContent(/Longbow range increment\s*100 ft\./);
-  expect(within(list(card, 'Single attack')).getByText('Ranged')).toBeVisible();
   expect(
-    within(list(card, 'Single attack')).getByRole('button', {
+    within(list(card, 'Single or full attack')).getByText('Ranged'),
+  ).toBeVisible();
+  expect(
+    within(list(card, 'Single or full attack')).getByRole('button', {
       name: 'Sword strike single attack: attack +3, breakdown',
     }),
   ).toBeVisible();
@@ -351,8 +356,8 @@ test('within the first increment there is no penalty, and a reload-limited cross
   expect(within(card).queryByRole('list', { name: /attack rate$/ })).toBeNull();
 
   show(archer(6, [{ ...shot, weaponEntryId: 'crossbow', revision: 1 }]));
-  expect(numbers(list(card, 'Full attack'), 'attack')).toEqual([
-    'Sword strike full attack 1 of 1: attack +8, breakdown',
+  expect(numbers(list(card, 'Single or full attack'), 'attack')).toEqual([
+    'Sword strike single attack: attack +8, breakdown',
   ]);
   expect(
     within(card).getByRole('list', { name: 'Sword strike attack rate' }),
@@ -366,7 +371,7 @@ test('Point-Blank Shot offers within 30 ft. beside ranged attack and damage, sho
     archer(1, [shot], { feats: [{ id: 'pbs', key: 'point-blank-shot' }] }),
     ['situations', 'attacks'],
   );
-  const single = list(card, 'Single attack');
+  const single = list(card, 'Single or full attack');
   expect(
     within(single).getByRole('button', {
       name: 'Sword strike single attack: attack, within 30 ft. +4, breakdown',
@@ -512,22 +517,23 @@ test('a natural attack on its own is primary in its single and full attacks', ()
     naturalFighter([{ id: 'jaws', name: 'Jaws', weaponEntryId: 'bite' }]),
     'Jaws',
   );
-  expect(numbers(list(card, 'Single attack'), 'attack')).toEqual([
+  expect(numbers(list(card, 'Single or full attack'), 'attack')).toEqual([
     expect.stringMatching(
       /^Jaws single attack, primary natural attack: attack /,
     ),
   ]);
-  expect(numbers(list(card, 'Full attack'), 'attack')).toEqual([
-    expect.stringMatching(
-      /^Jaws full attack 1 of 1, primary natural attack: attack /,
-    ),
-  ]);
+  expect(within(card).queryByRole('list', { name: 'Full attack' })).toBeNull();
   expect(
-    within(list(card, 'Single attack')).getByText('Primary natural attack'),
+    within(list(card, 'Single or full attack')).getByText(
+      'Primary natural attack',
+    ),
   ).toBeVisible();
-  const attack = within(list(card, 'Single attack')).getByRole('button', {
-    name: /: attack /,
-  });
+  const attack = within(list(card, 'Single or full attack')).getByRole(
+    'button',
+    {
+      name: /: attack /,
+    },
+  );
   fireEvent.click(attack);
   expect(
     screen.getByRole('group', {
@@ -839,7 +845,7 @@ test('Item Ability dice: flaming reads on the face and in the breakdown, burst d
     }),
     ['situations', 'attacks'],
   );
-  const single = list(card, 'Single attack');
+  const single = list(card, 'Single or full attack');
   expect(single).toHaveTextContent('1d8+4');
   expect(single).toHaveTextContent('plus 1d6 fire');
   expect(single).toHaveTextContent('(+1d10 fire on a critical hit)');

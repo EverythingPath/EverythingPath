@@ -43,19 +43,19 @@ function nextPosition(rows: readonly SelectionRowView[]) {
   return position;
 }
 
-/** Filled of allowed, then what is still open or what is over. */
+/** A single count per slot. Highlight unfilled feats and flag excess choices. */
 function SlotCount({ slot }: { slot: SelectionSlotView }) {
   return (
     <span className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
-      <span className="text-muted-foreground">
+      <span
+        className={
+          slot.remaining > 0 && slot.kind === 'feat'
+            ? 'text-sky-300'
+            : 'text-muted-foreground'
+        }
+      >
         {slot.used}/{slot.count}
       </span>
-      {slot.remaining > 0 && slot.kind === 'feat' ? (
-        <span className="text-sky-300">{slot.remaining} open</span>
-      ) : null}
-      {slot.remaining > 0 && slot.kind === 'trait' ? (
-        <span className="text-muted-foreground">{slot.remaining} open</span>
-      ) : null}
       {slot.remaining < 0 ? (
         <span className="text-amber-300">{-slot.remaining} over</span>
       ) : null}
@@ -146,7 +146,10 @@ export function SelectionSlotGroup({
         <p className="text-muted-foreground text-xs">{restrictions}</p>
       ) : null}
       <InlineWarnings
-        warnings={warnings}
+        warnings={warnings.filter(
+          (warning) =>
+            warning.kind !== 'incomplete' || warning.check !== 'featSlotBudget',
+        )}
         controller={warningController}
         isNamedByMessage
       />

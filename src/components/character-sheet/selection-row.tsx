@@ -178,8 +178,11 @@ export function SelectionRow({
           ) : null}
           <SelectionChoiceGuidance row={row} />
           <SelectionGuidance text={row.guidanceText} />
-          <BreakdownNotes entryId={row.entryId} />
-          <PrerequisiteProse text={row.prerequisiteText} />
+          <BreakdownNotes entryId={row.entryId} description={row.description} />
+          <PrerequisiteProse
+            text={row.prerequisiteText}
+            description={row.description}
+          />
           <PrerequisiteGroups
             groups={row}
             warningController={warningController}

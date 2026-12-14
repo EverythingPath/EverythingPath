@@ -1058,7 +1058,7 @@ test('a chosen natural attack that left the sheet stays with its warning and Rem
     'Natural: Unavailable natural attack, Claw',
   );
   expect(
-    within(routine).getByRole('list', { name: 'Single attack' }),
+    within(routine).getByRole('list', { name: 'Single or full attack' }),
   ).toBeVisible();
   const dialog = openEditor();
   const group = naturalGroup(dialog);

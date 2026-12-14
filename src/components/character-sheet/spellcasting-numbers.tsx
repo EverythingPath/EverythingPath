@@ -2,15 +2,12 @@
 import { useId, type ReactNode } from 'react';
 import { abilityLabels } from '~/lib/character-sheet';
 import { spellcastingBreakdownTarget } from '~/lib/character-sheet-breakdowns';
-import { describeRecording } from '~/lib/character-sheet-casting-copy';
 import { cn } from '~/lib/utils';
 import {
-  casterLevelDependencies,
-  concentrationDependencies,
   describeChoiceWait,
   describeProvenance,
 } from './archetype-casting-view-model';
-import { fieldLabel, formatModifier, missingChoice } from './sheet-parts';
+import { fieldLabel, missingChoice } from './sheet-parts';
 import type {
   SpellcastingFeaturesView,
   SpellcastingSchoolView,
@@ -29,16 +26,6 @@ import {
 import { SheetStatistic } from './sheet-statistic';
 
 const waitingForChoice = 'Waiting for a choice';
-
-/** "Prepared, spellbook", "Spontaneous, spells known": how the class prepares and records. */
-function describePreparation(casting: Spellcasting) {
-  if (casting.type === null || casting.record === null) return null;
-  return describeRecording({
-    type: casting.type,
-    record: casting.record,
-    bookType: casting.bookType,
-  });
-}
 
 /** "Bard list": the effective list's class; null while a choice decides it. */
 function describeSpellList(casting: Spellcasting) {
@@ -299,45 +286,13 @@ function SchoolFigure({ school }: { school: SpellcastingSchoolView }) {
   );
 }
 
-// The sheet's summary already opens these breakdowns, so here the number
-// stands alone: the total, the choice it waits for, or an explained dash.
-function PlainFigure({
-  casting,
-  kind,
-  value,
-  format = String,
-}: {
-  casting: Spellcasting;
-  kind: 'casterLevel' | 'concentration';
-  value: number | undefined;
-  format?: (total: number) => string;
-}) {
-  if (value !== undefined)
-    return <span className="font-mono">{format(value)}</span>;
-  const wait = describeChoiceWait(
-    casting.unresolved,
-    kind === 'casterLevel'
-      ? casterLevelDependencies
-      : concentrationDependencies,
-  );
-  if (wait) return <WaitingValue reason={wait} className="text-sm" />;
-  return (
-    <span className="font-mono">
-      <Dash reason="Not available" />
-    </span>
-  );
-}
-
 /**
  * One Spellcasting's numbers: casting level, caster level, concentration and
  * ability beside its per-level allowance table, every number explained by
  * the shared breakdown. The casting level is the table row; the caster level
  * is what the spells use, offset and Modifiers included. Both are stated so
  * the difference (a paladin's −3, a trait's +1) is visible rather than
- * puzzling. The sheet opens it under a summary line, whose caster level
- * and concentration already open their breakdowns; the Spells page shows it
- * alone for the selected Spellcasting, so there those figures open theirs,
- * and with the Spellcasting's features (#415) it also states how Casting
+ * puzzling. The Spells page also states how Casting
  * advances make the casting level, the specialist school with its
  * opposition schools (set on the Arcane School class feature row, not here),
  * and the extra slot a domain, school or spirit adds.
@@ -345,22 +300,20 @@ function PlainFigure({
 export function SpellcastingNumbers({
   casting,
   id,
-  isHeadingVisible = true,
-  hasFigureBreakdowns = false,
   features = null,
   className = 'border-foreground/10 mt-2 border-t pt-3',
 }: {
   casting: Spellcasting;
   id?: string;
-  isHeadingVisible?: boolean;
-  hasFigureBreakdowns?: boolean;
   features?: SpellcastingFeaturesView | null;
   className?: string;
 }) {
   const headingId = useId();
   // #422: an Archetype choice can leave the ability, preparation or list pending.
   const ability = casting.ability ? abilityLabels[casting.ability] : null;
-  const preparation = describePreparation(casting);
+  // The collection is already named beside the class.
+  const preparation =
+    casting.type && casting.record ? capitalize(casting.type) : null;
   const spellList = describeSpellList(casting);
   const hasListChange =
     casting.castingProperties.some((row) => row.key === 'spellList') ||
@@ -373,10 +326,7 @@ export function SpellcastingNumbers({
   const school = features?.school ?? null;
   return (
     <section id={id} aria-labelledby={headingId} className={className}>
-      <h3
-        id={headingId}
-        className={isHeadingVisible ? 'mb-2 font-sans text-base' : 'sr-only'}
-      >
+      <h3 id={headingId} className="sr-only">
         {casting.name} spellcasting
       </h3>
       <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
@@ -385,19 +335,11 @@ export function SpellcastingNumbers({
             <span className="font-mono">{casting.castingLevel}</span>
           </Figure>
           <Figure label="Caster level">
-            {hasFigureBreakdowns ? (
-              <CastingFigure
-                casting={casting}
-                kind="casterLevel"
-                className="min-h-7 text-sm"
-              />
-            ) : (
-              <PlainFigure
-                casting={casting}
-                kind="casterLevel"
-                value={casting.casterLevel?.total}
-              />
-            )}
+            <CastingFigure
+              casting={casting}
+              kind="casterLevel"
+              className="min-h-7 text-sm"
+            />
             {features ? (
               <CastingSum casting={casting} features={features} />
             ) : null}
@@ -408,20 +350,11 @@ export function SpellcastingNumbers({
             />
           </Figure>
           <Figure label="Concentration">
-            {hasFigureBreakdowns ? (
-              <CastingFigure
-                casting={casting}
-                kind="concentration"
-                className="min-h-7 text-sm"
-              />
-            ) : (
-              <PlainFigure
-                casting={casting}
-                kind="concentration"
-                value={casting.concentration?.total}
-                format={formatModifier}
-              />
-            )}
+            <CastingFigure
+              casting={casting}
+              kind="concentration"
+              className="min-h-7 text-sm"
+            />
           </Figure>
           <Figure label="Casting ability">
             {ability ? (

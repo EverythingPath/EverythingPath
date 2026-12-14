@@ -152,7 +152,10 @@ export function ClassChoiceCell({
               label={`Class at level ${level}`}
               value={chosen?._id ?? null}
               selectedName={
-                choicesView.classOf(field.value)?.name ?? chosen?.name ?? null
+                (!fieldState.isDirty ? classLabel : null) ??
+                choicesView.classOf(field.value)?.name ??
+                chosen?.name ??
+                null
               }
               choicesView={choicesView}
               entryId={entryId}
@@ -165,11 +168,6 @@ export function ClassChoiceCell({
               }}
               renderTrigger={(trigger) => <FormControl>{trigger}</FormControl>}
             />
-            {classLabel ? (
-              <p className="text-muted-foreground font-mono text-xs">
-                {classLabel}
-              </p>
-            ) : null}
             {fieldState.error ? <FormMessage role="alert" /> : null}
             {versionControl}
             <InlineWarnings

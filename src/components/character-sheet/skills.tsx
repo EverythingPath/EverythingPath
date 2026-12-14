@@ -37,15 +37,20 @@ const tableHeadingClass = cn(
 const tableCellClass = 'px-1 py-0.5 md:px-2';
 
 // "Level 2 · Rogue 1 · 3/8": the row, its class so far, and its ranks.
-function describeLevelOption(row: LevelRow) {
+function describeLevel(row: LevelRow) {
   const metadata = row.metadata;
   const className = metadata?.classLevel
     ? `${row.className} ${metadata.classLevel}`
     : row.className;
+  return `Level ${row.state.position} · ${className}`;
+}
+
+function describeLevelOption(row: LevelRow) {
+  const metadata = row.metadata;
   const spent = metadata?.skillRanksSpent ?? 0;
   const budget = metadata?.skillRankBudget ?? null;
   const ranks = budget === null ? `${spent} spent` : `${spent}/${budget}`;
-  return `Level ${row.state.position} · ${className} · ${ranks}`;
+  return `${describeLevel(row)} · ${ranks}`;
 }
 
 // What the level has to spend and how much of it is spent, with how high a
@@ -109,10 +114,10 @@ function RankAllocation({
         <Select value={selected.row._id} onValueChange={onSelect}>
           <SelectTrigger
             aria-label="Allocate ranks at level"
-            title={describeLevelOption(selected.row)}
+            title={describeLevel(selected.row)}
             className="w-full rounded-none font-mono text-sm data-[size=default]:h-11 sm:w-64 md:py-1 md:data-[size=default]:h-8"
           >
-            <SelectValue />
+            <SelectValue>{describeLevel(selected.row)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {levels.map((row) => (
@@ -366,7 +371,9 @@ export function Skills({
           </div>
           {selected && (
             <InlineWarnings
-              warnings={selected.row.warnings}
+              warnings={selected.row.warnings.filter(
+                (warning) => warning.check !== 'skillRanksUnspent',
+              )}
               controller={controller.warnings}
             />
           )}

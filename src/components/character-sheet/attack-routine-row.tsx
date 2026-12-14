@@ -61,6 +61,18 @@ function OptionChips({ chips }: { chips: Row['optionChips'] }) {
   );
 }
 
+// Compare the complete resolved lines, including sources and situational
+// adjustments. Equal totals alone don't make two breakdowns interchangeable.
+function sharesAttackLine(row: Row) {
+  return (
+    !row.flurry &&
+    !row.rendView &&
+    row.single.length === 1 &&
+    row.full.length === 1 &&
+    JSON.stringify(row.single[0]) === JSON.stringify(row.full[0])
+  );
+}
+
 /**
  * One sequence of attacks under its heading. A full attack shaped by a
  * flurry of blows (#414) says so in the heading, "Full attack · Flurry of
@@ -102,6 +114,7 @@ function AttackList({
             sequence={sequence}
             count={lines.length}
             isHandShown={hasOffHand}
+            showWeapon={lines.length > 1 || line.weaponName !== row.name}
           />
         ))}
       </ol>
@@ -146,6 +159,7 @@ export function AttackRoutineRow({
     (candidate) => candidate.entryId === row.weaponEntryId,
   );
   const hasAttacks = row.singleView.length > 0;
+  const shared = sharesAttackLine(row);
   const offHandReference = row.offHand;
   const offHand = offHandReference
     ? offHandReference.kind === 'otherEnd'
@@ -166,7 +180,7 @@ export function AttackRoutineRow({
         ?.label ?? 'Unavailable natural attack',
   );
   const facts = [
-    weapon?.label ?? 'No weapon',
+    ...(weapon?.label === row.name ? [] : [weapon?.label ?? 'No weapon']),
     handsLabels[row.hands],
     modeLabels[row.mode],
     ...(ammunition ? [ammunition] : []),
@@ -242,18 +256,20 @@ export function AttackRoutineRow({
       {hasAttacks ? (
         <div className="space-y-1 pb-1">
           <AttackList
-            title="Single attack"
+            title={shared ? 'Single or full attack' : 'Single attack'}
             lines={row.singleView}
             row={row}
             sequence="single"
           />
-          <AttackList
-            title="Full attack"
-            lines={row.fullView}
-            row={row}
-            sequence="full"
-            flurry={row.flurry}
-          />
+          {!shared && (
+            <AttackList
+              title="Full attack"
+              lines={row.fullView}
+              row={row}
+              sequence="full"
+              flurry={row.flurry}
+            />
+          )}
           {row.rendView ? (
             <AttackRendLine rend={row.rendView} routineName={row.name} />
           ) : null}

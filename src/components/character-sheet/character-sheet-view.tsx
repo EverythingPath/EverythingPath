@@ -77,9 +77,14 @@ function identitySummary(sheet: ReadySheet) {
   const favored = classChoices.filter((option) =>
     favoredClassIds.includes(option._id),
   );
+  const suffix = race ? ` (${race.name})` : null;
   const traits = races.rows
     .filter((row) => row.counting)
-    .map((row) => row.name);
+    .map((row) => {
+      return suffix && row.name.endsWith(suffix)
+        ? row.name.slice(0, -suffix.length)
+        : row.name;
+    });
   return {
     race: race?.name ?? (races.selectedRaceId ? 'Unavailable' : 'Choose'),
     favored:
@@ -110,30 +115,33 @@ function CharacterBlock({
     <Block
       title="Character"
       anchor="sheet-identity"
+      className="group/character"
       aside={
         buildOut.available ? <BuildOutControl buildOut={buildOut} /> : null
       }
     >
-      <dl className="grid grid-cols-[auto_1fr_1fr] gap-x-3 gap-y-1 text-sm wrap-anywhere md:grid-cols-[auto_1fr_1fr_3fr]">
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm wrap-anywhere">
         <div>
           <dt className={fieldLabel}>Kind</dt>
           <dd>{formatCharacterKind(sheet.character.kind)}</dd>
         </div>
-        <div>
+        <div className="group-has-[>details[open]]/character:hidden">
           <dt className={fieldLabel}>Race</dt>
           <dd>{race}</dd>
         </div>
-        <div>
+        <div className="group-has-[>details[open]]/character:hidden">
           <dt className={fieldLabel}>Favored class</dt>
           <dd>{favored}</dd>
         </div>
-        <div className="col-span-full md:col-span-1">
-          <dt className={fieldLabel}>Notes</dt>
-          <dd>{sheet.character.description.trim() || '—'}</dd>
-        </div>
+        {sheet.character.description.trim() && (
+          <div className="min-w-0">
+            <dt className={fieldLabel}>Notes</dt>
+            <dd>{sheet.character.description.trim()}</dd>
+          </div>
+        )}
       </dl>
       {traits ? (
-        <p className="text-muted-foreground mt-1 text-xs wrap-anywhere">
+        <p className="text-muted-foreground mt-1 text-xs wrap-anywhere group-has-[>details[open]]/character:hidden">
           {traits}
         </p>
       ) : null}

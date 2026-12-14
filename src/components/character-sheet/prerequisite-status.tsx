@@ -1,4 +1,5 @@
 import { cn } from '~/lib/utils';
+import { useCatalogDescription } from './use-catalog-description';
 import { chip } from './sheet-parts';
 import type { SelectionRowView } from './selection-view-types';
 
@@ -41,12 +42,17 @@ export function PrerequisiteStatusChip({
 /** The catalog's own prerequisite wording, readable whether or not it is checked. */
 export function PrerequisiteProse({
   text,
+  description,
   className,
 }: {
   text: string;
+  description?: string;
   className?: string;
 }) {
+  const prose = useCatalogDescription(description).replace(/\s+/g, ' ');
   if (!text.trim()) return null;
+  const heading = `Prerequisites: ${text.trim().replace(/\.$/, '')}`;
+  if (prose.includes(heading + '.') || prose.endsWith(heading)) return null;
   return (
     <p
       className={cn(

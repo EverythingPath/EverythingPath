@@ -52,8 +52,11 @@ function describeReplacements(option: RacialTraitOptionView) {
 }
 
 function describeGroup(group: OptionGroup) {
-  if (group.subrace) return `${group.subrace} · each option chosen on its own`;
-  return group.isApplicable ? null : 'Other races';
+  const title = group.subrace
+    ? `${group.subrace} · each option chosen on its own`
+    : null;
+  if (group.isApplicable) return title;
+  return `${title ?? 'Other races'} · These traits don’t count for the selected race.`;
 }
 
 function TraitOptionCard({
@@ -99,11 +102,6 @@ function TraitOptionCard({
               Replaces {replacedNames}
             </span>
           ) : null}
-          {option.applicable ? null : (
-            <span className="text-xs text-amber-300">
-              Belongs to another race
-            </span>
-          )}
         </span>
       </label>
       <SaveFeedback
@@ -145,7 +143,16 @@ export function RacialTraitOptions({
           return (
             <div key={group.key} className="flex flex-col gap-1">
               {description ? (
-                <p className="text-muted-foreground text-xs">{description}</p>
+                <p
+                  className={cn(
+                    'text-xs',
+                    group.isApplicable
+                      ? 'text-muted-foreground'
+                      : 'text-amber-300',
+                  )}
+                >
+                  {description}
+                </p>
               ) : null}
               <ul
                 aria-label={

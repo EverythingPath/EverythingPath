@@ -54,7 +54,7 @@ export async function exerciseCharacterAttacks({
       .click();
     for (const page of [a, b]) {
       const card = routine(page, 'Longsword');
-      await expect(card).toContainText('Longsword · One hand · Melee');
+      await expect(card).toContainText('One hand · Melee');
       await expect(
         card
           .getByRole('list', { name: 'Single attack', exact: true })

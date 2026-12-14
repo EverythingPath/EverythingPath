@@ -48,7 +48,7 @@ function describeClassification(row: Row) {
   if (detail.kind === 'spellEffect' && state.kind === 'spellEffect')
     return `${sheetEntryKindLabels.spellEffect} · CL ${state.casterLevel}`;
   if (detail.kind === 'item' && detail.consumable) return 'Consumable item';
-  return sheetEntryKindLabels[detail.kind];
+  return null;
 }
 
 // The resolver's own classification, so the chip never disagrees with it.
@@ -64,7 +64,7 @@ const isCrbCondition = ({ detail }: Row) =>
   detail.kind === 'condition' && detail.conditionKey !== undefined;
 
 function describeModifiers(row: Row) {
-  if (row.detail.kind === 'spell') return 'Grants no Modifiers.';
+  if (row.detail.kind === 'spell') return null;
   if (row.modifiers.length === 0)
     return isCrbCondition(row) ? rulesOnlyText : 'No Modifiers.';
   return row.modifiers.map(describeModifier).join(' · ');
@@ -163,6 +163,8 @@ function SheetEntryRow({
   const nameId = useId();
   const isDisabled = isBusy || maintenance.readOnly;
   const isTemporary = isTemporaryRow(row);
+  const classification = describeClassification(row);
+  const modifiers = describeModifiers(row);
   const isReplaced = conditionEffect?.effect.replacedBy !== undefined;
   // A shared definition is edited from its Definition controls instead.
   const isShared =
@@ -205,9 +207,13 @@ function SheetEntryRow({
           >
             {row.name}
           </h3>
-          <span className={cn(chip, row.active ? '' : 'text-muted-foreground')}>
-            {describeClassification(row)}
-          </span>
+          {classification && (
+            <span
+              className={cn(chip, row.active ? '' : 'text-muted-foreground')}
+            >
+              {classification}
+            </span>
+          )}
           {isTemporary ? (
             <span className={cn(chip, 'text-muted-foreground')}>Temporary</span>
           ) : null}
@@ -226,14 +232,16 @@ function SheetEntryRow({
             Equipped and enhanced in Equipment.
           </p>
         ) : null}
-        <p
-          className={cn(
-            'text-muted-foreground text-xs [overflow-wrap:anywhere]',
-            isReplaced && 'line-through',
-          )}
-        >
-          {describeModifiers(row)}
-        </p>
+        {modifiers && (
+          <p
+            className={cn(
+              'text-muted-foreground text-xs [overflow-wrap:anywhere]',
+              isReplaced && 'line-through',
+            )}
+          >
+            {modifiers}
+          </p>
+        )}
         {conditionEffect ? (
           <ConditionEffectDetails
             row={row}
@@ -392,15 +400,7 @@ export function CharacterSheetEntries({
   const close = () => setOpen(null);
   const openEntryId = open?.kind === 'entry' ? open.entryId : null;
   return (
-    <Block
-      title="Sheet entries"
-      anchor="sheet-entries"
-      aside={
-        <p className="text-muted-foreground font-mono text-xs">
-          {rows.length} {rows.length === 1 ? 'entry' : 'entries'}
-        </p>
-      }
-    >
+    <Block title="Sheet entries" anchor="sheet-entries">
       <div className="space-y-2">
         <RemoteNotice
           isShown={actions.hasRemoteChange}
@@ -493,6 +493,11 @@ export function CharacterSheetEntries({
                 <summary className="text-muted-foreground min-h-11 cursor-pointer py-3 text-sm">
                   {sheetEntryKindLabels[kind]} · {entries.length}
                 </summary>
+                {kind === 'spell' && (
+                  <p className="text-muted-foreground text-xs">
+                    Recorded spells grant no Modifiers.
+                  </p>
+                )}
                 {list}
               </details>
             );

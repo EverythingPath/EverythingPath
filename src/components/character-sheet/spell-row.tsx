@@ -216,7 +216,7 @@ export function SpellRow({
           isExpanded={isExpanded}
           onToggle={() => page.toggleDescription(spell.catalogEntryId)}
         />
-        {school ? (
+        {school && !isExpanded ? (
           <span
             className="text-muted-foreground font-mono text-xs md:hidden"
             title={school.label}

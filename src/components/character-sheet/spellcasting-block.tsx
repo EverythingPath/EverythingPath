@@ -73,7 +73,7 @@ function describeGlobalUnresolved(unresolved: readonly string[]) {
  * "3 known", "5 in spellbook": how many Spells a recording Spellcasting
  * holds; "3 recorded" while an Archetype choice decides how it records.
  */
-export function describeRecordedCount(collection: ResolvedSpellCollection) {
+function describeRecordedCount(collection: ResolvedSpellCollection) {
   const count = collection.spells.length;
   const heading = collection.heading;
   if (!heading)
@@ -200,7 +200,7 @@ function PresenceWait({ casting }: { casting: Spellcasting }) {
   );
 }
 
-// The line's way to its Spells: the count, the open warnings and the link.
+// Keep granted spells and open warnings next to the Spells link.
 // They wrap as one unit, and the link takes its own row on the phone.
 function SpellsLinks({
   casting,
@@ -212,7 +212,6 @@ function SpellsLinks({
   const collection = spells.collections.collections.find(
     (item) => item.classEntryId === casting.classEntryId,
   );
-  const count = collection ? describeRecordedCount(collection) : null;
   const granted = describeGrantedCount(casting);
   const openWarnings = countOpenWarnings(casting, collection, spells.warnings);
   const href = characterSpellsPath(
@@ -223,13 +222,8 @@ function SpellsLinks({
   const plural = openWarnings === 1 ? 'warning' : 'warnings';
   return (
     <>
-      {count !== null || granted !== null || openWarnings > 0 ? (
+      {granted !== null || openWarnings > 0 ? (
         <span className="flex items-center gap-x-3">
-          {count !== null ? (
-            <span className="text-muted-foreground font-mono text-sm">
-              {count}
-            </span>
-          ) : null}
           {granted !== null ? (
             <span className="text-muted-foreground font-mono text-sm">
               {granted}
@@ -299,17 +293,27 @@ function CastingSummary({
     },
     casting,
   );
+  const count = collection ? describeRecordedCount(collection) : null;
   const note = describeCollectionNote(casting);
   return (
     <li className="py-2">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <span className="flex min-w-0 basis-full flex-wrap items-baseline gap-x-2 md:basis-auto">
           <span className="font-sans text-base">{casting.name}</span>
-          <span className="text-muted-foreground text-xs">{heading.text}</span>
+          {heading.kind !== 'recorded' || !count ? (
+            <span className="text-muted-foreground text-xs">
+              {heading.text}
+            </span>
+          ) : null}
+          {count && (
+            <span className="text-muted-foreground font-mono text-sm">
+              {count}
+            </span>
+          )}
         </span>
         {isPresencePending ? (
           <PresenceWait casting={casting} />
-        ) : (
+        ) : isOpen ? null : (
           <>
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
               <Labelled label="CL">
@@ -350,7 +354,7 @@ function CastingSummary({
                 isOpen && 'rotate-90',
               )}
             />
-            View {casting.name} spellcasting
+            View <span className="sr-only">{casting.name}</span> spellcasting
           </button>
         </span>
       </div>

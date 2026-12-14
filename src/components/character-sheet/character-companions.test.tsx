@@ -863,7 +863,7 @@ test('replacing and restoring the witch’s familiar writes only the relationshi
   const note =
     'Witch Spells stay with the witch through familiar replacement and restoration.';
   const expectCollectionKept = () => {
-    expect(witchLine().getByText('Familiar')).toBeVisible();
+    expect(witchLine().queryByText('Familiar')).toBeNull();
     expect(witchLine().getByText('2 in familiar')).toBeVisible();
     expect(witchLine().getByText(note)).toBeVisible();
     expect(screen.getAllByText(note)).toHaveLength(1);

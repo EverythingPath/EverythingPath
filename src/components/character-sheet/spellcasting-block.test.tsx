@@ -351,7 +351,10 @@ test('a short Intelligence +4 Spell Effect raises Wizard concentration and DC by
   expect(
     within(levelRow('Wizard', '1st')).getByText('1 base + 1 bonus'),
   ).toBeVisible();
-  expect(summary('Wizard').closest('li')).toHaveTextContent('1st 2');
+  expect(
+    within(summary('Wizard').closest('li')!).getAllByText('Per day'),
+  ).toHaveLength(1);
+  expect(within(levelRow('Wizard', '1st')).getByText('2')).toBeVisible();
   expect(
     screen.getByRole('button', { name: 'Cleric concentration +5, breakdown' }),
   ).toBeVisible();
@@ -598,7 +601,9 @@ test('a paladin before 4th has no spells yet and no caster level, a paladin at 4
   ).not.toBeInTheDocument();
   fireEvent.click(summary('Paladin'));
   expect(figure('Paladin', 'Casting level')).toHaveTextContent('3');
-  expect(figure('Paladin', 'Caster level')).toHaveTextContent('Not available');
+  expect(figure('Paladin', 'Caster level')).toHaveTextContent(
+    'Caster level not available',
+  );
   expect(figure('Paladin', 'Caster level')).not.toHaveTextContent(/\d/);
   expect(within(numbers('Paladin')).getByText(/^No spells yet/)).toBeVisible();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
@@ -610,7 +615,9 @@ test('a paladin before 4th has no spells yet and no caster level, a paladin at 4
   expect(within(first).getByText('0')).toBeVisible();
   expect(within(first).queryByText('At will')).not.toBeInTheDocument();
   expect(within(table('Paladin')).getAllByRole('columnheader')).toHaveLength(3);
-  expect(summary('Paladin').closest('li')).toHaveTextContent('Per day 1st 0');
+  expect(
+    within(summary('Paladin').closest('li')!).getAllByText('Per day'),
+  ).toHaveLength(1);
 
   // CRB sorcerer 1: cantrips at will with 4 known; 3 1st-level spells, 2 known.
   view.rerender(blockOf(classInput('sorcerer', 'Sorcerer', 1)));
@@ -891,11 +898,13 @@ test('sheet summaries name each book collection from its effective casting', () 
   renderSheetSpells(buildSpellSheet({ classes: ['alchemist', 'witch'] }));
   expect(
     within(summary('Alchemist').closest('li') as HTMLElement).getByText(
-      'Formula book',
+      '0 in formula book',
     ),
   ).toBeVisible();
   expect(
-    within(summary('Witch').closest('li') as HTMLElement).getByText('Familiar'),
+    within(summary('Witch').closest('li') as HTMLElement).getByText(
+      '0 in familiar',
+    ),
   ).toBeVisible();
 });
 
@@ -923,6 +932,7 @@ test('each line counts its recorded Spells and open warnings and opens its own S
   );
   const wizardLine = within(summary('Wizard').closest('li') as HTMLElement);
   expect(wizardLine.getByText('2 in spellbook')).toBeVisible();
+  expect(wizardLine.queryByText('Spellbook')).toBeNull();
   expect(
     wizardLine.getByRole('link', { name: 'Open spells for Wizard' }),
   ).toHaveAttribute(

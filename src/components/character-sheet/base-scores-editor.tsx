@@ -55,9 +55,12 @@ function PointCounter({
   dirty: boolean;
   warnings: SheetWarningView[];
 }) {
+  // An open warning already gives the saved cost and budget. A draft
+  // still needs its own live counter until it is saved.
   const hasOpenWarning = dirty
     ? (pointBuy.spent ?? 0) > budget
-    : warnings.some((w) => !w.accepted);
+    : warnings.some((warning) => !warning.accepted);
+  if (!dirty && hasOpenWarning && pointBuy.spent !== null) return null;
   return (
     <p
       className={cn(

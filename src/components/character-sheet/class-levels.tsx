@@ -234,21 +234,17 @@ export function ClassLevels({
       anchor="sheet-levels"
       title="Class Levels"
       aside={
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-muted-foreground font-mono text-xs">
-            {rows.length} {rows.length === 1 ? 'level' : 'levels'}
-          </p>
-          {!isReadOnly && paths.length > 0 && (
-            <LevelComparisonDialog
-              key={rows
-                .map((row) => row._id + ':' + row.state.classEntryId)
-                .join('/')}
-              snapshot={snapshot}
-              classes={paths}
-              levels={levels}
-            />
-          )}
-        </div>
+        !isReadOnly &&
+        paths.length > 0 && (
+          <LevelComparisonDialog
+            key={rows
+              .map((row) => row._id + ':' + row.state.classEntryId)
+              .join('/')}
+            snapshot={snapshot}
+            classes={paths}
+            levels={levels}
+          />
+        )
       }
     >
       <MaintenanceReasonScope id={reasonId}>

@@ -385,7 +385,8 @@ test('a new entry starts as a Condition, which needs nothing more and is Tempora
     modifiers: [{ target: 'saves', bonusType: 'untyped', value: -2 }],
   };
   await settleNewEntry(view, 'entry-4', [shaken]);
-  expect(within(row('Shaken')).getByText('Condition')).toBeVisible();
+  expect(within(region()).getByText('Condition · 1')).toBeVisible();
+  expect(within(row('Shaken')).queryByText('Condition')).toBeNull();
   expect(within(row('Shaken')).getByText('Temporary')).toBeVisible();
 });
 
@@ -413,8 +414,11 @@ test('a recorded Spell grants no Modifiers and is not Temporary', async () => {
     modifiers: [],
   };
   await settleNewEntry(view, 'entry-5', [missile]);
-  expect(within(row('Magic missile')).getByText('Spell')).toBeVisible();
-  expect(row('Magic missile')).toHaveTextContent('Grants no Modifiers.');
+  expect(within(region()).getByText('Spell · 1')).toBeVisible();
+  expect(
+    within(region()).getByText('Recorded spells grant no Modifiers.'),
+  ).toBeVisible();
+  expect(row('Magic missile')).not.toHaveTextContent(/no Modifiers/);
   expect(
     within(row('Magic missile')).queryByText('Temporary'),
   ).not.toBeInTheDocument();

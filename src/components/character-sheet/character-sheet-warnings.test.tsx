@@ -452,13 +452,12 @@ test("a refused settings save keeps the draft beside its own error; another play
   expect(notice).not.toBeInTheDocument();
 });
 
-test('scores over budget warn beside the counter with Accept; accepting asks no reason, collapses to Accepted with Reopen, and Reopen undoes it', async () => {
+test('scores over budget show the totals once with Accept; accepting asks no reason, collapses to Accepted with Reopen, and Reopen undoes it', async () => {
   const over = sheet({ scores: fourteens });
   const view = renderSheet(over);
   const message = 'Base scores cost 30 points, above the 15-point budget.';
-  expect(within(scoresRegion()).getByText('30 / 15 points')).toHaveClass(
-    'text-amber-300',
-  );
+  expect(within(scoresRegion()).getByText(message)).toBeVisible();
+  expect(within(scoresRegion()).queryByText('30 / 15 points')).toBeNull();
   const accept = within(scoresRegion()).getByRole('button', {
     name: 'Accept',
     description: message,

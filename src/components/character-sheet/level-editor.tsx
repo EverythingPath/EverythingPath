@@ -52,7 +52,7 @@ function editStatus(
 }
 
 // Collapsing keeps drafts, errors and warning links mounted.
-// The summary reports the saved choices even when an edit is still pending.
+// Show saved choices when collapsed and the fields themselves when open.
 export function LevelEditor({
   compact,
   state,
@@ -95,9 +95,9 @@ export function LevelEditor({
           event.preventDefault();
           setExpanded(!expanded);
         }}
-        className="border-foreground/30 bg-field hover:border-foreground/60 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 border px-2 py-1 font-mono text-sm"
+        className="border-foreground/30 bg-field hover:border-foreground/60 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 border px-2 py-1 font-mono text-sm group-open/level:border-transparent group-open/level:bg-transparent"
       >
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 group-open/level:hidden">
           <span className="border-foreground/30 border-r pr-2 wrap-anywhere">
             {classLabel ?? 'Choose class'}
           </span>
@@ -108,15 +108,13 @@ export function LevelEditor({
               +1 {abilityLabels[ability].slice(0, 3).toUpperCase()}
             </span>
           ) : null}
-          {status ? (
-            <span className="text-amber-300 group-open/level:hidden">
-              {status}
-            </span>
-          ) : null}
+          {status ? <span className="text-amber-300">{status}</span> : null}
         </span>
-        <span className="text-muted-foreground flex shrink-0 items-center gap-1">
+        <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-1">
           <span className="group-open/level:hidden">Edit</span>
-          <span className="hidden group-open/level:inline">Close</span>
+          <span className="hidden group-open/level:inline">
+            Close level editor
+          </span>
           <ChevronRight
             className="size-4 group-open/level:rotate-90"
             aria-hidden

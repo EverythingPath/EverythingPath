@@ -62,7 +62,9 @@ export function PrepareSpell({
           disabled={saving}
           onClick={() => void prepare()}
         >
-          {saving ? 'Preparing…' : 'Prepare · ' + available.name}
+          {saving
+            ? 'Preparing…'
+            : 'Prepare · slot ' + (slots.indexOf(available) + 1)}
         </Button>
       ) : (
         <span className="text-muted-foreground">

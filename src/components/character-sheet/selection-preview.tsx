@@ -20,7 +20,10 @@ export function SelectionPreviewDetails({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <PrerequisiteGroups groups={preview} />
-      <PrerequisiteProse text={preview.prerequisiteText} />
+      <PrerequisiteProse
+        text={preview.prerequisiteText}
+        description={preview.description}
+      />
       {advisories.length > 0 ? (
         <ul className="flex flex-col gap-0.5 text-xs text-amber-300">
           {advisories.map((warning) => (
