@@ -216,6 +216,9 @@
   }
 }
 @media (max-width: 370px) {
+  .top h1 {
+    font-size: 18px;
+  }
   .summary nav button {
     font-size: 11px;
   }
@@ -253,8 +256,20 @@
   .top > button[data-wide] {
     display: none;
   }
+  .top > div {
+    display: contents;
+  }
   .top h1 {
+    min-width: 0;
+    flex: 1;
     font-size: 16px;
+    line-height: 1.1;
+  }
+  .top dl {
+    order: 1;
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.25;
   }
   .metrics {
     display: block;

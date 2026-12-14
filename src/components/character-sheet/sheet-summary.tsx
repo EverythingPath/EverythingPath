@@ -136,7 +136,10 @@ export function SheetSummary({
     <div ref={row} data-sheet-summary className={styles.summary}>
       <div className={styles.top}>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xl md:text-2xl" title={name}>
+          <h1
+            className="line-clamp-2 text-xl wrap-anywhere md:text-2xl"
+            title={name}
+          >
             {name}
           </h1>
           <ClassLine calculated={calculated} classes={classes} />

@@ -1,4 +1,6 @@
 'use client';
+import { plainClick } from '../campaign-shell/navigation-guard';
+import { revealSheetTarget } from './sheet-parts';
 import { useIsUnresolved } from './unresolved-statistics';
 import type { useCharacterSheet } from './use-character-sheet';
 
@@ -28,9 +30,18 @@ export function ClassLine({
       {animal ? (
         <div className="flex min-w-0 gap-1">
           <dt className="sr-only">Effective level</dt>
-          <dd className="truncate">
+          <dd>
             <a
               href="#sheet-animal-progression"
+              onClick={(event) => {
+                if (!plainClick(event)) return;
+                const target = document.getElementById(
+                  'sheet-animal-progression',
+                );
+                if (!target) return;
+                event.preventDefault();
+                revealSheetTarget(target, target, 'start');
+              }}
               className="text-sky-300 underline"
             >
               {progression.effectiveLevel} · Progression
@@ -42,7 +53,7 @@ export function ClassLine({
           <dt className={classes || calculated.familiar ? 'sr-only' : ''}>
             Level
           </dt>
-          <dd className="truncate" title={classes}>
+          <dd className="min-w-0 wrap-anywhere" title={classes}>
             {levelLabel(calculated, classes)}
           </dd>
         </div>
@@ -63,5 +74,12 @@ function needsHitDice(calculated: LevelFigures) {
   );
 }
 function levelLabel(calculated: LevelFigures, classes?: string) {
-  return classes ?? (calculated.familiar ? 'Familiar' : calculated.level);
+  if (!classes) return calculated.familiar ? 'Familiar' : calculated.level;
+  const parts = classes.split(' / ');
+  return parts.map((name, index) => (
+    <span key={name} className="mr-1 inline-block max-w-full last:mr-0">
+      {name}
+      {index + 1 < parts.length ? ' / ' : null}
+    </span>
+  ));
 }
