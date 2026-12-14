@@ -152,6 +152,7 @@ export function useCharacterSheetController(
     [snapshot, catalogChoices],
   );
   const savePlay = useMutation(api.characterSheet.savePlay);
+  const editDetails = useMutation(api.characterSheet.editDetails);
   const editBaseScores = useMutation(api.characterSheet.editBaseScores);
   const editClassLevel = useMutation(api.characterSheet.editClassLevel);
   const addClassLevel = useMutation(api.characterSheet.addClassLevel);
@@ -374,6 +375,12 @@ export function useCharacterSheetController(
           write: () =>
             removePersonalAdjustment({ ...createOperation(), entryId }),
         }),
+    },
+    saveDetails: async (
+      before: FunctionArgs<typeof api.characterSheet.editDetails>['before'],
+      details: FunctionArgs<typeof api.characterSheet.editDetails>['details'],
+    ) => {
+      await editDetails({ ...createOperation(), before, details });
     },
     saveBaseScores,
     saveCreationSettings,

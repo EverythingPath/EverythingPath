@@ -1,8 +1,11 @@
 'use client';
 import { ChevronRight } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SheetActions } from './sheet-actions';
+import { SheetTools } from './sheet-tools';
+import { SheetEffects } from './sheet-effects';
+import { useRef, useState, type ReactNode } from 'react';
 import type { CharacterSheetOrigin } from '~/lib/campaign-routes';
-import { formatCharacterKind } from '~/lib/character-kind';
+import { SheetDetails } from './sheet-details';
 import { AbilityChanges } from './ability-changes';
 import { AttackRoutines } from './attack-routines';
 import { BaseScoresEditor } from './base-scores-editor';
@@ -32,12 +35,11 @@ import { SelectionOrderProvider } from './selection-order-context';
 import { RevealEntryRowProvider } from './reveal-entry-row';
 import { SheetCatalogProvider } from './sheet-catalog-context';
 import { Block, chip, fieldLabel, RemoteNotice } from './sheet-parts';
-import { SheetFinder } from './sheet-finder';
-import { useBreakpoint } from '../use-breakpoint';
+import { Area, openChoices, useSheetAreas } from './sheet-areas';
+import styles from './sheet-summary.module.css';
 import { SheetSummary } from './sheet-summary';
 import { buildSelectedSituations } from './situation-copy';
-import { SituationPicker } from './situation-picker';
-import { DailyTracking } from './daily-tracking';
+import { DailyTracking, tracking } from './daily-tracking';
 import { Skills } from './skills';
 import { SpellcastingBlock } from './spellcasting-block';
 import { useCatalogChoices } from './use-catalog-choices';
@@ -121,10 +123,6 @@ function CharacterBlock({
       }
     >
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm wrap-anywhere">
-        <div>
-          <dt className={fieldLabel}>Kind</dt>
-          <dd>{formatCharacterKind(sheet.character.kind)}</dd>
-        </div>
         <div className="group-has-[>details[open]]/character:hidden">
           <dt className={fieldLabel}>Race</dt>
           <dd>{race}</dd>
@@ -133,19 +131,17 @@ function CharacterBlock({
           <dt className={fieldLabel}>Favored class</dt>
           <dd>{favored}</dd>
         </div>
-        {sheet.character.description.trim() && (
-          <div className="min-w-0">
-            <dt className={fieldLabel}>Notes</dt>
-            <dd>{sheet.character.description.trim()}</dd>
-          </div>
-        )}
       </dl>
       {traits ? (
         <p className="text-muted-foreground mt-1 text-xs wrap-anywhere group-has-[>details[open]]/character:hidden">
           {traits}
         </p>
       ) : null}
-      <details className="group/identity" open={initiallyOpen}>
+      <details
+        data-find="Race, racial traits and favored class"
+        className="group/identity"
+        open={initiallyOpen}
+      >
         <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-1 font-mono text-sm md:min-h-7">
           <ChevronRight
             aria-hidden
@@ -213,10 +209,6 @@ function CampaignMembership({
     </span>
   );
 }
-
-// The campaign row under the summary (approved variant B's membership
-// strip): where the Character belongs on the left, its one lifecycle action
-// on the right. It scrolls with the body.
 function CampaignRow({
   character,
   campaignName,
@@ -226,7 +218,6 @@ function CampaignRow({
   campaignName?: string;
   action: ReactNode;
 }) {
-  const wide = useBreakpoint('wide');
   return (
     <div
       data-sheet-campaign
@@ -240,31 +231,11 @@ function CampaignRow({
         />
         {character.isActive ? null : <span className={chip}>Archived</span>}
       </p>
-      {wide ? (
-        action
-      ) : (
-        <details className="w-full">
-          <summary className="flex min-h-11 cursor-pointer items-center underline underline-offset-4">
-            Manage character
-          </summary>
-          {action}
-        </details>
-      )}
+      {action}
     </div>
   );
 }
 
-/**
- * The living sheet (approved variant B, #208): the pinned summary row, the
- * campaign row that scrolls with the body, the Situation picker whose
- * choices show alternate totals beside the numbers they change. Identity,
- * tracking, spellcasting and levels span the sheet above the two columns.
- * Each calculation warning sits by its
- * subject (unresolved HP under the Class Levels it is summed from, a
- * formula under its Modifier); only another player's acceptances are
- * announced for the sheet. A familiar's numbers that need its base creature
- * or its associated Character read Unresolved, never a partial sum.
- */
 export function CharacterSheetView({
   scope,
   sheet,
@@ -285,14 +256,7 @@ export function CharacterSheetView({
   /** The Character's archive or delete control, bound to the route scope. */
   lifecycle: ReactNode;
 }) {
-  useEffect(() => {
-    if (['#sheet-spells', '#sheet-companions'].includes(location.hash)) {
-      const target = document.getElementById(location.hash.slice(1));
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView();
-    }
-  }, []);
-  const resetSkillFilters = useRef<() => void>(null);
+  const resetSkillFilters = useRef<(levelId?: string) => void>(null);
   const situations = useSituationSelection({
     groups: controller.situations,
     scopeKey: sheet.character._id,
@@ -325,6 +289,22 @@ export function CharacterSheetView({
     request: { kind: 'byKind', definitionKind: 'class' },
     isOpen: sheet.levels.length > 0 || isClassPanelOpen,
   });
+  const [trackingExpanded, setTrackingExpanded] = useState(true);
+  const {
+    hasSpells,
+    liveTracking,
+    canRest,
+    classes,
+    catalogEntries,
+    hasFamiliar,
+  } = sheetSummary(sheet, controller);
+  const areas = useSheetAreas(initialArea(classes, associated), hasSpells);
+  const { active, jump, choose, navigation, back: backToArea } = areas;
+  const choices = openChoices(sheet, Boolean(associated));
+  const activeEffects = [
+    ...conditions.map((c) => c.name),
+    ...(situations.selectedKeys.length ? [preview.text] : []),
+  ].join(' · ');
   return (
     <CharacterSheetFrame back={back}>
       <SheetCatalogProvider scope={scope} snapshot={controller.catalogSnapshot}>
@@ -342,241 +322,311 @@ export function CharacterSheetView({
               controls={controller.selections}
               view={sheet.selections}
             >
-              <SheetSummary
-                navigation={
-                  <nav
-                    aria-label="Sheet sections"
-                    className="order-last flex flex-wrap items-center justify-between gap-x-1 font-mono text-sm md:max-lg:basis-full md:max-lg:justify-start md:max-lg:gap-x-5 lg:order-none lg:gap-x-2"
-                  >
-                    {[
-                      'Spells',
-                      'Levels',
-                      'Scores',
-                      'Gear',
-                      'Attacks',
-                      'Skills',
-                    ].map((label) => (
-                      <a
-                        className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center underline decoration-dotted underline-offset-4 md:min-h-8"
-                        key={label}
-                        href={'#sheet-' + label.toLowerCase()}
+              <div className={styles.sheet}>
+                <SheetSummary
+                  name={sheet.character.name}
+                  classes={classes}
+                  calculated={sheet.calculated}
+                  incompleteHpReason={describeIncompleteHp(sheet)}
+                  onEdit={(ability) =>
+                    jump({
+                      id: 'sheet-scores',
+                      field: '[data-score="' + ability + '"]',
+                    })
+                  }
+                  actions={
+                    <SheetActions
+                      associated={associated}
+                      sheet={sheet}
+                      controller={controller}
+                      areas={areas}
+                      canRest={canRest}
+                      showTracking={() => setTrackingExpanded(true)}
+                      resetSkillFilters={() => resetSkillFilters.current?.()}
+                    />
+                  }
+                  tools={
+                    <SheetTools
+                      areas={areas}
+                      choices={choices}
+                      selectSkillLevel={(id) => resetSkillFilters.current?.(id)}
+                      activeEffects={activeEffects}
+                    />
+                  }
+                  navigation={navigation}
+                />
+                <div className="min-w-0">
+                  {backToArea}
+                  <RemoteNotice
+                    isShown={controller.warnings.hasRemoteChange}
+                    message="Warnings updated by another player."
+                    subject="warnings"
+                    onDismiss={controller.warnings.dismissRemoteChange}
+                  />
+                  <Area name="Character" active={active}>
+                    {hasFamiliar ? (
+                      <div className="min-w-0 lg:col-span-12">
+                        <CharacterSheetFamiliar
+                          controller={controller.familiar}
+                        />
+                      </div>
+                    ) : null}
+                    {associated && (
+                      <div className="min-w-0 lg:col-span-12">{companions}</div>
+                    )}
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      <div className="min-w-0 space-y-3">
+                        <CharacterBlock
+                          key={sheet.character._id}
+                          sheet={sheet}
+                          controller={controller}
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-3">
+                        <BaseScoresEditor
+                          scores={sheet.baseScores}
+                          abilities={sheet.calculated.abilities}
+                          creationSettings={sheet.calculated.creationSettings}
+                          pointBuy={sheet.calculated.pointBuy}
+                          warnings={sheet.warnings}
+                          warningController={controller.warnings}
+                          breakdowns={sheet.calculated.breakdowns}
+                          modifierBreakdowns={
+                            sheet.calculated.abilityModifierBreakdowns
+                          }
+                          permanent={sheet.permanentCalculated.abilities}
+                          save={controller.saveBaseScores}
+                        />
+                      </div>
+                    </div>
+                    <ClassLevels
+                      scope={scope}
+                      snapshot={controller.catalogSnapshot}
+                      classChoices={classChoices}
+                      onClassPanelOpenChange={setIsClassPanelOpen}
+                      rows={sheet.levels}
+                      metadata={sheet.calculated.classLevels}
+                      classes={controller.classes}
+                      unplacedSelections={listUnplacedSelections(sheet)}
+                      warnings={sheet.warnings}
+                      advisory={sheet.warning}
+                      showMissingChoices={sheet.showMissingChoices}
+                      warningController={controller.warnings}
+                      levels={controller.levels}
+                      saveHitPoints={controller.saveHitPoints}
+                      saveClassLevel={controller.saveClassLevel}
+                    />
+                    <CharacterSheetArchetypes
+                      scope={scope}
+                      snapshot={controller.catalogSnapshot}
+                      classChoices={classChoices}
+                      archetypes={controller.archetypes}
+                      section={findArchetypeSection(sheet.grants)}
+                      featureNames={sheet.classFeatureNames}
+                      spellNames={sheet.spellNames}
+                      grants={controller.grants}
+                      warnings={sheet.warnings}
+                      warningController={controller.warnings}
+                    />
+                  </Area>
+                  <Area name="Combat" active={active}>
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      <div className="min-w-0 space-y-3">
+                        <AttackRoutines
+                          attacks={controller.attacks}
+                          spellEffects={sheet.calculated.spellEffects}
+                          warnings={sheet.warnings}
+                          warningController={controller.warnings}
+                          itemParts={sheet.calculated.itemParts}
+                          catalogEntries={catalogEntries}
+                        />
+                        <OffenseBlock
+                          statistics={sheet.calculated.derivedStatistics}
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-3">
+                        <DefensesBlock
+                          statistics={sheet.calculated.derivedStatistics}
+                          resistances={{
+                            damageReduction: sheet.calculated.damageReduction,
+                            spellResistance:
+                              sheet.calculated.spellResistanceStatistic,
+                          }}
+                        />
+                        <SheetEffects
+                          controller={controller}
+                          situations={situations}
+                          activeEffects={activeEffects}
+                          jump={jump}
+                        />
+                        <AbilityChanges
+                          rows={sheet.abilityChanges}
+                          actions={controller.abilityChanges}
+                        />
+                      </div>
+                    </div>
+                  </Area>
+                  <Area name="Skills" active={active}>
+                    <Skills
+                      controller={controller}
+                      resetFiltersRef={resetSkillFilters}
+                    />
+                  </Area>
+                  {hasSpells && (
+                    <Area name="Spells" active={active}>
+                      <button
+                        type="button"
+                        className="min-h-10 text-sky-300 underline"
+                        onClick={() => choose('Resources')}
                       >
-                        {label}
-                      </a>
-                    ))}
-                  </nav>
-                }
-                name={sheet.character.name}
-                calculated={sheet.calculated}
-                incompleteHpReason={describeIncompleteHp(sheet)}
-              />
-              {sheetTools({
-                situations,
-                preview: preview.text,
-                conditions,
-                resetSkillFilters: () => resetSkillFilters.current?.(),
-              })}
-              <CampaignRow
-                character={sheet.character}
-                campaignName={campaignName}
-                action={lifecycle}
-              />
-              <RemoteNotice
-                isShown={controller.warnings.hasRemoteChange}
-                message="Warnings updated by another player."
-                subject="warnings"
-                onDismiss={controller.warnings.dismissRemoteChange}
-              />
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-                {controller.familiar.isAvailable ||
-                (controller.familiar.isLoading && sheet.calculated.familiar) ? (
-                  <div className="min-w-0 lg:col-span-12">
-                    <CharacterSheetFamiliar controller={controller.familiar} />
-                  </div>
-                ) : null}
-                {associated && (
-                  <div className="min-w-0 lg:col-span-12">{companions}</div>
-                )}
-                {!associated && setupLinks(sheet)}
-                <div className="min-w-0 lg:col-span-12">
-                  <CharacterBlock
-                    key={sheet.character._id}
-                    sheet={sheet}
-                    controller={controller}
-                  />
-                </div>
-                <div className="min-w-0 space-y-2 lg:col-span-12">
-                  <DailyTracking
-                    key={sheet.character._id}
-                    controller={controller}
-                  />
-                  <SpellcastingBlock
-                    characterName={sheet.character.name}
-                    spellcastings={sheet.calculated.spellcastings}
-                    unresolved={sheet.calculated.spellcastingUnresolved}
-                    spells={{
-                      characterId: sheet.character._id,
-                      origin,
-                      collections: sheet.calculated.spellCollections,
-                      warnings: sheet.warnings,
-                      warningController: controller.warnings,
-                      writes: controller.spells,
-                    }}
-                  />
-                  <SituationPicker
-                    groups={controller.situations}
-                    selection={situations}
-                    findPrerequisiteName={controller.findPrerequisiteName}
-                  />
-                </div>
-                <div className="min-w-0 lg:col-span-12">
-                  <ClassLevels
-                    scope={scope}
-                    snapshot={controller.catalogSnapshot}
-                    classChoices={classChoices}
-                    onClassPanelOpenChange={setIsClassPanelOpen}
-                    rows={sheet.levels}
-                    metadata={sheet.calculated.classLevels}
-                    classes={controller.classes}
-                    unplacedSelections={listUnplacedSelections(sheet)}
-                    warnings={sheet.warnings}
-                    advisory={sheet.warning}
-                    showMissingChoices={sheet.showMissingChoices}
-                    warningController={controller.warnings}
-                    levels={controller.levels}
-                    saveHitPoints={controller.saveHitPoints}
-                    saveClassLevel={controller.saveClassLevel}
-                  />
-                </div>
-                <div className="min-w-0 lg:col-span-12">
-                  <CharacterSheetArchetypes
-                    scope={scope}
-                    snapshot={controller.catalogSnapshot}
-                    classChoices={classChoices}
-                    archetypes={controller.archetypes}
-                    section={findArchetypeSection(sheet.grants)}
-                    featureNames={sheet.classFeatureNames}
-                    spellNames={sheet.spellNames}
-                    grants={controller.grants}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
-                  />
-                </div>
-                <div className="min-w-0 space-y-3 lg:col-span-5">
-                  <BaseScoresEditor
-                    scores={sheet.baseScores}
-                    abilities={sheet.calculated.abilities}
-                    creationSettings={sheet.calculated.creationSettings}
-                    pointBuy={sheet.calculated.pointBuy}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
-                    breakdowns={sheet.calculated.breakdowns}
-                    modifierBreakdowns={
-                      sheet.calculated.abilityModifierBreakdowns
-                    }
-                    permanent={sheet.permanentCalculated.abilities}
-                    save={controller.saveBaseScores}
-                  />
-                  <DefensesBlock
-                    statistics={sheet.calculated.derivedStatistics}
-                    resistances={{
-                      damageReduction: sheet.calculated.damageReduction,
-                      spellResistance:
-                        sheet.calculated.spellResistanceStatistic,
-                    }}
-                  />
-                  <Equipment
-                    equipment={controller.equipment}
-                    spellEffects={sheet.calculated.spellEffects}
-                    attacks={controller.attacks}
-                    catalogEntries={controller.catalogSnapshot?.catalogEntries}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
-                  />
-                  <OffenseBlock
-                    statistics={sheet.calculated.derivedStatistics}
-                  />
-                  <AttackRoutines
-                    attacks={controller.attacks}
-                    spellEffects={sheet.calculated.spellEffects}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
-                    itemParts={sheet.calculated.itemParts}
-                    catalogEntries={controller.catalogSnapshot?.catalogEntries}
-                  />
-                  <Proficiencies proficiencies={controller.proficiencies} />
-                  <AbilityChanges
-                    rows={sheet.abilityChanges}
-                    actions={controller.abilityChanges}
-                  />
-                  {!associated && companions}
-                  <CharacterSheetCatalog />
-                  <CreationSettingsEditor
-                    settings={sheet.calculated.creationSettings}
-                    save={controller.saveCreationSettings}
-                  />
-                </div>
-                <div className="flex min-w-0 flex-col gap-3 lg:col-span-7">
-                  <Skills
-                    controller={controller}
-                    resetFiltersRef={resetSkillFilters}
-                  />
-                  <CharacterSheetSelections
-                    key={sheet.character._id}
-                    scope={scope}
-                    snapshot={controller.catalogSnapshot}
-                    view={sheet.selections}
-                    controls={controller.selections}
-                    warnings={controller.warnings}
-                    grantSections={listSelectionSections(sheet.grants)}
-                    grants={controller.grants}
-                    sheetWarnings={sheet.warnings}
-                  />
-                  <PersonalAdjustments
-                    rows={sheet.adjustments}
-                    actions={controller.adjustments}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
-                  />
-                  <CharacterSheetEntries
-                    rows={sheet.sheetEntries}
-                    conditionEffects={sheet.calculated.conditionEffects}
-                    actions={controller.sheetEntries}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
-                  />
-                  <CharacterSheetGrants
-                    sections={listGrantBlockSections(sheet.grants)}
-                    actions={controller.grants}
-                    equipmentRowIds={
-                      new Set(
-                        controller.equipment.rows.map((row) => row.entryId),
-                      )
-                    }
-                    renderExtra={(row) => {
-                      const poolPicks = controller.poolPicks.featureFor(
-                        row.rowId,
-                      );
-                      return (
-                        <>
-                          <SheetOppositionSchools
-                            row={row}
-                            choices={controller.spellcastingChoices}
-                            warningController={controller.warnings}
-                          />
-                          {poolPicks ? (
-                            <PoolPickChoices
-                              feature={poolPicks}
-                              writes={controller.poolPicks}
-                              className="mt-1"
-                            />
-                          ) : null}
-                        </>
-                      );
-                    }}
-                    warnings={sheet.warnings}
-                    warningController={controller.warnings}
-                  />
+                        {sheet.calculated.spellcastings.some(
+                          (casting) => casting.type !== 'spontaneous',
+                        )
+                          ? 'Prepare and track spells'
+                          : 'Track spell slots'}
+                      </button>
+                      <SpellcastingBlock
+                        characterName={sheet.character.name}
+                        spellcastings={sheet.calculated.spellcastings}
+                        unresolved={sheet.calculated.spellcastingUnresolved}
+                        spells={{
+                          characterId: sheet.character._id,
+                          origin,
+                          collections: sheet.calculated.spellCollections,
+                          warnings: sheet.warnings,
+                          warningController: controller.warnings,
+                          writes: controller.spells,
+                        }}
+                      />
+                    </Area>
+                  )}
+                  <Area name="Equipment" active={active}>
+                    <Equipment
+                      equipment={controller.equipment}
+                      spellEffects={sheet.calculated.spellEffects}
+                      attacks={controller.attacks}
+                      catalogEntries={catalogEntries}
+                      warnings={sheet.warnings}
+                      warningController={controller.warnings}
+                    />
+                  </Area>
+                  <Area name="Features" active={active}>
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      <div className="min-w-0 space-y-3">
+                        <CharacterSheetSelections
+                          key={sheet.character._id}
+                          scope={scope}
+                          snapshot={controller.catalogSnapshot}
+                          view={sheet.selections}
+                          controls={controller.selections}
+                          warnings={controller.warnings}
+                          grantSections={listSelectionSections(sheet.grants)}
+                          grants={controller.grants}
+                          sheetWarnings={sheet.warnings}
+                        />
+                        <Proficiencies
+                          proficiencies={controller.proficiencies}
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-3">
+                        <CharacterSheetGrants
+                          sections={listGrantBlockSections(sheet.grants)}
+                          actions={controller.grants}
+                          equipmentRowIds={
+                            new Set(
+                              controller.equipment.rows.map(
+                                (row) => row.entryId,
+                              ),
+                            )
+                          }
+                          renderExtra={(row) => {
+                            const poolPicks = controller.poolPicks.featureFor(
+                              row.rowId,
+                            );
+                            return (
+                              <>
+                                <SheetOppositionSchools
+                                  row={row}
+                                  choices={controller.spellcastingChoices}
+                                  warningController={controller.warnings}
+                                />
+                                {poolPicks ? (
+                                  <PoolPickChoices
+                                    feature={poolPicks}
+                                    writes={controller.poolPicks}
+                                    className="mt-1"
+                                  />
+                                ) : null}
+                              </>
+                            );
+                          }}
+                          warnings={sheet.warnings}
+                          warningController={controller.warnings}
+                        />
+                      </div>
+                    </div>
+                    {!associated && companions}
+                  </Area>
+                  <Area name="Resources" active={active}>
+                    {liveTracking && (
+                      <DailyTracking
+                        key={sheet.character._id}
+                        controller={controller}
+                        live={liveTracking}
+                        expanded={trackingExpanded}
+                        setExpanded={setTrackingExpanded}
+                      />
+                    )}
+                  </Area>
+                  <Area name="Settings" active={active}>
+                    <CreationSettingsEditor
+                      settings={sheet.calculated.creationSettings}
+                      save={controller.saveCreationSettings}
+                    />
+                  </Area>
+                  <Area name="Custom" active={active}>
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      <div className="min-w-0 space-y-3">
+                        <CharacterSheetCatalog />
+                        <PersonalAdjustments
+                          rows={sheet.adjustments}
+                          actions={controller.adjustments}
+                          warnings={sheet.warnings}
+                          warningController={controller.warnings}
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-3">
+                        <CharacterSheetEntries
+                          rows={sheet.sheetEntries}
+                          conditionEffects={sheet.calculated.conditionEffects}
+                          actions={controller.sheetEntries}
+                          warnings={sheet.warnings}
+                          warningController={controller.warnings}
+                        />
+                      </div>
+                    </div>
+                  </Area>
+                  <Area name="Management" active={active}>
+                    <SheetDetails
+                      key={sheet.character._id}
+                      saved={{
+                        name: sheet.character.name,
+                        kind: sheet.character.kind,
+                        description: sheet.character.description,
+                      }}
+                      save={controller.saveDetails}
+                    />
+                    <div
+                      id="sheet-membership"
+                      data-find="Campaign & ownership · Archive"
+                    >
+                      <CampaignRow
+                        character={sheet.character}
+                        campaignName={campaignName}
+                        action={lifecycle}
+                      />
+                    </div>
+                  </Area>
                 </div>
               </div>
             </SelectionOrderProvider>
@@ -587,97 +637,47 @@ export function CharacterSheetView({
   );
 }
 
-function setupLinks(sheet: ReadySheet) {
-  const hasClass = sheet.levels.some((row) => row.state.classEntryId);
-  if (hasClass && sheet.races.selectedRaceId) return null;
-  return (
-    <nav
-      aria-label="Character setup"
-      className="flex flex-wrap items-center gap-x-4 border px-3 text-sm lg:col-span-12"
-    >
-      <strong>Start here</strong>
-      <a
-        className="py-3 text-sky-300 underline underline-offset-4"
-        href="#sheet-levels"
-      >
-        {hasClass ? 'Class levels' : 'Choose class'}
-      </a>
-      <a
-        className="py-3 text-sky-300 underline underline-offset-4"
-        href="#sheet-identity"
-      >
-        Race &amp; favored class
-      </a>
-      <a
-        className="py-3 text-sky-300 underline underline-offset-4"
-        href="#sheet-creation"
-      >
-        Rolled or point buy
-      </a>
-      <a
-        className="py-3 text-sky-300 underline underline-offset-4"
-        href="#sheet-scores"
-      >
-        Enter scores
-      </a>
-    </nav>
-  );
-}
-function sheetTools({
-  situations,
-  preview,
-  conditions,
-  resetSkillFilters,
-}: {
-  situations: ReturnType<typeof useSituationSelection>;
-  preview: string;
-  conditions: ReadySheet['sheetEntries'];
-  resetSkillFilters: () => void;
-}) {
-  return (
-    <>
-      <div
-        data-sheet-tools
-        className="bg-background sticky top-[var(--sheet-bar)] z-20 mb-2 flex flex-wrap items-center gap-x-3 border-b font-mono text-sm"
-      >
-        <SheetFinder resetSkillFilters={resetSkillFilters} />
-        <a
-          className="inline-flex min-h-11 items-center underline underline-offset-4"
-          href="#sheet-tracking"
-        >
-          Tracking
-        </a>
-        <a
-          className="inline-flex min-h-11 items-center underline underline-offset-4"
-          href="#sheet-entries"
-        >
-          Conditions
-        </a>
-        {situations.selectedKeys.length > 0 && (
-          <button
-            type="button"
-            className="min-h-11 max-w-full truncate text-sky-300"
-            title={preview}
-            onClick={situations.clear}
-          >
-            Clear preview · {preview}
-          </button>
-        )}
-      </div>
-      {conditions.length > 0 && (
-        <a
-          href="#sheet-entries"
-          className="block py-2 text-sm wrap-anywhere text-amber-300 underline underline-offset-4"
-        >
-          Active conditions · {conditions.map((r) => r.name).join(', ')}
-        </a>
-      )}
-    </>
-  );
-}
-
 function isAssociated(controller: Controller) {
   return controller.companions.rows?.some(
     (row) => row.role === 'associated' && row.status === 'active',
   );
+}
+
+function classLine(sheet: ReadySheet) {
+  if (!sheet.levels.some((row) => row.state.classEntryId)) return undefined;
+  const counts = new Map<string, number>();
+  for (const level of sheet.levels)
+    counts.set(level.className, (counts.get(level.className) ?? 0) + 1);
+
+  return Array.from(counts, ([name, n]) => name + ' ' + n).join(' / ');
+}
+function sheetSummary(sheet: ReadySheet, controller: Controller) {
+  const hasSpells =
+    sheet.calculated.spellcastings.length > 0 ||
+    sheet.calculated.spellCollections.spellsWithoutSpellcasting.length > 0;
+  const liveTracking = controller.catalogSnapshot
+    ? tracking(controller.catalogSnapshot)
+    : null;
+  const canRest = liveTracking?.resources.some(
+    (row) => row.kind === 'daily' || row.kind === 'prepared',
+  );
+
+  const hasFamiliar =
+    controller.familiar.isAvailable ||
+    (controller.familiar.isLoading && sheet.calculated.familiar);
+  return {
+    hasSpells,
+    liveTracking,
+    canRest,
+    hasFamiliar,
+    classes: classLine(sheet),
+    catalogEntries: controller.catalogSnapshot?.catalogEntries,
+  };
+}
+
+function initialArea(
+  classes: string | undefined,
+  associated: boolean | undefined,
+) {
+  return classes || associated ? 'Combat' : 'Character';
 }

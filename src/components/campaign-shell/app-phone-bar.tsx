@@ -26,7 +26,7 @@ export function AppPhoneBar({ nav }: { nav: PhoneNavigation }) {
     <>
       <div
         ref={bar}
-        className="bg-background/95 border-foreground/15 sticky bottom-0 z-40 shrink-0 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="bg-background/95 border-foreground/15 sticky bottom-0 z-40 shrink-0 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden [@media(max-height:500px)]:group-has-[[data-sheet-summary]]/shell:static"
       >
         <ShellSlotHost
           name="phone-status-strip"

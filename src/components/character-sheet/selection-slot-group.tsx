@@ -129,6 +129,7 @@ export function SelectionSlotGroup({
 
   return (
     <div
+      id={'sheet-slot-' + slot.id}
       role="group"
       aria-labelledby={headingId}
       className="border-foreground/10 flex min-w-0 flex-col gap-1 border-t pt-2 first:border-t-0 first:pt-0"
@@ -177,6 +178,7 @@ export function SelectionSlotGroup({
       ) : null}
       <Button
         ref={addButton}
+        data-add-selection
         type="button"
         variant="outline"
         size="sm"

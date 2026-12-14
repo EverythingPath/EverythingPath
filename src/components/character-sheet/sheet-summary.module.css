@@ -1,0 +1,297 @@
+.sheet {
+  min-width: 0;
+}
+.summary {
+  position: sticky;
+  z-index: 20;
+  align-self: start;
+  margin: 0 -1rem 0.75rem;
+  background: var(--background);
+  border-bottom: 1px solid
+    color-mix(in oklab, var(--foreground) 15%, transparent);
+  --rule: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+}
+/* The fallback is solid so text scrolling underneath never shows through. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media not (prefers-reduced-transparency: reduce) {
+    .summary {
+      background: color-mix(in oklab, var(--background) 80%, transparent);
+      -webkit-backdrop-filter: blur(2px);
+      backdrop-filter: blur(2px);
+    }
+  }
+}
+.top,
+.tools {
+  display: flex;
+  align-items: center;
+  padding: 0 0.75rem;
+  gap: 0.45rem;
+}
+.top {
+  min-height: 3.35rem;
+}
+.top > button,
+.tools > button,
+.tools > a {
+  display: inline-flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  font-size: 0.81rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.top > button {
+  min-width: 2.5rem;
+}
+.summary button:hover,
+.tools a:hover {
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.metrics {
+  border-block: var(--rule);
+}
+.stats,
+.scores {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.scores {
+  background: color-mix(in oklab, var(--card) 20%, transparent);
+  border-top: var(--rule);
+}
+.scores > button,
+.stats > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 2.85rem;
+  min-width: 0;
+  gap: 1px;
+}
+.scores > button + button,
+.stats > div + div {
+  border-left: var(--rule);
+}
+.scores span,
+.stats dt {
+  font-family: system-ui, sans-serif;
+  font-size: 0.69rem;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  font-weight: 600;
+}
+.scores b,
+.stats dd {
+  font: normal 1.45rem/1 var(--font-mono);
+  white-space: nowrap;
+}
+.scores em {
+  font-size: 1.2rem;
+  font-style: normal;
+  color: var(--primary);
+}
+.stats dd button {
+  font-size: inherit;
+  min-height: 0;
+  padding: 0 0.12rem;
+}
+.stats dd {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+.tools {
+  gap: 0.9rem;
+  white-space: nowrap;
+}
+.tools > * {
+  min-width: 0;
+}
+.tools svg,
+.top svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+}
+@media (min-width: 48rem) {
+  .summary {
+    margin-inline: -1.5rem;
+  }
+  .top,
+  .tools {
+    padding-inline: 1.5rem;
+  }
+  .top {
+    padding-block: 0.65rem;
+  }
+  .top > button {
+    border: 1px solid color-mix(in oklab, var(--foreground) 40%, transparent);
+    padding-inline: 0.75rem;
+  }
+  .stats > div,
+  .scores > button {
+    flex-direction: row;
+    gap: 0.55rem;
+  }
+}
+@media (min-width: 64rem) {
+  .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1.14fr;
+  }
+  .scores {
+    border-top: none;
+    border-left: var(--rule);
+  }
+  .stats > div,
+  .scores > button {
+    flex-direction: column;
+    gap: 0.2rem;
+    min-height: 3.75rem;
+  }
+}
+@media (max-width: 24rem) {
+  .top,
+  .tools {
+    padding-inline: 0.45rem;
+    gap: 0.28rem;
+  }
+  .tools > button,
+  .tools > a {
+    font-size: 0.75rem;
+    gap: 0.18rem;
+  }
+  .scores b,
+  .stats dd {
+    font-size: 1.32rem;
+  }
+  .scores em {
+    font-size: 1.08rem;
+  }
+  .stats dt {
+    letter-spacing: 0;
+    font-size: 0.65rem;
+  }
+}
+
+.summary nav,
+.tools,
+.top button,
+.top dl {
+  font-family: system-ui, sans-serif;
+}
+.summary nav button {
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+}
+
+@media (max-width: 47.999rem) {
+  .top > button[data-wide] {
+    display: none;
+  }
+  .summary nav button {
+    font-size: 12px;
+    min-height: 44px;
+  }
+  .top {
+    min-height: 50px;
+  }
+  .top h1 {
+    font-size: 20px;
+    line-height: 1.15;
+  }
+  .scores > button,
+  .stats > div {
+    min-height: 44px;
+  }
+  .stats dd button {
+    line-height: 1;
+  }
+}
+@media (max-width: 370px) {
+  .summary nav button {
+    font-size: 11px;
+  }
+}
+@media (max-height: 500px) and (min-width: 32rem) {
+  .sheet {
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+  .summary {
+    margin: 0;
+    border: var(--rule);
+    max-height: calc(100dvh - var(--sheet-top, 0px));
+    overflow-y: auto;
+  }
+  .top,
+  .tools {
+    gap: 0.18rem;
+    padding: 0 0.2rem;
+    min-height: 0;
+    flex-wrap: wrap;
+  }
+  .top > button,
+  .tools > button,
+  .tools > a {
+    font-size: 0.69rem;
+    min-height: 2rem;
+    min-width: 1.8rem;
+    border: 0;
+    padding: 0;
+  }
+  .top > button span,
+  .tools svg,
+  .top > button[data-wide] {
+    display: none;
+  }
+  .top h1 {
+    font-size: 16px;
+  }
+  .metrics {
+    display: block;
+  }
+  .stats,
+  .scores {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .stats > div,
+  .scores > button {
+    min-height: 36px;
+    flex-direction: column;
+    gap: 0;
+  }
+  .stats > div:last-child {
+    grid-area: 1/3;
+  }
+  .stats > div:nth-child(3),
+  .scores > button:nth-child(4) {
+    border: none;
+  }
+  .scores b,
+  .stats dd {
+    font-size: 1.18rem;
+  }
+  .scores em {
+    font-size: 1rem;
+  }
+  .summary nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .summary nav button {
+    min-height: 30px;
+    font-size: 11px;
+  }
+  .summary nav button svg {
+    display: none;
+  }
+}

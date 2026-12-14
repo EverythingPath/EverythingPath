@@ -829,6 +829,12 @@ test('the Full sheet carries the Spellcasting section with its class-local incom
       campaignName="Ironfang"
     />,
   );
+  const nav = within(
+    screen.getByRole('navigation', { name: 'Sheet sections' }),
+  );
+  fireEvent.click(nav.getByRole('button', { name: 'Character' }));
+  expect(screen.getByRole('textbox', { name: 'Intelligence' })).toBeEnabled();
+  fireEvent.click(nav.getByRole('button', { name: 'Spells' }));
   const section = screen.getByRole('region', { name: 'Spellcasting' });
   expect(
     within(section).getByText('Not complete: caster level, concentration.'),
@@ -838,7 +844,6 @@ test('the Full sheet carries the Spellcasting section with its class-local incom
       name: 'Cleric caster level 1, breakdown',
     }),
   ).toBeVisible();
-  expect(screen.getByRole('textbox', { name: 'Intelligence' })).toBeEnabled();
   fireEvent.click(summary('Wizard'));
   expect(
     within(section).getByRole('region', { name: 'Wizard spellcasting' }),

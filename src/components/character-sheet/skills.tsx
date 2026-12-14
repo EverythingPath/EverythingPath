@@ -271,13 +271,14 @@ export function Skills({
   resetFiltersRef,
 }: {
   controller: Controller;
-  resetFiltersRef?: Ref<() => void>;
+  resetFiltersRef?: Ref<(levelId?: string) => void>;
 }) {
   const { skills, levels, saveRank } = useCharacterSheetSkills(controller);
   const reasonId = useId();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
-  function resetFilters() {
+  function resetFilters(levelId?: string) {
+    if (levelId) setPickedLevelId(levelId);
     setFilter('all');
     setQuery('');
   }
@@ -383,7 +384,7 @@ export function Skills({
               <button
                 className="min-h-11 underline"
                 type="button"
-                onClick={resetFilters}
+                onClick={() => resetFilters()}
               >
                 Show all skills
               </button>

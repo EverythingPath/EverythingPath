@@ -250,7 +250,7 @@ function saveSettings() {
   );
 }
 function hpSummary() {
-  return screen.getByText('HP', { selector: 'dt' }).nextElementSibling;
+  return screen.getByText('Max HP', { selector: 'dt' }).nextElementSibling;
 }
 function classPicker(level: number) {
   return within(row(`Level ${level}`)).getByRole('combobox', {

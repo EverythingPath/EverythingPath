@@ -13,7 +13,7 @@ import type {
 
 type Controller = ReturnType<typeof useCharacterSheet>;
 
-function tracking(snapshot: CharacterSheetSnapshot) {
+export function tracking(snapshot: CharacterSheetSnapshot) {
   const saved = snapshot.entries.find((entry) => entry.kind === 'base')?.play;
   const { resources, truncated } = playResources(snapshot);
   const revision = saved?.revision ?? 0;
@@ -48,13 +48,21 @@ function paperDiscrepancy(
   return `Paper discrepancy · ${paper} Hit Dice on paper. Using ${progression.hitDice} from the progression table at effective level ${progression.effectiveLevel}.`;
 }
 
-export function DailyTracking({ controller }: { controller: Controller }) {
-  const [expanded, setExpanded] = useState(false);
+export function DailyTracking({
+  controller,
+  live,
+  expanded,
+  setExpanded,
+}: {
+  controller: Controller;
+  live: Tracking;
+  expanded: boolean;
+  setExpanded: (value: boolean) => void;
+}) {
   const [draft, setDraft] = useState<Tracking | null>(null);
   const [message, setMessage] = useState('');
   const snapshot = controller.catalogSnapshot;
   if (!snapshot || !controller.sheet) return null;
-  const live = tracking(snapshot);
   const current = draft ?? live;
   const showEditor = Boolean(expanded || draft);
   const progression = snapshot.calculated.companionProgression;

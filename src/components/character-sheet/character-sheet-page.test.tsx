@@ -340,6 +340,32 @@ function deleteQuestion(level: number) {
   });
 }
 const privateSheet = () => sheet({ name: 'Private hero', campaignId: null });
+function area(name: string) {
+  fireEvent.click(
+    within(
+      screen.getByRole('navigation', { name: 'Sheet sections' }),
+    ).getByRole('button', { name }),
+  );
+}
+
+async function menuItem(name: RegExp) {
+  fireEvent.click(screen.getByRole('button', { name: 'Character menu' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: 'Character menu' })).getByRole(
+      'button',
+      { name },
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole('region', { name: 'Character details' }),
+    ).toBeVisible(),
+  );
+}
+
 function campaignRow() {
   const row = document.querySelector<HTMLElement>('[data-sheet-campaign]');
   if (!row) throw new Error('Expected the campaign row');
@@ -379,8 +405,10 @@ test('an independent private URL loads and edits the sheet without a campaign or
   snapshot = privateSheet();
   render(<IndependentCharacterSheetRoute />);
 
-  expect(screen.getByText('Private hero')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Private hero' })).toBeVisible();
+  await menuItem(/Campaign & ownership/);
   expect(screen.getByText('No campaign')).toBeVisible();
+  area('Character');
   expect(screen.getByRole('link', { name: 'Characters' })).toHaveAttribute(
     'href',
     '/characters',
@@ -446,6 +474,7 @@ test('maintenance keeps the sheet readable and navigation available while disabl
   expect(hpInput('Level 2')).toHaveValue('5');
   const levelUp = screen.getByRole('button', { name: 'Level up' });
   expect(levelUp).toBeDisabled();
+  await menuItem(/Campaign & ownership/);
   const archive = campaignRow().getByRole('button', {
     name: 'Archive character',
   });
@@ -457,6 +486,7 @@ test('maintenance keeps the sheet readable and navigation available while disabl
   expect(back).toHaveFocus();
   fireEvent.click(levelUp);
   fireEvent.click(archive);
+  area('Character');
   await act(async () => {
     fireEvent.submit(screen.getByRole('form', { name: 'Ability scores' }));
     fireEvent.submit(screen.getByRole('form', { name: 'Level 1 hit points' }));
@@ -467,7 +497,7 @@ test('maintenance keeps the sheet readable and navigation available while disabl
 test('a fresh sheet shows the name once, one blank Unspecified level and six tens, with Back to the origin', () => {
   renderSheet(sheet());
   expect(screen.getByRole('heading', { level: 1, name: 'Kesh' })).toBeVisible();
-  expect(screen.getAllByText('Kesh')).toHaveLength(1);
+  expect(screen.getAllByRole('heading', { name: 'Kesh' })).toHaveLength(1);
   expect(
     screen.getByRole('link', { name: 'Characters & officers' }),
   ).toHaveAttribute('href', '/campaigns/campaign-1/characters');
@@ -487,15 +517,15 @@ test('a fresh sheet shows the name once, one blank Unspecified level and six ten
     expect(score(name)).toBeEnabled();
   }
   // The summary: level and Hit Dice count the levels; HP waits for a choice.
-  expect(fieldValue('HP')).toHaveTextContent('not complete');
+  expect(fieldValue('Max HP')).toHaveTextContent('not complete');
   expect(fieldValue('Level')).toHaveTextContent('1');
   expect(screen.getByText('Level 2 as')).toBeVisible();
   // The kind is a Character field, not part of the pinned summary.
-  expect(fieldValue('Kind')).toHaveTextContent('PC');
+  expect(screen.getByRole('button', { name: 'Character menu' })).toBeEnabled();
   expect(document.querySelector('[data-sheet-summary]')).not.toHaveTextContent(
     'PC',
   );
-  expect(screen.getByText('Rides with the militia.')).toBeVisible();
+  expect(screen.getByDisplayValue('Rides with the militia.')).not.toBeVisible();
   expect(
     within(screen.getByRole('region', { name: 'Archetypes' })).getByText(
       'Add a class to choose an Archetype.',
@@ -854,7 +884,7 @@ test('a deleted row takes its pending save with it, focus lands on its successor
   const levelUp = screen.getByRole('button', { name: 'Level up' });
   expect(levelUp).toBeEnabled();
   expect(levelUp).toHaveFocus();
-  expect(fieldValue('HP')).toHaveTextContent('0');
+  expect(fieldValue('Max HP')).toHaveTextContent('0');
   expect(fieldValue('Level')).toHaveTextContent('0');
 });
 
@@ -1078,9 +1108,10 @@ test('Enter in one editor submits only that editor', async () => {
   expect(lastCall().args.scores).toEqual({ charisma: 12 });
 });
 
-test('a private sheet offers deletion behind a question that Keep or Escape dismiss without a write; it never offers archiving', () => {
+test('a private sheet offers deletion behind a question that Keep or Escape dismiss without a write; it never offers archiving', async () => {
   snapshot = privateSheet();
   render(<IndependentCharacterSheetRoute />);
+  await menuItem(/Campaign & ownership/);
   expect(campaignRow().getByText('No campaign')).toBeVisible();
   expect(
     campaignRow().getByText('Only you can see this character.'),
@@ -1119,6 +1150,7 @@ test('a confirmed private deletion sends no scope, stands in for the vanishing s
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   snapshot = privateSheet();
   const view = render(<IndependentCharacterSheetRoute />);
+  await menuItem(/Campaign & ownership/);
   const confirm = askToDeleteCharacter().getByRole('button', {
     name: 'Delete Private hero',
   });
@@ -1169,6 +1201,7 @@ test('a refused private deletion is reported beside the question and the sheet k
   snapshot = privateSheet();
   render(<IndependentCharacterSheetRoute />);
   fireEvent.change(score('Strength'), { target: { value: '14' } });
+  await menuItem(/Campaign & ownership/);
   fireEvent.click(
     askToDeleteCharacter().getByRole('button', { name: 'Delete Private hero' }),
   );
@@ -1183,9 +1216,7 @@ test('a refused private deletion is reported beside the question and the sheet k
     }),
   ).toBeEnabled();
   expect(screen.getByRole('heading', { name: 'Private hero' })).toBeVisible();
-  expect(score('Strength')).toHaveValue('14');
-  expect(score('Strength')).toBeEnabled();
-  expect(within(scoresRegion()).queryByRole('alert')).not.toBeInTheDocument();
+
   expect(navigate).not.toHaveBeenCalled();
   fireEvent.click(
     deleteCharacterQuestion().getByRole('button', {
@@ -1195,10 +1226,15 @@ test('a refused private deletion is reported beside the question and the sheet k
   expect(
     screen.getByRole('button', { name: 'Delete character' }),
   ).toHaveFocus();
+  area('Character');
+  expect(score('Strength')).toHaveValue('14');
+  expect(score('Strength')).toBeEnabled();
+  expect(within(scoresRegion()).queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('a campaign sheet archives and restores without a question and never offers deletion', async () => {
   const view = renderSheet(sheet());
+  await menuItem(/Campaign & ownership/);
   expect(campaignRow().getByText('Ironfang')).toBeVisible();
   expect(
     screen.queryByRole('button', { name: 'Delete character' }),
@@ -1228,7 +1264,9 @@ test('a campaign sheet archives and restores without a question and never offers
   await act(async () => lastCall().resolve(null));
   expect(campaignRow().getByText('Archived')).toBeVisible();
   expect(campaignRow().getByText('Character archived.')).toBeVisible();
+  area('Character');
   expect(score('Strength')).toBeEnabled();
+  await menuItem(/Campaign & ownership/);
   fireEvent.click(
     campaignRow().getByRole('button', { name: 'Restore character' }),
   );
@@ -1251,6 +1289,7 @@ test.each([
   'a refused archive is reported beside its control and can be tried again: %s',
   async (reason) => {
     renderSheet(sheet());
+    await menuItem(/Campaign & ownership/);
     fireEvent.click(
       campaignRow().getByRole('button', { name: 'Archive character' }),
     );
@@ -1264,12 +1303,13 @@ test.each([
     expect(
       campaignRow().getByRole('button', { name: 'Archive character' }),
     ).toBeEnabled();
+    area('Character');
     expect(within(levelsRegion()).queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText('Archived')).not.toBeInTheDocument();
   },
 );
 
-test('a campaign sheet opened without its campaign name states the membership instead of a stand-in name', () => {
+test('a campaign sheet opened without its campaign name states the membership instead of a stand-in name', async () => {
   snapshot = sheet();
   render(
     <CharacterSheetPage
@@ -1278,6 +1318,7 @@ test('a campaign sheet opened without its campaign name states the membership in
       back={{ href: '/campaigns', label: 'Campaigns' }}
     />,
   );
+  await menuItem(/Campaign & ownership/);
   expect(campaignRow().getByText('Campaign')).toBeVisible();
   expect(campaignRow().getByText('Shared with a campaign.')).toBeVisible();
   expect(campaignRow().queryByText('Ironfang')).not.toBeInTheDocument();
@@ -1293,6 +1334,7 @@ test('maintenance disables private deletion with the reason beside it, also when
   const message = 'Editing is paused for maintenance.';
   snapshot = privateSheet();
   const view = render(<IndependentCharacterSheetRoute />);
+  await menuItem(/Campaign & ownership/);
   const question = askToDeleteCharacter();
   maintenance.mockReturnValue({ kind: 'maintenance', readOnly: true, message });
   view.rerender(<IndependentCharacterSheetRoute />);
@@ -1338,6 +1380,7 @@ async function assignOwner(name: string, member: RegExp) {
 
 test('a campaign sheet names its owner beside its archive state and assigns another member at once', async () => {
   const view = renderSheet(sheet({ isActive: false }));
+  await menuItem(/Campaign & ownership/);
   expect(unexpectedQuery).not.toHaveBeenCalled();
   const row = campaignRow();
   expect(row.getByText('Archived')).toBeVisible();
@@ -1368,6 +1411,7 @@ test('a campaign sheet names its owner beside its archive state and assigns anot
 
 test('a refused owner change keeps the picker open with its reason and the owner as it was', async () => {
   renderSheet(sheet());
+  await menuItem(/Campaign & ownership/);
   await assignOwner('Kesh', /^Bryn/);
   await act(async () =>
     lastCall().reject(new ConvexError('Choose a current campaign member')),
@@ -1390,6 +1434,7 @@ test('a refused owner change keeps the picker open with its reason and the owner
 test('an independent campaign sheet offers the owner control with its persisted campaign and no organization', async () => {
   snapshot = sheet();
   render(<IndependentCharacterSheetRoute />);
+  await menuItem(/Campaign & ownership/);
   expect(readScope).toEqual({
     characterId,
     includeLegalInputs: false,
@@ -1411,9 +1456,10 @@ test('an independent campaign sheet offers the owner control with its persisted 
   expect(lastCall().args.organizationId).toBeUndefined();
 });
 
-test('a production campaign sheet offers no owner assignment on the independent route', () => {
+test('a production campaign sheet offers no owner assignment on the independent route', async () => {
   snapshot = sheet({ ownershipAvailable: false });
   render(<IndependentCharacterSheetRoute />);
+  await menuItem(/Campaign & ownership/);
   expect(readScope).toEqual({
     characterId,
     includeLegalInputs: false,
@@ -1427,9 +1473,10 @@ test('a production campaign sheet offers no owner assignment on the independent 
   expect(calls).toEqual([]);
 });
 
-test('a private sheet keeps its private row and never offers an owner', () => {
+test('a private sheet keeps its private row and never offers an owner', async () => {
   snapshot = privateSheet();
   render(<IndependentCharacterSheetRoute />);
+  await menuItem(/Campaign & ownership/);
   // No owner control is mounted at all, so its reads never start.
   expect(unexpectedQuery).not.toHaveBeenCalled();
   expect(
@@ -1582,6 +1629,9 @@ test('the prepared spell summary opens the exact spent slot without spending a s
         : entry,
     ),
   });
+  area('Spells');
+  fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hide tracking' }));
   const tracking = within(
     screen.getByRole('region', { name: 'Daily tracking' }),
   );
@@ -1591,6 +1641,27 @@ test('the prepared spell summary opens the exact spent slot without spending a s
   expect(
     tracking.getByRole('button', { name: slots[0]!.name + ' spent' }),
   ).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(tracking.getByRole('button', { name: 'Hide tracking' }));
+  area('Combat');
+  fireEvent.click(screen.getByRole('button', { name: 'Rest' }));
+  expect(
+    tracking.getByRole('button', { name: 'Restore daily uses' }),
+  ).toHaveFocus();
+  expect(calls).toEqual([]);
+});
+
+test('open choices reaches an unfinished level from another area without saving', async () => {
+  renderSheet(sheet());
+  area('Skills');
+  fireEvent.click(screen.getByRole('button', { name: 'Open choices' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: /Level 1 · Hit points/,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText('Level 1 hit points')).toHaveFocus(),
+  );
   expect(calls).toEqual([]);
 });
 
@@ -1602,60 +1673,50 @@ test('a saved character opens on the play summary and keeps a tracking draft thr
       favoredClassIds: ['fighter'],
     }),
   );
+  expect(screen.getByRole('region', { name: 'Defenses' })).toBeVisible();
+  expect(
+    screen.getByRole('button', {
+      name: 'Strength 10, modifier +0, edit scores',
+    }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
+  const tracking = within(
+    screen.getByRole('region', { name: 'Daily tracking' }),
+  );
+  fireEvent.click(tracking.getByRole('button', { name: 'Add effect' }));
+  fireEvent.change(tracking.getByLabelText('Effect 1'), {
+    target: { value: 'Haste' },
+  });
+  area('Character');
   expect(fieldValue('Race')).toHaveTextContent('Elf');
   expect(fieldValue('Favored class')).toHaveTextContent('Fighter');
   const identity = characterRegion().getByText(
     'Race, racial traits & favored class',
   );
   expect(identity.closest('details')).not.toHaveAttribute('open');
-
-  const attack = screen.getByRole('button', {
-    name: 'Summary Base attack bonus +1, breakdown',
-  });
-  fireEvent.click(attack);
-  const panel = screen.getByRole('group', {
-    name: 'Summary Base attack bonus breakdown',
-  });
-  expect(within(panel).getByText('Fighter 1')).toBeVisible();
-  fireEvent.keyDown(panel, { key: 'Escape' });
-  expect(attack).toHaveFocus();
-
-  const tracking = within(
-    screen.getByRole('region', { name: 'Daily tracking' }),
-  );
-  fireEvent.click(tracking.getByRole('button', { name: 'Show tracking' }));
-  fireEvent.click(tracking.getByRole('button', { name: 'Add effect' }));
-  fireEvent.change(tracking.getByLabelText('Effect 1'), {
-    target: { value: 'Haste' },
-  });
-  fireEvent.click(tracking.getByRole('button', { name: 'Hide tracking' }));
   fireEvent.click(identity);
   expect(characterRegion().getByRole('region', { name: 'Race' })).toBeVisible();
-  fireEvent.click(tracking.getByRole('button', { name: 'Show tracking' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
   expect(tracking.getByLabelText('Effect 1')).toHaveValue('Haste');
   expect(calls).toEqual([]);
 });
 
-test('the sheet hosts the Companions section with its actions beside the other blocks', () => {
+test('a noncaster has five areas, with companions and proficiencies in Features', () => {
   renderSheet(sheet());
-  for (const name of [
-    'Character',
-    'Race',
-    'Class Levels',
-    'Ability scores',
-    'Defenses',
-    'Equipment',
-    'Offense',
-    'Proficiencies',
-    'Ability damage and drain',
-    'Skills',
-    'Personal adjustments',
-    'Sheet entries',
-    'Catalog',
-    'Creation settings',
-    'Spellcasting',
-  ]) {
-    expect(screen.getByRole('region', { name })).toBeVisible();
+  const nav = within(
+    screen.getByRole('navigation', { name: 'Sheet sections' }),
+  );
+  expect(nav.queryByRole('button', { name: 'Spells' })).toBeNull();
+  for (const [name, regions] of [
+    ['Character', ['Race', 'Class Levels', 'Ability scores']],
+    ['Combat', ['Defenses', 'Offense', 'Ability damage and drain']],
+    ['Skills', ['Skills']],
+    ['Equipment', ['Equipment']],
+    ['Features', ['Feats & traits', 'Proficiencies']],
+  ] as const) {
+    area(name);
+    for (const label of regions)
+      expect(screen.getByRole('region', { name: label })).toBeVisible();
   }
   const companions = screen.getByRole('region', { name: 'Companions' });
   expect(
@@ -1669,23 +1730,35 @@ test('the sheet hosts the Companions section with its actions beside the other b
   ).toBeEnabled();
 });
 
-test('Feats & traits follows Skills in the sheet column beside the scores, so the phone stack reads Skills first too', () => {
+test('a concurrent rename can be reviewed without discarding a notes draft', async () => {
+  const view = renderSheet(sheet());
+  await menuItem(/Edit character/);
+  const details = within(
+    screen.getByRole('region', { name: 'Character details' }),
+  );
+  fireEvent.change(details.getByLabelText('Notes'), {
+    target: { value: 'My notes' },
+  });
+  view.show(sheet({ name: 'New name', lastOperationId: 'remote-edit' }));
+  expect(details.getByRole('alert')).toHaveTextContent('New name');
+  expect(details.getByRole('button', { name: 'Save details' })).toBeDisabled();
+  fireEvent.click(details.getByRole('button', { name: 'Merge my edits' }));
+  expect(details.getByLabelText('Name')).toHaveValue('New name');
+  expect(details.getByLabelText('Notes')).toHaveValue('My notes');
+  expect(details.getByRole('button', { name: 'Save details' })).toBeEnabled();
+  expect(calls).toEqual([]);
+});
+
+test('a pinned ability jumps to the same draft from another area', () => {
   renderSheet(sheet());
-  const order = [
-    'Ability scores',
-    'Proficiencies',
-    'Skills',
-    'Feats & traits',
-    'Personal adjustments',
-  ].map((name) => screen.getByRole('region', { name }));
-  for (const [index, region] of order.slice(1).entries())
-    expect(
-      order[index]!.compareDocumentPosition(region) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  const skills = order[2]!;
-  const feats = order[3]!;
-  expect(skills.nextElementSibling).toBe(feats);
+  fireEvent.change(score('Dexterity'), { target: { value: '17' } });
+  area('Skills');
+  fireEvent.click(
+    screen.getByRole('button', { name: /Dexterity 10, modifier/ }),
+  );
+  expect(score('Dexterity')).toHaveFocus();
+  expect(score('Dexterity')).toHaveValue('17');
+  expect(calls).toEqual([]);
 });
 
 test("a class feature's pool picks show under its Class features row, and nothing under a row without pool prompts", () => {
@@ -1701,6 +1774,7 @@ test("a class feature's pool picks show under its Class features row, and nothin
       Object.assign({ sources: [] }, entry),
     ),
   });
+  area('Features');
   const features = screen.getByRole('region', { name: 'Class features' });
   const exploit = within(features).getByRole('listitem', {
     name: 'Exploiter Exploit',

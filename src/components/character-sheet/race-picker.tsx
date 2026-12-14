@@ -79,7 +79,7 @@ export function RacePicker({
           name="race"
           value={selectedRaceId ?? noRace}
           disabled={isDisabled}
-          className="grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
+          className="grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-1.5"
           onValueChange={(value) => {
             if (
               isDisabled ||

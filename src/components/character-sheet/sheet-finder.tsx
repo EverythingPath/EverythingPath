@@ -16,6 +16,13 @@ type Destination = {
   section: string;
 };
 function destinationName(element: HTMLElement) {
+  if (element.dataset.find) return element.dataset.find;
+  if (element.dataset.score)
+    return (
+      element.dataset.score[0]?.toUpperCase() +
+      element.dataset.score.slice(1) +
+      ' score'
+    );
   if (element instanceof HTMLInputElement) return element.value;
   if (element.matches('tr'))
     return element.querySelector('th')?.firstChild?.textContent;
@@ -24,11 +31,11 @@ function destinationName(element: HTMLElement) {
 function destinations(root: HTMLElement) {
   const links: Destination[] = [];
   for (const el of root.querySelectorAll<HTMLElement>(
-    'h2,h3,h4,tr[data-skill],[data-warning-key],[data-sheet-entry]',
+    'h2,h3,h4,[data-find],[data-score],tr[data-skill],[data-warning-key],[data-sheet-entry]',
   )) {
     if (
       el.matches(
-        '[hidden]:not(tr[data-skill]), [hidden] *, [data-sheet-entry] :is(h3, h4)',
+        '[hidden]:not(tr[data-skill]), [hidden]:not([data-sheet-area]) *, [data-sheet-entry] :is(h3, h4)',
       )
     )
       continue;
@@ -56,7 +63,9 @@ function watchConnection(notify: () => void) {
 }
 export function SheetFinder({
   resetSkillFilters,
+  visitTarget,
 }: {
+  visitTarget: (target: HTMLElement, focus?: HTMLElement) => void;
   resetSkillFilters: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -88,7 +97,8 @@ export function SheetFinder({
       <button
         ref={trigger}
         type="button"
-        className="inline-flex min-h-11 items-center gap-1 text-sky-300 underline underline-offset-4 md:min-h-8"
+        aria-label="Find on sheet"
+        title="Find on sheet"
         onClick={(event) => {
           const root = event.currentTarget.closest('main');
           if (root) {
@@ -97,7 +107,8 @@ export function SheetFinder({
           }
         }}
       >
-        <Search className="size-4" aria-hidden /> Find on sheet
+        <Search className="size-4" aria-hidden />
+        <span className="hidden md:inline">Find</span>
       </button>
       <Dialog
         open={links !== null}
@@ -115,19 +126,11 @@ export function SheetFinder({
               trigger.current?.focus();
               return;
             }
-            for (
-              let parent = el.parentElement;
-              parent;
-              parent = parent.parentElement
-            )
-              if (parent instanceof HTMLDetailsElement) parent.open = true;
             const focus =
-              el.querySelector<HTMLElement>('input:not(:disabled)') ??
-              el.querySelector<HTMLElement>('button:not(:disabled)') ??
-              el;
-            if (!focus.matches('a,input,button')) focus.tabIndex = -1;
-            focus.focus({ preventScroll: true });
-            el.scrollIntoView({ block: 'center' });
+              el.querySelector<HTMLElement>(
+                'input:not(:disabled),button:not(:disabled)',
+              ) ?? el;
+            visitTarget(el, focus);
           }}
         >
           <div>

@@ -205,13 +205,31 @@ export function formatModifier(modifier: number) {
 }
 
 /** A linked warning or entry can live inside a collapsed identity editor. */
-export function revealSheetTarget(target: HTMLElement) {
+export function revealSheetTarget(
+  target: HTMLElement,
+  focus?: HTMLElement,
+  block: ScrollLogicalPosition = 'nearest',
+) {
+  if (target.closest('[data-sheet-area][hidden]')) {
+    target.dispatchEvent(
+      new CustomEvent('reveal-sheet-target', { bubbles: true, detail: focus }),
+    );
+    return;
+  }
   let parent = target.closest('details');
   while (parent) {
     parent.open = true;
     parent = parent.parentElement?.closest('details') ?? null;
   }
-  target.scrollIntoView?.({ block: 'nearest', behavior: getScrollBehavior() });
+  if (focus) {
+    if (!focus.matches('a,button,input,select,textarea,summary,[tabindex]'))
+      focus.tabIndex = -1;
+    focus.focus({ preventScroll: true });
+  }
+  target.scrollIntoView?.({
+    block,
+    behavior: block === 'start' ? 'instant' : getScrollBehavior(),
+  });
 }
 
 /** Honour reduced motion when scrolling to a sheet control. */

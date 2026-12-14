@@ -37,8 +37,10 @@ export function focusInlineWarning(key: WarningKey) {
       element.getAttribute(warningAnchorAttribute) === warningAnchorKey(key),
   );
   if (!target) return false;
-  revealSheetTarget(target);
-  (target.querySelector<HTMLElement>('button') ?? target).focus();
+  revealSheetTarget(
+    target,
+    target.querySelector<HTMLElement>('button') ?? target,
+  );
   return true;
 }
 

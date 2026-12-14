@@ -210,6 +210,7 @@ export function BaseScoresEditor({
                   <FormControl>
                     <Input
                       {...field}
+                      data-score={ability}
                       disabled={maintenance.readOnly}
                       type="text"
                       inputMode="decimal"

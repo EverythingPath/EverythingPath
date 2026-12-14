@@ -42,6 +42,7 @@ const names = {
   restoreAttackRoutine: api.characterSheet.restoreAttackRoutine,
   setManualProficiency: api.characterSheet.setManualProficiency,
   setProficiencyChoice: api.characterSheet.setProficiencyChoice,
+  details: api.characterSheet.editDetails,
   scores: api.characterSheet.editBaseScores,
   hp: api.characterSheet.editClassLevel,
   switchClassVersion: api.characterSheet.switchClassVersion,

@@ -2421,6 +2421,41 @@ export const removePersonalAdjustment = campaignMutation({
     return null;
   },
 });
+const sheetDetails = v.object({
+  name: v.string(),
+  kind: v.union(v.literal('pc'), v.literal('npc')),
+  description: v.string(),
+});
+
+export const editDetails = campaignMutation({
+  args: { ...writeScope, before: sheetDetails, details: sheetDetails },
+  returns: v.null(),
+  async handler(ctx, args) {
+    const sheet = await loadWritableSheet(ctx, args);
+    const { character } = sheet;
+    const { before, details } = args;
+    if (
+      character.name !== before.name ||
+      character.kind !== before.kind ||
+      character.description !== before.description
+    ) {
+      throw new ConvexError(
+        'Character details changed. Review the saved details before trying again.',
+      );
+    }
+    const name = details.name.trim();
+    if (!name) throw new ConvexError('Character name cannot be empty');
+    const patch = { ...details, name };
+    await ctx.db.patch('character', character._id, patch);
+    sheet.character = { ...character, ...patch };
+    await pruneWarningAcceptancesAndRecordChange(ctx, {
+      sheet,
+      operationId: args.operationId,
+    });
+    return null;
+  },
+});
+
 export const editBaseScores = campaignMutation({
   args: {
     ...writeScope,

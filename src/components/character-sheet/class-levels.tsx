@@ -354,6 +354,8 @@ export function ClassLevels({
           )}
           <div
             id={nextLevelId}
+            data-sheet-next
+            data-find="Level up"
             tabIndex={-1}
             className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1 text-sm outline-none"
           >

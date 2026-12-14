@@ -185,7 +185,12 @@ export function TrackingEditor({
           {resources.some(
             (row) => row.kind === 'daily' || row.kind === 'prepared',
           ) ? (
-            <Button type="button" variant="outline" onClick={resetDaily}>
+            <Button
+              data-restore
+              type="button"
+              variant="outline"
+              onClick={resetDaily}
+            >
               Restore daily uses
             </Button>
           ) : null}

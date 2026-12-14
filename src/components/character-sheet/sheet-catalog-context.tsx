@@ -34,8 +34,7 @@ export function focusEntryRow(entryId: string) {
   if (!target) return false;
   const group = target.closest('details');
   if (group) group.open = true;
-  revealSheetTarget(target);
-  target.focus();
+  revealSheetTarget(target, target);
   return true;
 }
 
