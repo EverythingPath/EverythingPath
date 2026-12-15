@@ -32,7 +32,7 @@ export function SheetTools({
       </button>
       {choices.length > 0 ? (
         <SheetLinks
-          className="ml-auto whitespace-nowrap text-amber-300"
+          className="whitespace-nowrap text-amber-300"
           title="Open choices"
           description="Choose in any order. Unfinished choices can wait."
           trigger={

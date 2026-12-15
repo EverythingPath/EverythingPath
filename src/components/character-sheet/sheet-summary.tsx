@@ -8,6 +8,7 @@ import {
 } from '~/lib/character-sheet';
 import styles from './sheet-summary.module.css';
 import { formatModifier } from './sheet-parts';
+import { SheetBack, type BackLink } from './sheet-back';
 import { ClassLine } from './sheet-class-line';
 import { useUnresolvedReason } from './unresolved-statistics';
 import { SheetStatistic } from './sheet-statistic';
@@ -26,41 +27,34 @@ type Calculated = Pick<
   | 'derivedStatistics'
 >;
 
-function usePinnedUnderTopBar(row: RefObject<HTMLElement | null>) {
+// On narrow sheets the name has its own row. Let it scroll away with the
+// app bar, keeping the controls, figures and tabs pinned. In landscape the
+// summary sits beside the sheet and needs no vertical scroll clearance.
+function usePinnedSummary(row: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const summary = row.current;
-    const header = document.querySelector<HTMLElement>(
-      '[data-shell-frame] > header',
-    );
     if (!summary || typeof ResizeObserver === 'undefined') return;
+    const root = summary.closest('main');
+    const controls = summary.querySelector<HTMLElement>(
+      '[data-sheet-controls]',
+    );
     const measure = () => {
-      const top =
-        header && getComputedStyle(header).position === 'sticky'
-          ? header.offsetHeight
-          : 0;
-      summary.style.top = `${top}px`;
-      const pinned =
-        getComputedStyle(summary).position === 'sticky'
-          ? summary.offsetHeight
-          : 0;
-      const root = summary.closest('main');
-      const bar =
-        top +
-        (summary.parentElement &&
-        getComputedStyle(summary.parentElement).display === 'grid'
-          ? 0
-          : pinned);
-
-      root?.style.setProperty('--sheet-top', `${bar}px`);
-      document.documentElement.style.scrollPaddingTop = `${bar + 8}px`;
+      const rail =
+        summary.parentElement &&
+        getComputedStyle(summary.parentElement).display === 'grid';
+      const offset = rail ? 0 : (controls?.offsetTop ?? 0);
+      summary.style.top = `-${offset}px`;
+      const pinned = rail ? 0 : summary.offsetHeight - offset;
+      root?.style.setProperty('--sheet-top', `${pinned}px`);
+      document.documentElement.style.scrollPaddingTop = `${pinned + 8}px`;
     };
     measure();
     const observer = new ResizeObserver(measure);
-    if (header) observer.observe(header);
     observer.observe(summary);
-
+    if (controls) observer.observe(controls);
     return () => {
       observer.disconnect();
+      root?.style.removeProperty('--sheet-top');
       document.documentElement.style.scrollPaddingTop = '';
     };
   }, [row]);
@@ -113,6 +107,7 @@ function Score({
 
 export function SheetSummary({
   name,
+  back,
   calculated,
   incompleteHpReason,
   classes,
@@ -122,6 +117,7 @@ export function SheetSummary({
   onEdit,
 }: {
   name: string;
+  back?: BackLink;
   calculated: Calculated;
   incompleteHpReason: string | null;
   classes?: string;
@@ -131,10 +127,11 @@ export function SheetSummary({
   onEdit?: (ability: Ability) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
-  usePinnedUnderTopBar(row);
+  usePinnedSummary(row);
   return (
     <div ref={row} data-sheet-summary className={styles.summary}>
-      <div className={styles.top}>
+      <div className={styles.identity}>
+        {back && <SheetBack back={back} compact />}
         <div className="min-w-0 flex-1">
           <h1
             className="line-clamp-2 text-xl wrap-anywhere md:text-2xl"
@@ -144,6 +141,9 @@ export function SheetSummary({
           </h1>
           <ClassLine calculated={calculated} classes={classes} />
         </div>
+      </div>
+      <div className={styles.top} data-sheet-controls>
+        {tools}
         {actions}
       </div>
       <div className={styles.metrics}>
@@ -192,7 +192,6 @@ export function SheetSummary({
           ))}
         </div>
       </div>
-      {tools}
       {navigation}
     </div>
   );

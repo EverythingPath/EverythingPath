@@ -46,7 +46,7 @@ export function ShellFrame({
         withRail && 'md:h-dvh md:overflow-clip',
       )}
     >
-      <header className="bg-sidebar text-sidebar-foreground border-sidebar-border sticky top-0 z-30 flex shrink-0 flex-col border-b pt-[env(safe-area-inset-top)] [@media(max-height:500px)]:group-has-[[data-sheet-summary]]/shell:static">
+      <header className="bg-sidebar text-sidebar-foreground border-sidebar-border sticky top-0 z-30 flex shrink-0 flex-col border-b pt-[env(safe-area-inset-top)] group-has-[[data-sheet-summary]]/shell:static">
         <MaintenanceBanner className="order-first md:order-last" />
         {header}
       </header>

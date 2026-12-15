@@ -306,7 +306,7 @@ export function CharacterSheetView({
     ...(situations.selectedKeys.length ? [preview.text] : []),
   ].join(' · ');
   return (
-    <CharacterSheetFrame back={back}>
+    <CharacterSheetFrame>
       <SheetCatalogProvider scope={scope} snapshot={controller.catalogSnapshot}>
         <RevealEntryRowProvider>
           <BreakdownResolverProvider
@@ -324,6 +324,7 @@ export function CharacterSheetView({
             >
               <div className={styles.sheet}>
                 <SheetSummary
+                  back={back}
                   name={sheet.character.name}
                   classes={classes}
                   calculated={sheet.calculated}

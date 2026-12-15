@@ -1,60 +1,29 @@
 'use client';
-import { ArrowLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
-import {
-  GuardedLink,
-  plainClick,
-} from '~/components/campaign-shell/navigation-guard';
-import type { BackLink as CharacterSheetBackLink } from '~/lib/campaign-routes';
-import { Button } from '~/components/ui/button';
 import { Skeleton } from '~/components/ui/skeleton';
+import { SheetBack, type BackLink } from './sheet-back';
+export type { BackLink } from './sheet-back';
 
-export type BackLink = {
-  /** A trusted origin route, never redirect input. */
-  href: CharacterSheetBackLink['href'];
-  /** "Sheet" is the Spells page's one way back to its own sheet. */
-  label: CharacterSheetBackLink['label'] | 'Sheet';
-  onNavigate?: () => void;
-};
-
-// The sheet's outer box, shared with its route fallback so nothing jumps
-// when the sheet replaces the skeleton. Only a back link sits above the
-// body (approved shell, variant C); the sheet's own summary row names the
-// Character and pins under the shell's sticky top bar.
+// The full sheet places Back beside the name. Standalone pages and the
+// loading fallback reserve a separate row for it.
 export function CharacterSheetFrame({
   back,
   children,
 }: {
-  /** Absent only in the route fallback, which knows no origin yet. */
-  back: BackLink | null;
+  back?: BackLink | null;
   children: ReactNode;
 }) {
   return (
-    <main className="mx-auto w-full max-w-6xl p-4 pt-2 md:p-6 md:pt-3">
-      <div className="mb-2">
-        {back ? (
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="-ml-2 min-h-9 px-2"
-          >
-            <GuardedLink
-              href={back.href}
-              onClick={(event) => {
-                if (back.onNavigate && plainClick(event)) {
-                  event.preventDefault();
-                  back.onNavigate();
-                }
-              }}
-            >
-              <ArrowLeft aria-hidden /> {back.label}
-            </GuardedLink>
-          </Button>
-        ) : (
-          <Skeleton aria-hidden className="h-9 w-40" />
-        )}
-      </div>
+    <main className="mx-auto w-full max-w-6xl px-4 pb-4 md:px-6 md:pb-6">
+      {back !== undefined && (
+        <div className="mb-2 pt-2 md:pt-3">
+          {back ? (
+            <SheetBack back={back} />
+          ) : (
+            <Skeleton aria-hidden className="h-9 w-40" />
+          )}
+        </div>
+      )}
       {children}
     </main>
   );
