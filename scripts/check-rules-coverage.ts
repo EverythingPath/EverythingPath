@@ -81,6 +81,8 @@ try {
       ]),
     ].map((path) => [path, readFileSync(resolve(root, path), 'utf8')]),
   );
+  // Safe cast: coverageCatalog.sources lists tests/rules/audit-inventory.json,
+  // so the `files` read above holds its text.
   const audit = z
     .object({ entries: z.array(z.object({ id: z.string() })) })
     .parse(JSON.parse(files['tests/rules/audit-inventory.json']!));
@@ -105,7 +107,7 @@ try {
       );
     } catch {
       serviceErrors.push(
-        'Browser report missing, malformed, unsuccessful, or from different source; rerun the mandatory E2E gate.',
+        'Browser report missing, malformed, unsuccessful, or from different source; rerun the nightly E2E suite.',
       );
     }
   }
@@ -134,7 +136,7 @@ try {
   writeFileSync(
     join(output, 'rules-report.md'),
     renderCoverageReport(coverageCatalog, result) +
-      `\n## Run evidence\n\nSource fingerprint: \`${testedSource}\`.\n\nService evidence: ${serviceResults ? 'complete mandatory first-attempt suite for this source' : 'not established'}.\n`,
+      `\n## Run evidence\n\nSource fingerprint: \`${testedSource}\`.\n\nService evidence: ${serviceResults ? 'complete first-attempt browser run for this source' : 'not established'}.\n`,
   );
   writeFileSync(
     join(output, 'rules-evidence.json'),

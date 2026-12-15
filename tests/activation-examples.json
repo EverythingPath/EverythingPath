@@ -1,0 +1,155 @@
+{
+  "QUALIFIED": {
+    "kind": "report",
+    "key": "content:scope",
+    "payload": {
+      "binding": {
+        "version": "campaign-party-v1",
+        "launchScopeIdentity": "sha256:a83898fd6d4a5191a82c4b6701fafb9d59ebad85e554b4ffacd30bd1fafe7832",
+        "documentSha256": "9b939772be1aa40e18930c8747fc925768cfe9dba7b6eae7910039f94e5b23d0",
+        "roots": [
+          "pf1/fighter",
+          "pf1/human"
+        ],
+        "closureFingerprint": "b228899acff582ba724c9db0439715e595a2b0690b0c6acb2df43e5450e92225"
+      },
+      "qualification": {
+        "status": "QUALIFIED",
+        "findings": [],
+        "counts": {
+          "rows": 2,
+          "gaps": 0,
+          "included": 2,
+          "excepted": 0,
+          "failed": 0,
+          "failedByCause": {
+            "held": 0,
+            "failed": 0,
+            "dependent-omitted": 0,
+            "retained": 0,
+            "no-candidate": 0,
+            "unreviewed-notice": 0,
+            "unreleased": 0,
+            "unmatched": 0,
+            "race-open": 0
+          }
+        },
+        "exceptions": [],
+        "characters": [
+          {
+            "id": "1",
+            "served": true,
+            "failing": [],
+            "unreleased": 0
+          }
+        ]
+      }
+    }
+  },
+  "FAILED": {
+    "kind": "report",
+    "key": "content:scope",
+    "payload": {
+      "binding": {
+        "version": "campaign-party-v1",
+        "launchScopeIdentity": "sha256:a83898fd6d4a5191a82c4b6701fafb9d59ebad85e554b4ffacd30bd1fafe7832",
+        "documentSha256": "9b939772be1aa40e18930c8747fc925768cfe9dba7b6eae7910039f94e5b23d0",
+        "roots": [
+          "pf1/fighter",
+          "pf1/human"
+        ],
+        "closureFingerprint": "b228899acff582ba724c9db0439715e595a2b0690b0c6acb2df43e5450e92225"
+      },
+      "qualification": {
+        "status": "FAILED",
+        "findings": [],
+        "counts": {
+          "rows": 2,
+          "gaps": 0,
+          "included": 1,
+          "excepted": 0,
+          "failed": 1,
+          "failedByCause": {
+            "held": 1,
+            "failed": 0,
+            "dependent-omitted": 0,
+            "retained": 0,
+            "no-candidate": 0,
+            "unreviewed-notice": 0,
+            "unreleased": 0,
+            "unmatched": 0,
+            "race-open": 0
+          }
+        },
+        "exceptions": [],
+        "characters": [
+          {
+            "id": "1",
+            "served": false,
+            "failing": [
+              {
+                "key": "pf1/fighter",
+                "name": "Fighter",
+                "cause": "held"
+              }
+            ],
+            "unreleased": 0
+          }
+        ]
+      }
+    }
+  },
+  "invalid": {
+    "kind": "report",
+    "key": "content:scope",
+    "payload": {
+      "binding": {
+        "version": "campaign-party-v1",
+        "launchScopeIdentity": "sha256:a83898fd6d4a5191a82c4b6701fafb9d59ebad85e554b4ffacd30bd1fafe7832",
+        "documentSha256": "9b939772be1aa40e18930c8747fc925768cfe9dba7b6eae7910039f94e5b23d0",
+        "roots": [
+          "pf1/fighter",
+          "pf1/human"
+        ],
+        "closureFingerprint": "b228899acff582ba724c9db0439715e595a2b0690b0c6acb2df43e5450e92225"
+      },
+      "qualification": {
+        "status": "FAILED",
+        "findings": [
+          {
+            "code": "rule-value-not-established",
+            "key": "pf1/typo",
+            "reason": "The rule-value record for pf1/typo names no entry of these inputs, which are not verified as the whole pinned corpus, so whether the entry exists is not established; only a build from verified inputs can qualify."
+          }
+        ],
+        "counts": {
+          "rows": 2,
+          "gaps": 0,
+          "included": 2,
+          "excepted": 0,
+          "failed": 0,
+          "failedByCause": {
+            "held": 0,
+            "failed": 0,
+            "dependent-omitted": 0,
+            "retained": 0,
+            "no-candidate": 0,
+            "unreviewed-notice": 0,
+            "unreleased": 0,
+            "unmatched": 0,
+            "race-open": 0
+          }
+        },
+        "exceptions": [],
+        "characters": [
+          {
+            "id": "1",
+            "served": true,
+            "failing": [],
+            "unreleased": 0
+          }
+        ]
+      }
+    }
+  }
+}
