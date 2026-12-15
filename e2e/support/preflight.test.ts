@@ -1,9 +1,39 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { runE2EPreflight, validatePreviewBinding } from './preflight';
+import {
+  runE2EPreflight,
+  validateE2ETargets,
+  validatePreviewBinding,
+} from './preflight';
 import { resources, safeEnvironment } from './test-data';
 
 describe('E2E preflight before any writing adapter', () => {
+  it('local runs need no Cloud credential and never forward a stored preview key', () => {
+    expect(
+      validateE2ETargets(
+        { ...safeEnvironment, CONVEX_DEPLOY_KEY: '' },
+        resources,
+        'local',
+      ).previewKey,
+    ).toBe('');
+    expect(
+      validateE2ETargets(safeEnvironment, resources, 'local').previewKey,
+    ).toBe('');
+    expect(() =>
+      validateE2ETargets(
+        { ...safeEnvironment, CONVEX_DEPLOY_KEY: 'prod:main|secret' },
+        resources,
+        'local',
+      ),
+    ).toThrow();
+    expect(() =>
+      validateE2ETargets(
+        { ...safeEnvironment, CONVEX_SELF_HOSTED_URL: 'http://127.0.0.1:3210' },
+        resources,
+        'local',
+      ),
+    ).toThrow();
+  });
   it.each(['pull_request', 'schedule'])(
     'requires the tested commit to match the trusted %s workflow declaration',
     async (event) => {

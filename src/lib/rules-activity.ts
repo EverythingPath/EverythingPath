@@ -1,3 +1,4 @@
+import { activityReviewRequirement } from './weekly-draft-review';
 import { activityRollSpec } from './rules-roll-spec';
 import {
   actionChoiceRolls,
@@ -40,6 +41,7 @@ import {
   getMinimumTreasuryForRank,
 } from './militia-progression-rules';
 import { projectOfficers } from './rules-officers';
+import { CANONICAL_WEEKLY_RULESET_VERSION } from './ruleset-versions';
 import { countManagedTeams, getTeamManagerLimit } from './team-manager-rules';
 import type { CheckUsage } from './rules-checks';
 
@@ -164,6 +166,8 @@ function check(
       },
     ],
   });
+  // Safe cast: `projectChecks` maps each requested check to one projected
+  // check, and exactly one check is requested above.
   const projected = facts.checks[0]!;
   const sources = new Set([
     'rank-focus',
@@ -259,6 +263,8 @@ function check(
         key.startsWith('manager:'),
     ),
   );
+  // Safe cast: the Activity loop pushes this choice's action result before
+  // `resolveChoice` reaches `check`.
   const resolution = result.actionResults.find(
     (entry) => entry.choiceId === choice.choiceId,
   )!;
@@ -374,7 +380,13 @@ function naturalOne(result: ActivityProjection, choice: Choice) {
   const gain = dice(result, choice, 'notoriety');
   if (gain !== null) value(result, choice, 'notoriety', gain);
 }
-function drill(draft: WeeklyDraft, result: ActivityProjection, choice: Choice) {
+/** The week a choice resolves in, with the Ruleset Version it uses. */
+type ActivityWeek = {
+  draft: WeeklyDraft;
+  result: ActivityProjection;
+  rulesetVersion: number;
+};
+function drill({ draft, result, rulesetVersion }: ActivityWeek, choice: Choice) {
   if (
     !spend(
       draft,
@@ -398,8 +410,14 @@ function drill(draft: WeeklyDraft, result: ActivityProjection, choice: Choice) {
     result.outcome.roster,
     result.outcome.characters,
     result.outcome.focus,
+    rulesetVersion,
   );
   result.requirements.push(...officers.requirements);
+  // A commandant's unresolved Hit Dice is part of this Drill's training gain.
+  for (const characterId of officers.unresolvedCommandants)
+    result.requirements.push(
+      `${choice.choiceId}:commandant:${characterId}:unresolved-hit-dice`,
+    );
   const multiplier = Math.max(
     1,
     ...draft.context.queuedEffects.flatMap((effect) =>
@@ -460,6 +478,8 @@ function recruit(
   if (total === null || total < recruitment.dc) return;
   const team = {
     teamId: recruitedTeamId(choice.choiceId),
+    // Safe cast: `definition` was found by matching `choice.teamType`, so the
+    // team type is set.
     teamType: choice.teamType!,
     name: definition.name,
     status: 'active' as const,
@@ -743,11 +763,8 @@ function assignedTeam(
   if (eligible) result.teamUse.usedTeamIds.push(team.teamId);
   return eligible;
 }
-function resolveChoice(
-  draft: WeeklyDraft,
-  result: ActivityProjection,
-  choice: Choice,
-) {
+function resolveChoice(week: ActivityWeek, choice: Choice) {
+  const { draft, result } = week;
   if (
     resolveEventAction(draft, result, choice, {
       dice,
@@ -800,7 +817,7 @@ function resolveChoice(
     case 'dismiss_team':
       return dismiss(draft, result, choice);
     case 'drill_militia':
-      return drill(draft, result, choice);
+      return drill(week, choice);
     case 'recruit_team':
       return recruit(draft, result, choice);
     case 'upgrade_team':
@@ -837,6 +854,8 @@ function drillEligible(
 }
 function consumeBonuses(draft: WeeklyDraft, result: ActivityProjection) {
   for (const bonusId of result.checkUsage.bonusIds) {
+    // Safe cast: `projectChecks` records a bonus in `checkUsage.bonusIds`
+    // only after finding it in `result.outcome.bonuses`.
     const bonus = result.outcome.bonuses.find(
       (bonus) => bonus.bonusId === bonusId,
     )!;
@@ -867,9 +886,12 @@ function requireConsumableTargets(
         );
   }
 }
+// The Ruleset Version decides a commandant's Hit Dice in a Drill
+// (`getEffectiveHitDice`); nothing else in Activity reads it.
 export function projectActivity(
   draft: WeeklyDraft,
   snapshot: UpkeepSnapshot,
+  rulesetVersion = CANONICAL_WEEKLY_RULESET_VERSION,
 ): ActivityProjection {
   const result: ActivityProjection = {
     ready: false,
@@ -931,6 +953,10 @@ export function projectActivity(
       allowanceKnown: officersSettled && isAllowanceKnown(facts),
     });
     if (!choice) continue;
+    if (choice.reviewRequired) {
+      result.requirements.push(activityReviewRequirement(choice.choiceId));
+      continue;
+    }
     if (choice.actionId === 'change_officer_role' && !overAllowance)
       officerChange = choice.choiceId;
     let eligible = true;
@@ -948,7 +974,7 @@ export function projectActivity(
     result.actionResults.push({ choiceId: choice.choiceId, succeeded: null });
     const planStart = result.plan.length;
     const requirementStart = result.requirements.length;
-    resolveChoice(draft, result, choice);
+    resolveChoice({ draft, result, rulesetVersion }, choice);
     finishCovertAction(result, choice, planStart, requirementStart);
   }
   settleOfficerChange();

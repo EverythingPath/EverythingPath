@@ -174,7 +174,11 @@ function findThreatTeam(context: ThreatEventContext) {
     event.targets?.filter((target) => target.kind === 'team') ?? [];
   const team =
     targets.length === 1
-      ? state.roster.teams.find((team) => team.teamId === targets[0]!.teamId)
+      ? state.roster.teams.find(
+          // Safe cast: the `targets.length === 1` branch proves the threatened
+          // team target.
+          (team) => team.teamId === targets[0]!.teamId,
+        )
       : undefined;
   if (!team)
     requireThreatInput(
@@ -300,7 +304,11 @@ function resolveCacheDiscovered(context: ThreatEventContext) {
   const caches = twice
     ? eligible
     : targets.length === 1
-      ? eligible.filter((cache) => cache.cacheId === targets[0]!.cacheId)
+      ? eligible.filter(
+          // Safe cast: the `targets.length === 1` branch proves the sole cache
+          // target.
+          (cache) => cache.cacheId === targets[0]!.cacheId,
+        )
       : [];
   if (!caches.length) {
     requireThreatInput(context, 'cache');
@@ -491,6 +499,8 @@ function resolveRaid(context: ThreatEventContext) {
   const town =
     targets.length === 1
       ? state.settlements.find(
+          // Safe cast: the `targets.length === 1` branch proves the raided
+          // settlement target.
           (town) => town.settlementId === targets[0]!.settlementId,
         )
       : undefined;
@@ -584,9 +594,12 @@ function resolveDiscoveredCache(context: ThreatEventContext, cache: Cache) {
     cacheSecrecyDc(state.rank),
   );
   if (recovered === null) return;
+  // Safe cast: discovered caches come from `state.economy.caches`, so the
+  // economy exists whenever a cache reaches this function.
+  const economy = state.economy!;
   if (
     cache.itemIds.some(
-      (itemId) => !state.economy!.items.some((item) => item.itemId === itemId),
+      (itemId) => !economy.items.some((item) => item.itemId === itemId),
     )
   ) {
     requireThreatInput(context, `cache:${cache.cacheId}:items`);
@@ -602,7 +615,7 @@ function resolveDiscoveredCache(context: ThreatEventContext, cache: Cache) {
     after: structuredClone(cache),
   });
   for (const itemId of cache.itemIds) {
-    const item = state.economy!.items.find((item) => item.itemId === itemId);
+    const item = economy.items.find((item) => item.itemId === itemId);
     if (!item) {
       requireThreatInput(context, `cache:${cache.cacheId}:item:${itemId}`);
       continue;
@@ -653,8 +666,7 @@ function resolveRaidCapture(
       )
     : null;
   if (mitigated && captureRoll === null) return;
-  const captured =
-    chance === RAID_CAPTURE_CHANCE.unmitigated || captureRoll! <= chance;
+  const captured = captureRoll === null || captureRoll <= chance;
   result.plan.push({
     kind: 'event_capture',
     eventId: event.eventId,

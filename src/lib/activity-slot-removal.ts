@@ -23,8 +23,9 @@ export function slotRemovalRejectionFrom(
   const index = draft.activity.slots.findIndex(
     (slot) => slot.slotId === slotId,
   );
-  if (index < 0) return 'unknown_slot';
-  if (draft.activity.slots[index]!.choice) return 'occupied_slot';
+  const slot = draft.activity.slots[index];
+  if (!slot) return 'unknown_slot';
+  if (slot.choice) return 'occupied_slot';
   const position = activity.slots[index];
   if (
     (!upkeep.skipped && !upkeep.ready) ||

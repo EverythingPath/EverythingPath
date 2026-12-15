@@ -1,3 +1,4 @@
+import type { Id } from '@convex/_generated/dataModel';
 import { describe, expect, it } from 'vitest';
 import type { CanonicalRoster } from './canonical-roster';
 import {
@@ -35,7 +36,7 @@ function record(
 ): BoardRecord {
   return {
     ...fact,
-    _id: fact.characterId,
+    _id: fact.characterId as Id<'character'>,
     name,
     kind,
   };
@@ -236,6 +237,68 @@ describe('officerBoard', () => {
     ).toBe("Supports one chosen event's checks");
   });
 
+  it('never reads an unresolved role ability as a score: the holder is Unresolved and adds no partial bonus', () => {
+    // A dormant eidolon: its Strength, Dexterity and Constitution are
+    // partial totals until its sheet can calculate them (#423).
+    const ixa = facts('ixa', {
+      strength: 18,
+      constitution: 18,
+      unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
+    });
+    const companionBoard = (officers: CanonicalRoster['officers']) =>
+      officerBoard({
+        roster: {
+          people: [
+            ...roster([]).people,
+            { characterId: 'ixa', kind: 'npc', hitDice: null },
+          ],
+          teams: [],
+          officers,
+        },
+        characters: [...characters, ixa],
+        names: new Map([...names, ['ixa', 'Ixa']]),
+        focus: 'Loyalty',
+        pending: [],
+      });
+    const unresolved = {
+      characterId: 'ixa',
+      name: 'Ixa',
+      archived: false,
+      counts: false,
+      contribution: 'Unresolved',
+      nonStacking: null,
+    };
+    const alone = companionBoard([
+      { role: 'marshal', characterId: 'ixa' },
+      { role: 'ambassador', characterId: 'ixa' },
+    ]);
+    expect(card(alone, 'marshal')).toMatchObject({
+      vacant: false,
+      effect: 'Security bonus needs Strength',
+      source: null,
+      holders: [unresolved],
+    });
+    expect(card(alone, 'ambassador').effect).toBe(
+      'Loyalty bonus needs Constitution',
+    );
+    // A resolved holder's bonus applies; the unresolved one is not compared.
+    const shared = card(
+      companionBoard([
+        { role: 'marshal', characterId: 'ixa' },
+        { role: 'marshal', characterId: 'grom' },
+      ]),
+      'marshal',
+    );
+    expect(shared).toMatchObject({
+      effect: 'Security +4',
+      source: 'Grom, Wis',
+      holders: [
+        unresolved,
+        { characterId: 'grom', counts: true, contribution: 'Security +4' },
+      ],
+    });
+  });
+
   it('keeps a holder whose record is missing without inventing a contribution', () => {
     const value = roster([{ role: 'marshal', characterId: 'ghost' }]);
     const marshal = card(board(value), 'marshal');
@@ -417,6 +480,31 @@ describe('characterRows', () => {
     expect(over.find((x) => x.characterId === 'grom')!.warnings).toEqual([
       'Grom manages 4 teams; the normal limit is 1.',
     ]);
+  });
+
+  it('reports the scores a companion’s sheet cannot calculate yet', () => {
+    const eidolon = facts('ixa', {
+      level: 0,
+      actualHitDice: null,
+      unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
+    });
+    const companionRows = characterRows({
+      records: [...records, record(eidolon, 'Ixa', 'npc')],
+      roster: {
+        ...value,
+        people: [
+          ...value.people,
+          { characterId: 'ixa', kind: 'npc', hitDice: null },
+        ],
+      },
+      characters: [...characters, eidolon],
+    });
+    const ixa = companionRows.find((x) => x.characterId === 'ixa');
+    expect(ixa).toMatchObject({
+      onRoster: true,
+      unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
+    });
+    expect(row('sera').unresolvedAbilities).toEqual([]);
   });
 
   it('works without a militia: no roster, roles or teams', () => {

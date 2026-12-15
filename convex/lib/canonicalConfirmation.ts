@@ -1,3 +1,5 @@
+import { readSelectedCanonicalMilitiaState } from './selectedCanonicalMilitiaState';
+import { readWeeklyRulesetVersion } from './weeklyRulesetVersion';
 import { ConvexError } from 'convex/values';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { z } from 'zod';
@@ -29,10 +31,7 @@ import { createWeeklyDraft } from '../../src/lib/weekly-draft';
 
 type Key = z.infer<typeof draftKeySchema>;
 async function sourceState(ctx: QueryCtx | MutationCtx, key: Key) {
-  const state = await ctx.db
-    .query('canonicalMilitiaState')
-    .withIndex('by_militiaId', (q) => q.eq('militiaId', key.militiaId))
-    .unique();
+  const state = await readSelectedCanonicalMilitiaState(ctx, key.militiaId);
   if (state?.campaignId !== key.campaignId)
     throw new ConvexError('Canonical source unavailable');
   return state;
@@ -42,8 +41,11 @@ export async function previewDraft(ctx: QueryCtx | MutationCtx, key: Key) {
   if (row.status !== 'open') throw new ConvexError('Draft is closed');
   const state = await sourceState(ctx, key);
   return acceptedWeeklyPreview(
-    weeklyDraftDataSchema.parse(row.draft),
-    militiaSnapshotSchema.parse(state.snapshot),
+    {
+      revision: weeklyDraftDataSchema.parse(row.draft),
+      militiaSnapshot: militiaSnapshotSchema.parse(state.snapshot),
+      rulesetVersion: await readWeeklyRulesetVersion(ctx),
+    },
     state.revision,
   );
 }
@@ -87,11 +89,17 @@ export async function confirmDraft(
   }
   if (row.status !== 'open') throw new ConvexError('Draft is closed');
   const state = await sourceState(ctx, key);
+  // A review under another version refuses, so the GM reviews again. An
+  // exact repeat above returns its record under the version it recorded.
+  const rulesetVersion = await readWeeklyRulesetVersion(ctx);
   let prepared;
   try {
     prepared = prepareWeeklyConfirmation(
-      weeklyDraftDataSchema.parse(row.draft),
-      militiaSnapshotSchema.parse(state.snapshot),
+      {
+        revision: weeklyDraftDataSchema.parse(row.draft),
+        militiaSnapshot: militiaSnapshotSchema.parse(state.snapshot),
+        rulesetVersion,
+      },
       state.revision,
       operation,
     );
@@ -101,7 +109,7 @@ export async function confirmDraft(
     );
   }
   await ctx.db.patch('canonicalMilitiaState', state._id, {
-    revision: state.revision + 1,
+    revision: state.storedRevision + 1,
     snapshot: prepared.after.militiaSnapshot,
   });
   await appendResolutionRecord(ctx, {

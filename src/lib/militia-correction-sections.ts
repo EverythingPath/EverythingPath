@@ -22,6 +22,7 @@ export const MILITIA_SECTIONS = {
   carriedBenefits: 'Carried benefits',
 } as const;
 export type MilitiaSectionKey = keyof typeof MILITIA_SECTIONS;
+// Safe cast: MILITIA_SECTIONS is keyed by exactly the MilitiaSectionKey values.
 export const MILITIA_SECTION_KEYS = Object.keys(
   MILITIA_SECTIONS,
 ) as MilitiaSectionKey[];
@@ -39,6 +40,7 @@ export const MILITIA_ENTRY_LABELS: Record<MilitiaEntryKey, string> = {
 export function parseMilitiaEntry(
   value: string | null | undefined,
 ): MilitiaEntryKey | undefined {
+  // Safe cast: the cast branch only runs when MILITIA_ENTRY_LABELS owns value.
   return value && Object.hasOwn(MILITIA_ENTRY_LABELS, value)
     ? (value as MilitiaEntryKey)
     : undefined;
@@ -141,16 +143,20 @@ export function mergeSection(
   }
   switch (key) {
     case 'values':
+      // Safe cast: the overload ties value to key, here the values section.
       return { ...latest, ...(value as SectionValues['values']) };
     case 'teams':
       return {
         ...latest,
         roster: {
           ...latest.roster,
+          // Safe cast: the overload ties value to key, here the teams section.
           teams: value as SectionValues['teams'],
         },
       };
     case 'settlements':
+      // Safe cast: the overload ties value to key, here the settlements
+      // section.
       return { ...latest, settlements: value as SectionValues['settlements'] };
     case 'characterConditions':
       if (!latest.characterActions && isEmpty(value)) return latest;
@@ -158,10 +164,14 @@ export function mergeSection(
         ...latest,
         characterActions: {
           ...latest.characterActions,
+          // Safe cast: the overload ties value to key, here the
+          // characterConditions section.
           people: value as SectionValues['characterConditions'],
         },
       };
     case 'carriedBenefits': {
+      // Safe cast: the overload ties value to key, here the carriedBenefits
+      // section.
       const benefits = value as SectionValues['carriedBenefits'];
       if (
         !latest.eventBenefits &&

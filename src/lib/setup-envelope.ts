@@ -69,6 +69,8 @@ export function browserSetupStorage(): SetupStorage | null {
   }
 }
 
+// Safe cast: SETUP_SECTIONS is a non-empty literal, so its keys are a non-empty
+// tuple.
 const stepSchema = z.enum(SETUP_STEP_KEYS as [SetupStepKey, ...SetupStepKey[]]);
 const envelopeSchema = z.strictObject({
   version: z.literal(SETUP_ENVELOPE_VERSION),
@@ -174,6 +176,7 @@ function isLeaf(value: unknown) {
   return value === null || typeof value !== 'object';
 }
 function valueAt(root: unknown, path: readonly PropertyKey[]) {
+  // Safe cast: value is a non-null object here; a missing key reads undefined.
   return path.reduce<unknown>(
     (value, key) =>
       value !== null && typeof value === 'object'

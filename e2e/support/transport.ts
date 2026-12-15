@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { convexWebSocketOrigin } from '../../src/lib/local-convex-url';
 
 type Frame = string | Buffer;
 type Fault = {
@@ -120,9 +121,9 @@ export async function controlTransport(page: Page, convexUrl: string) {
     if (fault || hydration)
       throw new Error('Finish the active transport control first');
   }
-  const host = new URL(convexUrl).host;
+  const origin = convexWebSocketOrigin(convexUrl);
   await page.routeWebSocket(
-    (url) => url.protocol === 'wss:' && url.host === host,
+    (url) => url.origin === origin,
     (socket) => {
       const connection = { valid: true };
       if (hydration) failHydration();

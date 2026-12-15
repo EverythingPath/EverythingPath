@@ -28,7 +28,10 @@ const jwks = z.object({
 });
 
 // What the application check needs: the declaration and the secret key.
-export type ClerkTargets = Pick<SafeTargets, 'resources' | 'secretKey'>;
+export type ClerkTargets = {
+  resources: Pick<SafeTargets['resources'], 'clerkHost'>;
+  secretKey: string;
+};
 
 export async function verifyClerkApplication(
   targets: ClerkTargets,

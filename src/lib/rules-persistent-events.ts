@@ -371,6 +371,7 @@ function resolvePersistentDecision(
 export function projectPersistentWeek(
   draft: WeeklyDraft,
   snapshot: UpkeepSnapshot,
+  rulesetVersion?: number,
 ) {
   let mitigatedIds: string[] = [];
   const seen = new Set<string>();
@@ -380,7 +381,7 @@ export function projectPersistentWeek(
     const { upkeep, activity, event, persistent } = projectMitigatedWeek(
       draft,
       snapshot,
-      mitigatedIds,
+      { mitigatedIds, rulesetVersion },
     );
     const next = persistent.plan
       .flatMap((change) =>
@@ -543,7 +544,10 @@ function applyDeferredUpkeepReturns(
 function projectMitigatedWeek(
   draft: WeeklyDraft,
   snapshot: UpkeepSnapshot,
-  mitigatedIds: string[],
+  {
+    mitigatedIds,
+    rulesetVersion,
+  }: { mitigatedIds: string[]; rulesetVersion: number | undefined },
 ) {
   const prepared: WeeklyDraft = {
     ...draft,
@@ -561,6 +565,7 @@ function projectMitigatedWeek(
   const { activity, event } = projectActivityAndEvents(
     prepared,
     upkeep.outcome,
+    rulesetVersion,
   );
   const persistent = projectPersistentEvents(prepared, event);
   persistent.requirements = [

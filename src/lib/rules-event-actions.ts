@@ -96,6 +96,9 @@ export function resolveEventAction(
         entry.outcome.trim(),
     ) ?? null;
   if (choice.actionId === 'covert_action') {
+    // Safe cast: every action but Guarantee Event returned at the `!team`
+    // guard above.
+    const covertTeam = team!;
     if (!choice.mode) {
       required('mode');
       return true;
@@ -113,8 +116,8 @@ export function resolveEventAction(
         kind: 'covert_augmentation',
         choiceId: choice.choiceId,
         targetChoiceId: next,
-        teamId: team!.teamId,
-        bonus: team!.manager?.bonus ?? 0,
+        teamId: covertTeam.teamId,
+        bonus: covertTeam.manager?.bonus ?? 0,
       });
     } else {
       if (!choice.location) required('location');
@@ -123,7 +126,7 @@ export function resolveEventAction(
         result.plan.push({
           kind: 'covert_site',
           choiceId: choice.choiceId,
-          teamId: team!.teamId,
+          teamId: covertTeam.teamId,
           mode: choice.mode,
           location: choice.location,
           availableWeek: draft.week,
@@ -165,6 +168,8 @@ export function finishCovertAction(
   planStart: number,
   requirementStart: number,
 ) {
+  // Safe cast: the Activity loop pushes this choice's action result right
+  // before resolving it and calling this function.
   const resolution = result.actionResults.find(
     (entry) => entry.choiceId === choice.choiceId,
   )!;

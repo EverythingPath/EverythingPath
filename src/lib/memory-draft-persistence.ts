@@ -64,7 +64,10 @@ export function createMemoryDraftAuthority(
     read: async () => observe(),
     async preview() {
       if (closed) throw new DraftRejected('Draft closed');
-      return acceptedWeeklyPreview(current, source, sourceRevision);
+      return acceptedWeeklyPreview(
+        { revision: current, militiaSnapshot: source },
+        sourceRevision,
+      );
     },
     async confirm(input) {
       const operation = confirmationOperationSchema.parse(input);
@@ -75,8 +78,7 @@ export function createMemoryDraftAuthority(
       }
       if (closed) throw new DraftRejected('Draft closed');
       const prepared = prepareWeeklyConfirmation(
-        current,
-        source,
+        { revision: current, militiaSnapshot: source },
         sourceRevision,
         operation,
       );

@@ -41,6 +41,8 @@ type Adapter<K extends RestorableKind> = {
 // team's name, type and condition; an item's value, weight and location; a
 // cache's class, status and security), and the form reports them as
 // required.
+// Safe cast: unentered facts stay undefined until the player enters them; the
+// form requires them.
 const unset = undefined as never;
 const adapters: { [K in RestorableKind]: Adapter<K> } = {
   team: {
@@ -107,6 +109,7 @@ const adapters: { [K in RestorableKind]: Adapter<K> } = {
         .map((id) => ({ kind: 'item', id })),
   },
 };
+// Safe cast: adapters is keyed by every RestorableKind.
 const kinds = Object.keys(adapters) as RestorableKind[];
 
 const isRestorable = (kind: string): kind is RestorableKind => kind in adapters;
@@ -137,6 +140,8 @@ function remember<K extends RestorableKind>(
   previous: ReadonlyMap<string, Rows[K]>,
   snapshot: Snapshot,
 ) {
+  // Safe cast: adapters maps each kind to its own adapter; TypeScript cannot
+  // correlate the generic index.
   const adapter = adapters[kind] as Adapter<K>;
   const next = new Map(previous);
   for (const row of adapter.rows(snapshot))
@@ -187,6 +192,8 @@ export function missingOfKind<K extends RestorableKind>(
 }
 
 function prerequisitesOf(identity: MissingIdentity, snapshot: Snapshot) {
+  // Safe cast: adapters maps each kind to its own adapter; TypeScript cannot
+  // correlate the union index.
   const adapter = adapters[identity.kind] as Adapter<RestorableKind>;
   return identity.captured && adapter.prerequisites
     ? adapter.prerequisites(identity.captured, snapshot)
@@ -210,6 +217,7 @@ export function missingIdentities(
     const key = `${kind}:${id}`;
     const existing = found.get(key);
     if (existing) return existing;
+    // Safe cast: kind and captured come from the same RestorableKind.
     const created = {
       kind,
       id,
@@ -242,7 +250,10 @@ export function missingIdentities(
 export function restoredRow<K extends RestorableKind>(
   missing: MissingIdentity<K>,
 ): Rows[K] {
+  // Safe cast: MissingIdentity<K> distributes, so its kind is K.
   const adapter: Adapter<K> = adapters[missing.kind as K];
+  // Safe cast: MissingIdentity<K> distributes, so its captured rows are
+  // Rows[K].
   return (missing.captured as Rows[K] | null) ?? adapter.blank(missing.id);
 }
 
@@ -252,6 +263,8 @@ export function holdsIdentity(
   rows: readonly RestorableRow[],
   id: string,
 ) {
+  // Safe cast: each adapter identifies only rows of its own kind, which these
+  // rows are.
   const identity = adapters[kind].identity as (row: RestorableRow) => string;
   return rows.some((row) => identity(row) === id);
 }

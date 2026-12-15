@@ -25,17 +25,36 @@ import {
   savePrivate,
   type Run,
 } from './process';
-import { sanitizeLog, sanitizeTrace } from './artifacts';
-import { caseAttempt, claimCaseKey } from './case-attempt';
+import { retryTraceOptions, sanitizeTrace } from './artifacts';
+import {
+  captureScreenshot,
+  observeServerState,
+  recordPageEvidence,
+} from './failure-evidence';
+import {
+  caseAttempt,
+  claimCaseKey,
+  clearLeftoverCase,
+  describeResetFailure,
+  handleCleanupFailure,
+  retryCleanup,
+} from './case-attempt';
 import { refreshSessionToken } from './session-token';
 
 export type Fixture = {
   scope: FixtureScope;
+  /**
+   * The scope plus the campaign the reset created, for the case's own
+   * fixture operations after the reset (`expectedCampaignId`, #754).
+   */
+  caseScope: FixtureScope & { expectedCampaignId: string };
   // The campaign the automatic reset just created, so a journey never resets
   // the case again only to learn it.
   campaignId: z.infer<typeof draftKeySchema.shape.campaignId>;
   campaignName: string;
   inspect: () => Promise<unknown>;
+  /** Record, once, the server's view of a failed attempt's case. */
+  observeServer: () => Promise<void>;
 };
 type Players = { gm: Page; player: Page; outsider: Page };
 
@@ -47,31 +66,30 @@ async function closeWithEvidence(
   info: TestInfo,
 ) {
   try {
-    if (info.status !== info.expectedStatus) {
-      for (const [index, page] of context.pages().entries()) {
-        if (page.url().startsWith(`${run.baseURL}/campaigns`)) {
-          const visible = await page
-            .locator(
-              'h1, [role=region], [role=group], [role=dialog], [role=alert]',
-            )
-            .allTextContents()
-            .catch(() => []);
-          info.annotations.push({
-            type: 'observation',
-            description: sanitizeLog(
-              `${role}: last visible state: ${visible.join(' ') || 'no domain state visible'}`,
-            ).slice(0, 12000),
-          });
+    // Every role's page, wherever it is: run 2 kept only the watching
+    // member's, so the owner's failing sheet could not be seen (#729). The
+    // server's view comes first, so a stalled page can't cost it.
+    if (info.status !== info.expectedStatus)
+      await recordPageEvidence({
+        role,
+        pages: context.pages(),
+        baseURL: run.baseURL,
+        observeServer: ownedCase.observeServer,
+        annotate: (description) =>
+          info.annotations.push({ type: 'observation', description }),
+        savePage: async (index, page) => {
+          const screenshot = await captureScreenshot(page);
+          if (!screenshot) return false;
           await savePrivate(
             join(
               run.artifactDirectory,
               `${info.project.name}-${ownedCase.scope.caseKey}-${info.retry}-${role}-${index}.png`,
             ),
-            await page.screenshot({ fullPage: true }),
+            screenshot,
           );
-        }
-      }
-    }
+          return true;
+        },
+      });
     if (info.retry === 1) {
       const raw = join(
         run.privateDirectory,
@@ -131,6 +149,7 @@ async function useOwnedCase(
   testCases: (CaseKey | undefined)[],
   use: (fixture: Fixture) => Promise<void>,
   info: TestInfo,
+  familiarDemo = false,
 ) {
   const run = await loadRun();
   // Playwright never runs two workers with the same parallelIndex at once, so
@@ -144,7 +163,8 @@ async function useOwnedCase(
     version: FIXTURE_VERSION,
     workerKey: worker.key,
     caseKey,
-    token: worker.cases[caseKey],
+    session: run.fixture!.session,
+    token: worker.capability,
   };
   // This auto fixture runs for every attempt, including replacement retry
   // workers. Context fixtures explicitly depend on it below. Ownership is per
@@ -155,44 +175,90 @@ async function useOwnedCase(
     caseKey,
     info.testId,
   );
+  const cohort = {
+    privateDirectory: run.privateDirectory,
+    workerKey: worker.key,
+  };
   await caseAttempt(
-    async () =>
-      resetResult.parse(
-        await fixtureCall(run, 'resetCase', {
-          ...scope,
-          now: 1_700_000_000_000,
-        }),
-      ),
-    ({ campaignId }) =>
-      use({
-        scope,
-        campaignId,
-        campaignName: `E2E ${fixtureCatalog[caseKey].campaign}`,
-        inspect: () => fixtureCall(run, 'inspectCase', scope),
-      }),
     async () => {
-      await fixtureCall(run, 'cleanupCase', scope);
+      const reset = await fixtureCall(run, 'resetCase', {
+        ...scope,
+        now: 1_700_000_000_000,
+        familiarDemo,
+      }).catch(async (error: unknown) => {
+        throw await describeResetFailure({ error, ...cohort });
+      });
+      await clearLeftoverCase({ ...cohort, caseKey });
+      return resetResult.parse(reset);
     },
-    () => {
-      process.stderr.write(
-        'E2E case cleanup failed; other tests in its cohort fail the isolation check until the case is reset.\n',
-      );
+    async ({ campaignId }) => {
+      // The reset's campaign rides along on the harness's own inspections
+      // and cleanup: a cohort capability no longer tells cases apart (#754).
+      const caseScope = { ...scope, expectedCampaignId: campaignId };
+      let serverObserved: Promise<void> | undefined;
+      const observeServer = () =>
+        (serverObserved ??= observeServerState({
+          caseKey,
+          failed: info.status !== info.expectedStatus,
+          inspect: () => fixtureCall(run, 'inspectMoves', caseScope),
+        }).then((description) => {
+          if (description)
+            info.annotations.push({ type: 'observation', description });
+        }));
+      try {
+        await use({
+          scope,
+          caseScope,
+          campaignId,
+          campaignName: `E2E ${fixtureCatalog[caseKey].campaign}`,
+          inspect: () => fixtureCall(run, 'inspectCase', caseScope),
+          observeServer,
+        });
+      } finally {
+        // Before cleanup removes it, if no page has recorded it already.
+        await observeServer();
+      }
     },
+    ({ campaignId }) =>
+      retryCleanup({
+        cleanup: async () => {
+          await fixtureCall(run, 'cleanupCase', {
+            ...scope,
+            expectedCampaignId: campaignId,
+          });
+        },
+        stopAt: run.browserStopAt ?? Number.POSITIVE_INFINITY,
+      }),
+    (error) =>
+      handleCleanupFailure({
+        error,
+        scope,
+        warn: (line) => process.stderr.write(line),
+        privateDirectory: run.privateDirectory,
+      }),
   );
 }
 
 export const test = base.extend<{
   caseKey: CaseKey;
+  familiarDemo: boolean;
   ownedCase: Fixture;
   comparisonCaseKey: CaseKey | undefined;
   comparisonCase: Fixture | undefined;
   players: Players;
 }>({
   caseKey: ['smoke', { option: true }],
+  familiarDemo: [false, { option: true }],
   comparisonCaseKey: [undefined, { option: true }],
   ownedCase: [
-    async ({ caseKey, comparisonCaseKey }, use, info) => {
-      await useOwnedCase(caseKey, [caseKey, comparisonCaseKey], use, info);
+    async ({ caseKey, comparisonCaseKey, familiarDemo }, use, info) => {
+      await useOwnedCase(
+        caseKey,
+        [caseKey, comparisonCaseKey],
+        use,
+        info,
+        familiarDemo,
+      );
     },
     { auto: true },
   ],
@@ -226,12 +292,7 @@ export const test = base.extend<{
       'gm',
       { viewport, hasTouch, isMobile },
     );
-    if (info.retry === 1)
-      await context.tracing.start({
-        screenshots: true,
-        snapshots: false,
-        sources: false,
-      });
+    if (info.retry === 1) await context.tracing.start(retryTraceOptions);
     try {
       await use(context);
     } finally {
@@ -256,12 +317,7 @@ export const test = base.extend<{
           { viewport, hasTouch, isMobile },
         );
         contexts.push({ role, context });
-        if (info.retry === 1)
-          await context.tracing.start({
-            screenshots: true,
-            snapshots: false,
-            sources: false,
-          });
+        if (info.retry === 1) await context.tracing.start(retryTraceOptions);
         pages[role] = await context.newPage();
       }
       await use(pages);

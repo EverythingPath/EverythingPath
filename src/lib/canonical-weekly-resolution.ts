@@ -1,3 +1,4 @@
+import { draftSourceReviewRequirements } from './weekly-draft-review';
 import {
   projectPersistentWeek,
   preparePersistentSuccessor,
@@ -60,15 +61,25 @@ export type CanonicalResolutionPreview = {
   finalPlan: CanonicalResolutionPlan | null;
 };
 
-export function projectWeeklyDraft(input: {
+const resolutionVersion = (requested: number | undefined) =>
+  requested ?? CANONICAL_WEEKLY_RULESET_VERSION;
+// `rulesetVersion` is the version the deployment resolves under: the server
+// chooses it (`convex/lib/weeklyRulesetVersion.ts`) and the preview records
+// it. It is not part of the reviewed source, so its key does not change.
+export function projectWeeklyDraft({
+  rulesetVersion: requested,
+  ...input
+}: {
   revision: WeeklyDraft;
   militiaSnapshot: UpkeepSnapshot;
+  rulesetVersion?: number;
 }): CanonicalResolutionPreview {
+  const rulesetVersion = resolutionVersion(requested);
   const parsed = reviewedWeeklySourceSchema.safeParse(input);
   if (!parsed.success)
     return {
       status: 'incomplete',
-      rulesetVersion: CANONICAL_WEEKLY_RULESET_VERSION,
+      rulesetVersion,
       sourceKey: '',
       source: null,
       requirements: parsed.error.issues.map(
@@ -83,13 +94,18 @@ export function projectWeeklyDraft(input: {
     };
   const source = parsed.data;
   const draft = weeklyDraftSchema.parse(source.revision);
-  const phases = projectPersistentWeek(draft, source.militiaSnapshot);
+  const phases = projectPersistentWeek(
+    draft,
+    source.militiaSnapshot,
+    rulesetVersion,
+  );
   const requirements = draftReferenceRequirements(
     draft,
     source.militiaSnapshot,
     phases.persistent.outcome,
   );
   requirements.push(
+    ...draftSourceReviewRequirements(draft),
     ...phases.upkeep.requirements,
     ...phases.activity.requirements,
     ...phases.event.requirements,
@@ -147,7 +163,7 @@ export function projectWeeklyDraft(input: {
   const ready = phases.ready && prepared !== null && requirements.length === 0;
   return {
     status: ready ? 'ready' : 'incomplete',
-    rulesetVersion: CANONICAL_WEEKLY_RULESET_VERSION,
+    rulesetVersion,
     sourceKey: weeklySourceKey(source),
     source,
     requirements: [...new Set(requirements)],
@@ -267,11 +283,10 @@ export function prepareCanonicalResolutionRecord(
   result: ReturnType<typeof resolveCanonicalWeeklyDraft>,
   recordId: string,
 ) {
-  const artifact = (data: unknown) =>
-    resolutionArtifactSchema.parse({
-      formatVersion: 2,
-      data: JSON.parse(JSON.stringify(data)) as unknown,
-    });
+  const artifact = (data: unknown) => {
+    const copy: unknown = JSON.parse(JSON.stringify(data));
+    return resolutionArtifactSchema.parse({ formatVersion: 2, data: copy });
+  };
   return canonicalResolutionRecordSchema.parse({
     recordId,
     provenance: 'confirmation',
@@ -283,6 +298,8 @@ export function prepareCanonicalResolutionRecord(
     finalOutcome: artifact(result.finalPlan.after),
     adjudication: result.finalPlan.effects.adjudication,
     warnings: result.warnings.map((message) => ({
+      // Safe cast: `split` always returns at least one element, even when the
+      // message has no `:`.
       code: message.split(':')[0]!,
       message,
     })),

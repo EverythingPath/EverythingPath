@@ -206,6 +206,8 @@ function check(
     ],
   });
   result.checkUsage = facts.checkUsage;
+  // Safe cast: `projectChecks` maps each requested check to one projected
+  // check, and this Upkeep check is the only one requested.
   const projected = facts.checks[0]!;
   applyEnteredModifiers(draft, state, raw, projected);
   result.checks.push(projected);
@@ -350,6 +352,7 @@ function lowerReputation(draft: WeeklyDraft, result: UpkeepProjection) {
   }
   const before = settlement.reputation;
   const index = REPUTATION_LEVELS.indexOf(before);
+  // Safe cast: `index > 1` keeps `index - 1` within the reputation levels.
   const after = index > 1 ? REPUTATION_LEVELS[index - 1]! : before;
   settlement.reputation = after;
   result.plan.push({
@@ -628,6 +631,8 @@ export function projectUpkeep(
     transfers(draft, result);
   }
   for (const bonusId of result.checkUsage.bonusIds) {
+    // Safe cast: `projectChecks` records only bonuses it found in the
+    // snapshot, and `result.outcome.bonuses` copies every snapshot bonus.
     const bonus = result.outcome.bonuses.find(
       (bonus) => bonus.bonusId === bonusId,
     )!;
