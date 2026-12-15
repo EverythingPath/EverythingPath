@@ -1023,9 +1023,9 @@ test('every relationship writer honors maintenance and epoch under either Charac
     writeEpoch: 1,
   });
   expect(
-    (
-      await owner.query(api.companionRelationships.list, { characterId })
-    ).find((row) => row.relationshipId === relationshipId),
+    (await owner.query(api.companionRelationships.list, { characterId })).find(
+      (row) => row.relationshipId === relationshipId,
+    ),
   ).toMatchObject({ status: 'interrupted' });
 });
 
