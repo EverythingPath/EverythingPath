@@ -166,10 +166,11 @@ export async function discover(t: ReleaseTest, releaseNumber = 1) {
   const runId = await t.mutation(internal.catalogReleaseImpact.start, {
     releaseNumber,
   });
-  for (let step = 0; step < 100; step++)
+  // The largest fixture compares two releases of 2,000 spells.
+  for (let step = 0; step < 1_400; step++)
     if (await t.mutation(internal.catalogReleaseImpact.discover, { runId }))
-      break;
-  return runId;
+      return runId;
+  throw new Error(`Release ${releaseNumber} discovery did not finish`);
 }
 
 /** Reconciles one Character and seals the run. */

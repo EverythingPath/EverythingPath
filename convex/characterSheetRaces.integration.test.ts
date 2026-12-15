@@ -1,10 +1,9 @@
 // @vitest-environment edge-runtime
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
-import { convexTest } from 'convex-test';
 import { TransactionMetricsTracker } from 'convex-test/dist/transactionMetrics.js';
 import { expect, test } from 'vitest';
 import { api } from './_generated/api';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 import type { Id } from './_generated/dataModel';
 import { seedAcceptedCampaign } from './lib/acceptedCampaignFixture';
 import {
@@ -1023,42 +1022,12 @@ test('racial progression edits preserve the custom copy and prune warnings while
 });
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [name, orgId] of [
-      ['owner', 'org'],
-      ['member', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${name}`,
-        orgIds: [{ orgId, role: 'member' }],
-        characterSheetDemo: true,
-      });
-    return ctx.db.insert('campaign', {
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(modules, {
       name: 'Races',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'races',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'races',
-        campaignKey: 'races',
-      },
+      namespace: 'races',
+      demo: true,
     });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Vessa',
-    kind: 'pc',
-    operationId: 'create',
-  });
   const scope = { organizationId: 'org', campaignId, characterId };
   const catalog = await t.run(async (ctx) => {
     const human = await ctx.db.insert('catalogEntry', {

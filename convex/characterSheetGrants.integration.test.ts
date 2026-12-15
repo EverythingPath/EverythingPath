@@ -1,49 +1,15 @@
 // @vitest-environment edge-runtime
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { api } from './_generated/api';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 import { expectWriteGateAdmits } from '../tests/write-gate-admission';
 
 const modules = import.meta.glob('./**/*.ts');
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [name, orgId] of [
-      ['owner', 'org'],
-      ['member', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${name}`,
-        orgIds: [{ orgId, role: 'member' }],
-      });
-    return ctx.db.insert('campaign', {
-      name: 'Grant fixture',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'grants',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'grants',
-        campaignKey: 'grants',
-      },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Vessa',
-    kind: 'pc',
-    operationId: 'create',
-  });
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(modules, { name: 'Grant fixture', namespace: 'grants' });
   const scope = { organizationId: 'org', campaignId, characterId };
   const before = withSheetCatalog(
     await owner.query(api.characterSheet.read, scope),

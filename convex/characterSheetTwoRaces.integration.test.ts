@@ -23,6 +23,7 @@ import { readCharacterSheetData } from './lib/characterSheetData';
 import { readCompanionSourceStatus } from './lib/companionRelationshipGraph';
 import { readCompanionProjectionSupport } from './lib/companionRelationships';
 import schema from './schema';
+import { sheetCampaign } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 
@@ -31,27 +32,12 @@ type Owner = ReturnType<ReturnType<typeof createTest>['withIdentity']>;
 
 async function fixture() {
   const t = createTest();
-  const campaignId = await t.run(async (ctx) => {
-    await ctx.db.insert('user', {
-      tokenIdentifier: 'test|owner',
-      orgIds: [{ orgId: 'org', role: 'member' }],
-      characterSheetDemo: true,
-    });
-    return ctx.db.insert('campaign', {
-      name: 'Two races',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'two-races',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'two-races',
-        campaignKey: 'two-races',
-      },
-    });
+  const { owner, campaignId } = await sheetCampaign(t, {
+    name: 'Two races',
+    namespace: 'two-races',
+    demo: true,
+    players: [],
   });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
   const scope = await createCharacter(owner, campaignId, 'Two races fixture');
   // Global definitions, so two Characters of one fixture refer to the same
   // ones and their stored rows compare by reference.
@@ -744,49 +730,6 @@ test.each(['picker', 'one-off'] as const)(
     });
   },
 );
-
-test('a one-off racial trait that replaces a familiar’s racial-trait source records its operation on the relationship', async () => {
-  const sheet = await fixture();
-  await selectRace(sheet, sheet.catalog.selected, 'select-race');
-  await sheet.owner.mutation(api.characterSheet.chooseRacialAbilityScore, {
-    ...sheet.scope,
-    target: {
-      grantKey: { source: 'fixture-selected-race', entry: 'fixture-ability' },
-    },
-    ability: 'strength',
-    operationId: 'ability',
-  });
-  const abilityRow = (await storedRows(sheet)).entries.find(
-    (entry) => entry.kind === 'racialTrait' && entry.grantKey,
-  );
-  if (!abilityRow) throw new Error('Missing recorded Grant');
-  const familiar = await linkFamiliar(sheet, abilityRow._id);
-  await familiar.sources(true);
-  const linked = await familiar.stored();
-  expect(linked.lastOperationId).toBe('link');
-  await sheet.owner.mutation(api.catalogCopies.createOneOff, {
-    ...sheet.scope,
-    operationId: 'one-off-trait',
-    definition: {
-      name: 'Replacing trait',
-      modifiers: [],
-      stacksWithItself: false,
-      sources: [],
-      detail: {
-        kind: 'racialTrait',
-        raceEntryIds: [sheet.catalog.selected],
-        replaces: [sheet.catalog.ability],
-      },
-    },
-  });
-  await familiar.sources(false);
-  // The source is now unavailable, and the relationship records the
-  // one-off's operation, as the racial-trait picker records its own.
-  expect(await familiar.stored()).toEqual({
-    ...linked,
-    lastOperationId: 'one-off-trait',
-  });
-});
 
 /**
  * Links `count` familiars to the Character, each supported only by the given

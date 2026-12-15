@@ -1952,99 +1952,93 @@ test('selected fixture reads fail closed if ordinary data is introduced outside 
   );
 });
 
-test('a release with thousands of unchanged Spells activates when only one Spell changes', async () => {
-  const { t, scope } = await fixture();
-  const rows: ReleaseRow[] = Array.from({ length: 2000 }, (_, index) => ({
-    kind: 'definition',
-    key: `pf1/Scale${index}`,
-    payload: {
-      externalKey: `pf1/Scale${index}`,
-      upstreamKey: `pf1/Scale${index}`,
-      pack: 'spells',
-      name: `Scale ${index}`,
-      detail: {
-        kind: 'spell',
-        levels: { wizard: 1 },
-        grantedLevels: {},
-        school: 'evocation',
-        subschools: [],
-        descriptors: [],
-      },
-      description: '',
-      sources: [],
-      modifiers: [],
-      unsupported: [],
-    },
-  }));
-  await t.run(async (ctx) => {
-    for (const row of rows)
-      await ctx.db.insert('catalogEntry', {
-        scope: 'global',
-        stacksWithItself: false,
-        ruleIdentity: row.key,
-        name: row.key,
-        description: '',
-        sources: [],
-        modifiers: [],
+test.each(['global', 'character'] as const)(
+  'activate 2,000 %s spells on first import or a one-spell revision',
+  async (scopeKind) => {
+    const revision = scopeKind === 'global';
+    const releaseNumber = revision ? 2 : 1;
+    const { t, scope } = await fixture();
+    const rows: ReleaseRow[] = Array.from({ length: 2000 }, (_, index) => ({
+      kind: 'definition',
+      key: `pf1/Scale${index}`,
+      payload: {
+        externalKey: `pf1/Scale${index}`,
+        upstreamKey: `pf1/Scale${index}`,
+        pack: 'spells',
+        name: `Scale ${index}`,
         detail: {
           kind: 'spell',
           levels: { wizard: 1 },
+          grantedLevels: {},
           school: 'evocation',
-          description: '',
+          subschools: [],
+          descriptors: [],
         },
-      });
-  });
-  const artifact = await prepare(t, rows);
-  await t.run(async (ctx) => {
-    const release = await ctx.db
-      .query('catalogRelease')
-      .withIndex('by_releaseNumber', (q) => q.eq('releaseNumber', 1))
-      .unique();
-    if (!release) throw new Error('Missing base release');
-    await ctx.db.insert('catalogReleaseControl', {
-      key: 'global',
-      releaseId: release._id,
-      releaseNumber: 1,
-      schemaIdentity: catalogRuntimeCompatibility.schema,
-      calculationIdentity: catalogRuntimeCompatibility.calculation,
+        description: '',
+        sources: [],
+        modifiers: [],
+        unsupported: [],
+      },
+    }));
+    await t.run(async (ctx) => {
+      for (const [index, row] of rows.entries())
+        await ctx.db.insert('catalogEntry', {
+          scope: scopeKind,
+          ...(!revision && {
+            characterId: scope.characterId,
+            importedSpell: true,
+            browseOnly: true,
+          }),
+          stacksWithItself: false,
+          ruleIdentity: row.key,
+          name: revision ? row.key : 'Scale ' + index,
+          description: '',
+          sources: [],
+          modifiers: [],
+          detail: {
+            kind: 'spell',
+            levels: { wizard: 1 },
+            school: 'evocation',
+            description: '',
+          },
+        });
     });
-  });
-  const changed = rows.map((row) =>
-    row.key === 'pf1/Scale0' && isObject(row.payload)
-      ? { ...row, payload: { ...row.payload, name: 'Changed Scale' } }
-      : row,
-  );
-  await prepare(t, changed, 2, {
-    releaseNumber: 1,
-    artifactFingerprint: artifact.manifest.artifactFingerprint,
-  });
-  const runId = await t.mutation(internal.catalogReleaseImpact.start, {
-    releaseNumber: 2,
-  });
-  for (let step = 0; step < 1400; step++)
-    if (await t.mutation(internal.catalogReleaseImpact.discover, { runId }))
-      break;
-  const evaluation = await t.query(internal.catalogReleaseImpact.evaluate, {
-    runId,
-    characterId: scope.characterId,
-  });
-  expect(
-    await t.mutation(internal.catalogReleaseImpact.complete, {
-      runId,
-      characterId: scope.characterId,
-      evaluation,
-    }),
-  ).toBe(true);
-  expect(
-    await t.mutation(internal.catalogReleaseImpact.finish, { runId }),
-  ).toBe(true);
-  expect(
-    await t.mutation(
-      internal.catalogReleaseActivation.activate,
-      activationArgs(runId, 2),
-    ),
-  ).toMatchObject({ releaseNumber: 2 });
-}, 180_000);
+    const artifact = await prepare(t, rows);
+    if (revision) {
+      await t.run(async (ctx) => {
+        const release = await ctx.db
+          .query('catalogRelease')
+          .withIndex('by_releaseNumber', (q) => q.eq('releaseNumber', 1))
+          .unique();
+        if (!release) throw new Error('Missing base release');
+        await ctx.db.insert('catalogReleaseControl', {
+          key: 'global',
+          releaseId: release._id,
+          releaseNumber: 1,
+          schemaIdentity: catalogRuntimeCompatibility.schema,
+          calculationIdentity: catalogRuntimeCompatibility.calculation,
+        });
+      });
+      const changed = rows.map((row) =>
+        row.key === 'pf1/Scale0' && isObject(row.payload)
+          ? { ...row, payload: { ...row.payload, name: 'Changed Scale' } }
+          : row,
+      );
+      await prepare(t, changed, 2, {
+        releaseNumber: 1,
+        artifactFingerprint: artifact.manifest.artifactFingerprint,
+      });
+    }
+    const runId = await reconcile(t, scope.characterId, releaseNumber);
+    expect(
+      await t.mutation(
+        internal.catalogReleaseActivation.activate,
+        activationArgs(runId, releaseNumber),
+      ),
+    ).toMatchObject({ releaseNumber });
+  },
+  180_000,
+);
 
 test('selected release rows consume the same sheet read budget as copied definitions', async () => {
   const { t, scope } = await fixture();
@@ -2176,77 +2170,3 @@ test('retained metadata rejects mismatched identity before adapting the definiti
     ),
   });
 });
-
-test('the first release activates thousands of unchanged private imported Spells', async () => {
-  const { t, scope } = await fixture();
-  const rows: ReleaseRow[] = Array.from({ length: 2000 }, (_, index) => ({
-    kind: 'definition',
-    key: `pf1/PrivateScale${index}`,
-    payload: {
-      externalKey: `pf1/PrivateScale${index}`,
-      upstreamKey: `pf1/PrivateScale${index}`,
-      pack: 'spells',
-      name: `Private Scale ${index}`,
-      detail: {
-        kind: 'spell',
-        levels: { wizard: 1 },
-        grantedLevels: {},
-        school: 'evocation',
-        subschools: [],
-        descriptors: [],
-      },
-      description: '',
-      sources: [],
-      modifiers: [],
-      unsupported: [],
-    },
-  }));
-  await t.run(async (ctx) => {
-    for (const [index, row] of rows.entries())
-      await ctx.db.insert('catalogEntry', {
-        scope: 'character',
-        characterId: scope.characterId,
-        importedSpell: true,
-        browseOnly: true,
-        ruleIdentity: row.key,
-        name: `Private Scale ${index}`,
-        description: '',
-        stacksWithItself: false,
-        sources: [],
-        modifiers: [],
-        detail: {
-          kind: 'spell',
-          levels: { wizard: 1 },
-          school: 'evocation',
-          description: '',
-        },
-      });
-  });
-  await prepare(t, rows);
-  const runId = await t.mutation(internal.catalogReleaseImpact.start, {
-    releaseNumber: 1,
-  });
-  for (let step = 0; step < 800; step++)
-    if (await t.mutation(internal.catalogReleaseImpact.discover, { runId }))
-      break;
-  const evaluation = await t.query(internal.catalogReleaseImpact.evaluate, {
-    runId,
-    characterId: scope.characterId,
-  });
-  expect(
-    await t.mutation(internal.catalogReleaseImpact.complete, {
-      runId,
-      characterId: scope.characterId,
-      evaluation,
-    }),
-  ).toBe(true);
-  expect(
-    await t.mutation(internal.catalogReleaseImpact.finish, { runId }),
-  ).toBe(true);
-  expect(
-    await t.mutation(
-      internal.catalogReleaseActivation.activate,
-      activationArgs(runId),
-    ),
-  ).toMatchObject({ releaseNumber: 1 });
-}, 180_000);

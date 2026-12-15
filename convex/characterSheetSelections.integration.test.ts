@@ -1,11 +1,10 @@
 // @vitest-environment edge-runtime
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { prerequisiteLabel } from '../src/lib/character-sheet-prerequisite-evaluation';
 import { api } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 import { expectWriteGateAdmits } from '../tests/write-gate-admission';
 import { holdScheduledFunctions } from '../tests/catalog-copy-turns';
 
@@ -80,42 +79,12 @@ test('ranged feats use ordinary slots without implying prerequisite feats and re
 });
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [name, orgId] of [
-      ['owner', 'org'],
-      ['member', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${name}`,
-        orgIds: [{ orgId, role: 'member' }],
-        characterSheetDemo: true,
-      });
-    return ctx.db.insert('campaign', {
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(modules, {
       name: 'Selections',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'selections',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'selections',
-        campaignKey: 'selections',
-      },
+      namespace: 'selections',
+      demo: true,
     });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Vessa',
-    kind: 'pc',
-    operationId: 'create',
-  });
   const scope = { organizationId: 'org', campaignId, characterId };
   const catalog = await t.run(async (ctx) => {
     const feat = await ctx.db.insert('catalogEntry', {

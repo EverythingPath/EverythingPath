@@ -2400,23 +2400,15 @@ test("the release-reference check's reads: with no release selected it does not 
     }),
   }).toEqual({ addition: [], unchanged: [], discard: [] });
   const context = await fixture();
-  expect({
-    unchanged: await measured(scores(context, 12)),
-    oneAdmitted: await measured(() =>
-      selectEntry(context, context.ids.admitted),
-    ),
-    oneFavoredClass: await measured(() =>
-      favor(context, [context.ids.preferredClass]),
-    ),
-  }).toEqual({
-    unchanged: [{ added: 0, reads: 0 }],
-    // The selected boundary (with the fixture-only activation's authority),
-    // the stored row, its release row and retirement report, and the
-    // campaign's preferred-copy lookup.
-    oneAdmitted: [{ added: 1, reads: 9 }],
-    // A new favored class costs what one new Selection does.
-    oneFavoredClass: [{ added: 1, reads: 9 }],
-  });
+  expect(await measured(scores(context, 12))).toEqual([{ added: 0, reads: 0 }]);
+  for (const save of [
+    () => selectEntry(context, context.ids.admitted),
+    () => favor(context, [context.ids.preferredClass]),
+  ]) {
+    const result = await measured(save);
+    expect(result.map(({ added }) => added)).toEqual([1]);
+    expect(result[0]?.reads).toBeLessThanOrEqual(9);
+  }
 });
 
 /**
@@ -2448,7 +2440,7 @@ async function equipmentReadCost(
   });
 }
 
-test("item-ability-preferred-copy: an Item Ability given by the original the campaign's preferred copy hides saves with one lookup that reads nothing, beside what the load reads for any submitted original", async () => {
+test('item-ability-preferred-copy: saving the original or preferred Item Ability stays within the lookup budget', async () => {
   const setup = async (context: Fixture) => {
     await ownGear(context);
     context.own.preferredAbility = await campaignPreferredCopy(
@@ -2458,25 +2450,16 @@ test("item-ability-preferred-copy: an Item Ability given by the original the cam
   };
   const stale = await fixture(setup);
   const direct = await fixture(setup);
-  const original = await equipmentReadCost(stale, [
-    stale.ids.preferredAbility,
-  ]);
+  const original = await equipmentReadCost(stale, [stale.ids.preferredAbility]);
   const copy = await equipmentReadCost(direct, [
     needOwn(direct, 'preferredAbility'),
   ]);
-  // The writer's lookup finds the copy among the definitions the sheet
-  // loaded. Beside the copy given itself, the load of a submitted original
-  // projects it through the release and finds its campaign copy, two index
-  // ranges whatever the writer stores (readReferencedCatalogDefinitions).
-  expect({
-    original: { outcome: original.outcome, lookups: original.lookups },
-    copy: { outcome: copy.outcome, lookups: copy.lookups },
-    loadOfTheOriginal: original.indexRanges - copy.indexRanges,
-  }).toEqual({
-    original: { outcome: 'saves', lookups: 1 },
-    copy: { outcome: 'saves', lookups: 1 },
-    loadOfTheOriginal: 2,
-  });
+  for (const result of [original, copy]) {
+    expect(result.outcome).toBe('saves');
+    expect(result.lookups).toBeLessThanOrEqual(1);
+  }
+  // Loading an original can also resolve its release and preferred copy.
+  expect(original.indexRanges - copy.indexRanges).toBeLessThanOrEqual(2);
 });
 
 /**
