@@ -11,12 +11,8 @@ import { useInitialMigrationMaintenance } from '~/components/use-initial-migrati
 import type { WorkspaceGateway } from './gateway';
 import { createWorkspace } from './store';
 import type { WeeklyDraftWorkspace } from './types';
+import { ControllerContext } from './workspace-controller';
 
-export type WorkspaceController = {
-  store: ReturnType<typeof createWorkspace>;
-  retry: () => void;
-};
-const ControllerContext = createContext<WorkspaceController | null>(null);
 const SnapshotContext = createContext<WeeklyDraftWorkspace>({
   status: 'unavailable',
 });
@@ -60,9 +56,4 @@ export function WeeklyDraftWorkspaceProvider({
 
 export function useWeeklyDraftWorkspace(): WeeklyDraftWorkspace {
   return useContext(SnapshotContext);
-}
-
-// Null outside any Workspace owner (for example the campaign list).
-export function useWorkspaceController(): WorkspaceController | null {
-  return useContext(ControllerContext);
 }

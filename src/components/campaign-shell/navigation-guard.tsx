@@ -24,7 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '~/components/ui/dialog';
-import { useWorkspaceController } from '~/components/weekly-draft-workspace/use-weekly-draft-workspace';
+import { useWorkspaceController } from '~/components/weekly-draft-workspace/workspace-controller';
 import { registerTraversalGuard } from './browser-history';
 
 // One departure decision for links, the campaign switcher, organization
