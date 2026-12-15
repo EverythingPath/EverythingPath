@@ -2,7 +2,7 @@
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import { convexTest } from 'convex-test';
 import { makeFunctionReference } from 'convex/server';
-import { beforeAll, expect, test } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { refuseRepeatedPaginatedQueries } from '../tests/convex-paginated-queries';
 
 import { api, internal } from './_generated/api';
@@ -18,6 +18,7 @@ import { catalogReleaseRowValidator } from '../src/lib/catalog/release-validator
 
 const modules = import.meta.glob('./**/*.ts');
 beforeAll(() => refuseRepeatedPaginatedQueries(schema, modules));
+afterEach(() => vi.useRealTimers());
 const writeBatch = makeFunctionReference<
   'mutation',
   { releaseNumber: number; batchIndex: number; rows: unknown },
@@ -240,6 +241,7 @@ test('browser metadata bounds the overlay original bodies it reads even when eac
 });
 
 test('activation moves a Spell between browser levels and names while preserving a local copy and access checks', async () => {
+  vi.useFakeTimers();
   const t = convexTest(schema, modules);
   const campaignId = await t.run(async (ctx) => {
     for (const person of ['owner', 'outsider'])
@@ -639,4 +641,5 @@ test('activation moves a Spell between browser levels and names while preserving
       paginationOpts: { cursor: null, numItems: 25 },
     }),
   ).rejects.toThrow('Spell browser page exceeds its read resource limit');
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
 });

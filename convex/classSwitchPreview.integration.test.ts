@@ -11,7 +11,7 @@
 // Unchained Monk; another Character's Customize copies the target's Evasion
 // for the campaign, adding +2 Reflex.
 
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import {
   buildClassSwitchPreview,
   classSwitchFeatureIds,
@@ -22,6 +22,8 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 
 const modules = import.meta.glob('./**/*.ts');
+
+afterEach(() => vi.useRealTimers());
 
 const note = 'Saved Evasion note';
 const reflexBonus = [
@@ -130,6 +132,7 @@ async function monkSheet(options: Switch) {
   // A shared Evasion is customized before the note, which the sheet then
   // keeps on the campaign's copy.
   if (!options.sharedEvasion) await recordEvasion();
+  vi.useFakeTimers();
   const target =
     options.target === 'copy'
       ? await owner.mutation(api.catalogCopies.customizeForCampaign, {
@@ -155,6 +158,7 @@ async function monkSheet(options: Switch) {
       operationId: 'edit-feature',
     });
   }
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   if (options.sharedEvasion) await recordEvasion();
   if (options.carriedEvasion)
     await t.run(async (ctx) => {

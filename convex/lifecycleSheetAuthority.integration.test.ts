@@ -441,6 +441,8 @@ test('an organization deleted outside the app returns every member’s Character
 
 test('a closed gate still holds a departure without counting a failure, and the membership backfill is refused until reopening', async () => {
   const { t, ana, bo, vessaId, run } = await partyDeployment();
+  // Complete the previous reopening’s sweep before testing a new closure.
+  await finishBackgroundWork(t);
   await removeMember(t, 'ana');
   const { epoch } = await t.mutation(
     internal.initialMigration.closeForRepair,

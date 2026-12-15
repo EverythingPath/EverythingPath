@@ -4,7 +4,7 @@ import { makeFunctionReference } from 'convex/server';
 import type { Id } from './_generated/dataModel';
 import type { CatalogReleaseStatus } from '../src/lib/catalog/release-validators';
 import { convexTest } from 'convex-test';
-import { beforeAll, expect, test } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import {
   observePaginatedPages,
   refuseRepeatedPaginatedQueries,
@@ -47,6 +47,7 @@ const writeBatch = makeFunctionReference<
 >('catalogRelease:writeBatch');
 const modules = import.meta.glob('./**/*.ts');
 beforeAll(() => refuseRepeatedPaginatedQueries(schema, modules));
+afterEach(() => vi.useRealTimers());
 
 // #755: a deployment runs one paginated query per function, and the guard
 // above refuses a second as it does. Each operator function is held to that.
@@ -2010,10 +2011,12 @@ test('private initialization, archive and deletion dirty the same candidate work
       evaluation: before,
     }),
   ).toBe(false);
+  vi.useFakeTimers();
   await owner.mutation(api.characterSheet.deletePrivate, {
     characterId,
     operationId: 'private-delete',
   });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   const deleted = await t.query(internal.catalogReleaseImpact.evaluate, {
     runId,
     characterId,

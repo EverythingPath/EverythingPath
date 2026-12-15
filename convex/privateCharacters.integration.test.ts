@@ -250,10 +250,12 @@ test('unscoped campaign links disclose nothing to outsiders or signed-out caller
     api.characterSheet.create,
     newCharacter,
   );
+  vi.useFakeTimers();
   await owner.mutation(api.characterSheet.deletePrivate, {
     characterId: missingId,
     operationId: 'delete',
   });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   const before = withSheetCatalog(
     await owner.query(api.characterSheet.read, { characterId }),
   );
@@ -626,10 +628,12 @@ test('private deletion removes Accepted Warnings up to the sheet’s full accept
       await owner.query(api.characterSheet.read, { characterId }),
     )?.acceptedWarnings,
   ).toHaveLength(8192);
+  vi.useFakeTimers();
   await owner.mutation(api.characterSheet.deletePrivate, {
     characterId,
     operationId: 'delete',
   });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   await expect(
     owner.query(api.characterSheet.read, { characterId }),
   ).rejects.toThrow('Character not found');
