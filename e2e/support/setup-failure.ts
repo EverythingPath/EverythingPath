@@ -16,7 +16,6 @@ import {
   HarnessFailure,
   secondaryFailure,
   type Diagnostic,
-  type LocalBackendReason,
 } from './diagnostics';
 import { CommandEvidenceFailure, CommandFailure } from './process';
 
@@ -28,15 +27,10 @@ export const setupStages = [
   'resources',
   'workers',
   'clerk-verification',
-  // --backend local: Docker is reachable and the pinned image is present.
-  'local-backend',
   'source-root',
   'private-directory',
   'slot-lock',
   'temporary-directory',
-  // --reuse (#754): reuse, or prepare afresh, the kept local environment; a
-  // run without --reuse discards any it finds.
-  'prepared-environment',
   'source-snapshot',
   'environment',
   'port',
@@ -48,25 +42,9 @@ export const setupStages = [
   'generated-bindings',
   'preview-binding',
   'artifact-directory',
-  // Release suite only (#753): the qualification process, the admin key
-  // file's removal before the browsers, and its evidence.
-  'release-qualification',
-  'release-admin-key',
-  'release-evidence',
 ] as const;
 export type SetupStage = (typeof setupStages)[number];
-export const cleanupTargets = [
-  'processes',
-  'release-admin-key',
-  // The local Docker backend (--backend local): stopped before, and
-  // independently of, the temporary directory that holds its credentials.
-  'local-backend',
-  'temporary-directory',
-  // A kept environment is published as ready only after the run's private
-  // files are gone; otherwise it is discarded (#754).
-  'prepared-environment',
-  'slot-lock',
-] as const;
+export const cleanupTargets = ['temporary-directory', 'slot-lock'] as const;
 export type CleanupTarget = (typeof cleanupTargets)[number];
 
 export const systemErrorClasses = [
@@ -134,18 +112,6 @@ function exitClass(status: unknown): ErrorClass | undefined {
     : undefined;
 }
 
-// An interrupted local setup is `terminated`, as an interrupted command is.
-const localBackendClasses: Partial<Record<LocalBackendReason, ErrorClass>> = {
-  interrupted: 'terminated',
-  timeout: 'timeout',
-  readiness: 'timeout',
-  ownership: 'validation',
-  ports: 'validation',
-  'image-changed': 'validation',
-  instance: 'validation',
-  'admin-key': 'validation',
-};
-
 /**
  * The error class is read only from:
  * - the harness's typed errors (`HarnessFailure`, `CommandFailure`,
@@ -161,12 +127,8 @@ const localBackendClasses: Partial<Record<LocalBackendReason, ErrorClass>> = {
  * Messages, names and stacks are never read.
  */
 export function classifyError(error: unknown): ErrorClass {
-  if (error instanceof HarnessFailure) {
-    const { diagnostic } = error;
-    if (diagnostic.kind === 'local-backend')
-      return localBackendClasses[diagnostic.reason] ?? 'unknown';
-    return diagnostic.kind === 'deadline' ? 'timeout' : 'validation';
-  }
+  if (error instanceof HarnessFailure)
+    return error.diagnostic.kind === 'deadline' ? 'timeout' : 'validation';
   if (error instanceof CommandEvidenceFailure)
     return classifyError(error.cause);
   if (error instanceof CommandFailure)
@@ -213,8 +175,6 @@ export class SetupFailure extends Error {
     readonly diagnostic?: Diagnostic,
     readonly secondary?: ErrorClass,
     readonly lock?: LockEvidence,
-    /** A cleanup the failed step ran that also failed. */
-    readonly also?: Diagnostic,
   ) {
     super(`E2E setup failed: ${stage} (${errorClass})`);
     this.name = 'SetupFailure';
@@ -229,8 +189,6 @@ export function setupFailure(stage: SetupStage, error: unknown) {
     classifyError(error),
     error instanceof HarnessFailure ? error.diagnostic : undefined,
     secondary === undefined ? undefined : classifyError(secondary),
-    undefined,
-    error instanceof HarnessFailure ? error.also : undefined,
   );
 }
 
@@ -416,7 +374,6 @@ export const slotLockGuidance =
 const runnerCommands = [
   'E2E mandatory browser journeys',
   'E2E nightly browser journeys',
-  'E2E release browser journeys',
 ] as const;
 const slotName = resourceSchema.shape.previewName;
 const timestamp = z.string().datetime();
@@ -459,7 +416,6 @@ export function failureReport(error: unknown): string[] {
     return [
       ...(error.diagnostic ? [describeDiagnostic(error.diagnostic)] : []),
       `E2E setup failed: ${error.stage} (${error.errorClass})`,
-      ...(error.also ? [describeDiagnostic(error.also)] : []),
       ...secondaryLine(error.secondary),
     ];
   }
@@ -468,12 +424,7 @@ export function failureReport(error: unknown): string[] {
     secondary === undefined ? undefined : classifyError(secondary),
   );
   if (error instanceof HarnessFailure)
-    return [
-      describeDiagnostic(error.diagnostic),
-      ...(error.step ? [describeDiagnostic(error.step)] : []),
-      ...(error.also ? [describeDiagnostic(error.also)] : []),
-      ...secondaryLines,
-    ];
+    return [describeDiagnostic(error.diagnostic), ...secondaryLines];
   if (
     error instanceof CommandFailure &&
     (runnerCommands as readonly string[]).includes(error.stage)

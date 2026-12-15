@@ -276,7 +276,7 @@ export const coverageCatalog = {
       path: 'docs/ai/ironfang-militia/militia-rules.md',
       heading: '### Commandant',
       fingerprint:
-        'd090716151e7aa740f8236157ef3dde725084d7ffbac204294409b8260a30212',
+        '52b4ef375b70a2ce9b7edcaf69079f6282282eb8bb4cf7b0eb7a58a5720cf454',
       reviewGap: null,
     },
     {
@@ -2890,7 +2890,8 @@ export const coverageCatalog = {
           id: 'roster-hit-dice',
           checkpoint: '3-roster',
           expected:
-            'Roster preparation retains explicit Commandant Hit Dice overrides, including zero. A blank override uses level under version 9 and adds fixed racial Hit Dice under version 10.',
+            // Since #196 a blank override follows level and blocks nothing.
+            'Roster preparation retains explicit Commandant Hit Dice overrides, zero included, separately from level; a blank override follows the current level.',
           plannedTests: ['setup.import', 'setup.import', 'setup.carry-form'],
           tests: ['setup.import', 'setup.import', 'setup.carry-form'],
           gap: null,
@@ -2899,17 +2900,9 @@ export const coverageCatalog = {
           id: 'success',
           checkpoint: '4-officers',
           expected:
-            'Successful Drill adds Commandant Hit Dice. Sheet authority with a version 10 activation includes fixed racial Hit Dice when the override is blank. Frozen weeks retain their recorded version and facts.',
-          plannedTests: [
-            'rules.O03.success',
-            'rules.O03.sheet-hit-dice',
-            'rules.O03.activation',
-            'rules.O03.frozen-hit-dice',
-          ],
+            'Phase View / Resolution Preview: Successful Drill adds all Commandant Hit Dice, including NPC HD differing from level, and level for a blank override.',
+          plannedTests: ['rules.O03.success'],
           tests: [
-            'rules.O03.sheet-hit-dice',
-            'rules.O03.activation',
-            'rules.O03.frozen-hit-dice',
             'rules.A07.hit-dice-fallback',
             'rules.O06.role-aware-parity',
             'rules.HIST-05.record-hit-dice',
@@ -5967,14 +5960,12 @@ export const coverageCatalog = {
           expected:
             'Phase View / Resolution Preview: Cutover preserves source, age and due context without running effects.',
           plannedTests: ['rules.E06.preserve'],
-          // `setup.import` keeps carried context and queued effects on
-          // initialization. #752 deleted `canonical-cutover` and its
-          // `live.cutover` browser evidence (owner decision D-1).
           tests: [
             'setup.import',
             'rules.E88.complete',
             'rules.GATE.projection-parity',
           ],
+          serviceTests: ['live.cutover'],
           gap: null,
         },
         {
@@ -8114,10 +8105,7 @@ export const coverageCatalog = {
             'setup.references',
             'retirement.preserve',
           ],
-          // #752 deleted `canonical-cutover` and its `live.cutover` evidence
-          // (D-1, reduction R-1): no browser renders an accepted campaign's
-          // Week 9 and then Week 10. The paused migration and recovery
-          // evidence stays under #91.
+          serviceTests: ['live.cutover'],
           gap: null,
         },
         {
@@ -8142,9 +8130,7 @@ export const coverageCatalog = {
             'retirement.reject',
             'retirement.preserve',
           ],
-          // #752 deleted `canonical-cutover`, the live browser evidence of
-          // the rejected retired paths (D-1). Backups retained for recovery
-          // with the compatible release are unchanged.
+          serviceTests: ['live.cutover'],
           gap: null,
         },
       ],

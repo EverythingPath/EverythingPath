@@ -12,7 +12,7 @@ export async function navigationAndPersistence(
   campaignName: string,
 ) {
   await test.step('player: navigation, form layout, reload persistence and cross-layout edits', async () => {
-    await openCampaignSection(page, 'officers');
+    await openCampaignSection(page, 'characters');
     const characters = page.getByRole('region', {
       name: 'Characters',
       exact: true,
@@ -47,7 +47,7 @@ export async function navigationAndPersistence(
     ).toContainText('4 HD');
     await page.reload();
     await selectCampaign(page, campaignName);
-    await openCampaignSection(page, 'officers');
+    await openCampaignSection(page, 'characters');
     await expect(
       row,
       'player: Nightly Scout with 4 Hit Dice survives reload',
@@ -62,21 +62,18 @@ export async function navigationAndPersistence(
       .getByRole('button', { name: 'Edit Nightly Scout', exact: true })
       .click();
     const edit = page.getByRole('dialog', { name: 'Edit character' });
-    // A Character created in a campaign has a militia sheet (#261), so its
-    // edit form names the field Level (use-character-record.ts levelLabel);
-    // only the new-character form above says Hit Dice.
-    const editLevel = edit.getByRole('textbox', {
-      name: 'Level',
+    const editHitDice = edit.getByRole('textbox', {
+      name: 'Hit Dice',
       exact: true,
     });
-    await fitsViewport(page, editLevel);
-    await editLevel.fill('5');
+    await fitsViewport(page, editHitDice);
+    await editHitDice.fill('5');
     await edit.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(edit).toBeHidden();
     await page.setViewportSize(original);
     await page.reload();
     await selectCampaign(page, campaignName);
-    await openCampaignSection(page, 'officers');
+    await openCampaignSection(page, 'characters');
     await expect(
       row,
       'player: cross-layout edit persists as 5 Hit Dice',

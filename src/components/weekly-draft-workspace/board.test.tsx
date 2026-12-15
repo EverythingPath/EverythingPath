@@ -832,7 +832,7 @@ test('[feedback.failed] a rejected save is a red alert carrying only the safe se
   // The text lands in the alert that was already mounted.
   expect(failure()).toBe(alert);
   expect(failure()!.textContent).toBe(
-    'Changes could not be saved. The latest saved values are shown. Campaign editing is paused for maintenance. Please try again later.',
+    'Changes could not be saved. The latest saved values are shown. Editing is paused for maintenance. Saved information remains available.',
   );
   // Failure is a visible red alert (field validation alerts are separate),
   // at every size: no phone-only details button stands in for it.

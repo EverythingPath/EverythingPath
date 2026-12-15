@@ -9,17 +9,11 @@ import type {
   TestStep,
 } from '@playwright/test/reporter';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { evaluateResults } from './results';
-import { loadRun, runSchema, type Run } from './process';
+import { loadRun, runSchema } from './process';
 import { sanitizeLog } from './artifacts';
-import {
-  saveFinalProgress,
-  saveProgress,
-  type PlannedTest,
-  type Progress,
-} from './progress';
 
 const safeTitle = (title: string) =>
   sanitizeLog(title)
@@ -62,53 +56,18 @@ export function stepTimings(
   return visit(result.steps, []).slice(0, 100);
 }
 
-function readRun(): Run {
-  const runFile = process.env.E2E_RUN_FILE;
-  if (!runFile) throw new Error('Missing E2E run declaration');
-  return runSchema.parse(JSON.parse(readFileSync(runFile, 'utf8')));
-}
-
 export default class SafeReporter implements Reporter {
   private suite?: Suite;
   private errors = 0;
-  private planned: PlannedTest[] = [];
-  private started: Progress['started'] = [];
-  // Playwright's reporter hooks are synchronous; every checkpoint is written
-  // before the hook returns, so an outer deadline cannot erase it.
-  private checkpoint() {
-    const { artifactDirectory, suite, preparation } = readRun();
-    mkdirSync(artifactDirectory, { recursive: true });
-    saveProgress({
-      directory: artifactDirectory,
-      progress: {
-        status: 'running',
-        suite,
-        preparation,
-        errors: this.errors,
-        planned: this.planned,
-        started: this.started,
-        evidence: this.results,
-      },
-    });
-  }
   onBegin(_config: FullConfig, suite: Suite) {
     this.suite = suite;
-    this.planned = suite.allTests().map((test) => ({
-      id: test.id,
-      project: test.parent.project()?.name ?? 'unknown',
-      file: basename(test.location.file),
-      title: safeTitle(test.title),
-    }));
-    this.checkpoint();
   }
   onError() {
     this.errors++;
   }
   private failedSteps = new Map<string, string>();
-  onTestBegin(test: TestCase, result: TestResult) {
+  onTestBegin(test: TestCase) {
     this.failedSteps.delete(test.id);
-    this.started.push({ id: test.id, retry: result.retry });
-    this.checkpoint();
   }
   onStepEnd(test: TestCase, _result: TestResult, step: TestStep) {
     if (!step.error || this.failedSteps.has(test.id)) return;
@@ -121,7 +80,6 @@ export default class SafeReporter implements Reporter {
     this.failedSteps.set(test.id, sanitizeLog(titles.join(' > ')));
   }
   private results: {
-    testId: string;
     failureIdentity: string;
     project: string;
     journey: string;
@@ -147,7 +105,9 @@ export default class SafeReporter implements Reporter {
               '',
             ),
           );
-    const run = readRun();
+    const runFile = process.env.E2E_RUN_FILE;
+    if (!runFile) throw new Error('Missing E2E run declaration');
+    const run = runSchema.parse(JSON.parse(readFileSync(runFile, 'utf8')));
     const project = test.parent.project()?.name ?? 'unknown';
     // Authentication prepares every cohort; each journey uses its worker's.
     const workerKey =
@@ -155,7 +115,6 @@ export default class SafeReporter implements Reporter {
         ? null
         : (run.fixture?.workers[result.parallelIndex]?.key ?? null);
     this.results.push({
-      testId: test.id,
       failureIdentity: createHash('sha256')
         .update(this.failedSteps.get(test.id) ?? 'runner-or-fixture')
         .digest('hex')
@@ -174,10 +133,20 @@ export default class SafeReporter implements Reporter {
         ),
       steps: stepTimings(result),
     });
-    // Checkpoint before announcing completion so an outer deadline cannot
-    // erase the first failed attempt. Only onEnd can produce an aggregate
-    // passing report.
-    this.checkpoint();
+    // onTestEnd is synchronous in Playwright's reporter protocol. Checkpoint
+    // before announcing completion so an outer deadline cannot erase the first
+    // failed attempt. Only onEnd can produce an aggregate passing report.
+    mkdirSync(run.artifactDirectory, { recursive: true });
+    const checkpoint = join(run.artifactDirectory, 'progress.json');
+    writeFileSync(
+      `${checkpoint}.tmp`,
+      JSON.stringify(
+        { status: 'running', errors: this.errors, evidence: this.results },
+        null,
+        2,
+      ),
+    );
+    renameSync(`${checkpoint}.tmp`, checkpoint);
     process.stdout.write(
       `${result.status}: ${project}: ${journey} (attempt ${result.retry + 1}${workerKey ? `, ${workerKey}` : ''})\n`,
     );
@@ -197,32 +166,14 @@ export default class SafeReporter implements Reporter {
         results: test.results.map(({ status, retry }) => ({ status, retry })),
       })),
     };
-    const failed = !evaluateResults(evaluation, run.suite);
+    const failed = !evaluateResults(evaluation, run.mode);
     await mkdir(run.artifactDirectory, { recursive: true });
-    // SIGINT (the runner's stop point) or the global timeout cut the run short.
-    saveFinalProgress({
-      directory: run.artifactDirectory,
-      progress: {
-        suite: run.suite,
-        preparation: run.preparation,
-        errors: this.errors,
-        planned: this.planned,
-        started: this.started,
-        evidence: this.results,
-      },
-      isInterrupted:
-        result.status === 'interrupted' || result.status === 'timedout',
-    });
     await writeFile(
       join(run.artifactDirectory, 'report.json'),
       JSON.stringify(
         {
           ...evaluation,
           sourceFingerprint: run.sourceFingerprint,
-          // The scope these results were evaluated against.
-          suite: run.suite,
-          // A reused preparation is a diagnosis, never a qualification (#754).
-          preparation: run.preparation,
           status: failed ? 'failed' : 'passed',
           evidence: this.results,
         },

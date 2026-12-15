@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runSchema } from './e2e/support/process';
 import { cohortWorkers } from './e2e/support/cohorts';
-import { readRunClock } from './e2e/support/deadline';
 
 const runPath = process.env.E2E_RUN_FILE;
 if (!runPath)
@@ -23,9 +22,7 @@ export default defineConfig({
   workers: run.workers,
   forbidOnly: true,
   timeout: 60_000,
-  // Ends at the runner's browser stop point (deadline.ts), which also sends
-  // SIGINT; the reserve after it covers teardown and the report.
-  globalTimeout: readRunClock({ run }).globalTimeoutMs,
+  globalTimeout: 1_050_000,
   expect: { timeout: 15_000 },
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: true,
@@ -40,7 +37,7 @@ export default defineConfig({
     screenshot: 'off',
     video: 'off',
   },
-  projects: browserProjects(run.suite),
+  projects: browserProjects(run.mode),
   webServer: {
     gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     command: 'pnpm exec tsx e2e/start-server.ts',

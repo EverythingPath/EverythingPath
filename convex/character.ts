@@ -203,7 +203,13 @@ export const listOwned = query({
       string,
       Extract<Infer<typeof ownedGroupValidator>, { kind: 'campaign' }>
     >();
-    for (const character of owned) {
+    for (const stored of owned) {
+      // Level counts class rows, independent of catalog rules. Sheet edits
+      // refresh permanent facts. At migration the flat level still matches.
+      const character =
+        stored.sheetMode && stored.sheetPermanentFacts
+          ? { ...stored, level: stored.sheetPermanentFacts.level }
+          : stored;
       if (!character.campaignId) {
         privateGroup.characters.push(character);
         continue;

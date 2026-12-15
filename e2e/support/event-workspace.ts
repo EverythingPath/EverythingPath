@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { measureVisibleControls } from './control-geometry';
 import { savePrivate } from './process';
 import { expectNoHorizontalOverflow } from './responsive-shell';
 import type { controlNextDraftEdit } from './held-mutation';
@@ -234,16 +233,20 @@ export async function exerciseEventWorkspace(
   ] as const) {
     await gm.setViewportSize({ width, height });
     await expectNoHorizontalOverflow(gm);
-    for (const button of await measureVisibleControls(
-      gm.locator('section[aria-label="Event preparation"]').getByRole('button'),
-      name,
-    )) {
-      const { bounds } = button;
-      const label = `${name}: ${button.ariaLabel ?? button.text}`;
-      expect(bounds, label).not.toBeNull();
-      expect(bounds!.x, label).toBeGreaterThanOrEqual(0);
-      expect(bounds!.x + bounds!.width, label).toBeLessThanOrEqual(width);
-      expect(button.contentFits, `${label} text fits`).toBe(true);
+    for (const button of await gm
+      .locator('section[aria-label="Event preparation"]')
+      .getByRole('button')
+      .all()) {
+      if (!(await button.isVisible())) continue;
+      const bounds = await button.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      expect(
+        await button.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
     }
     await savePrivate(
       join(artifactDirectory, `canonical-event-${name}.png`),

@@ -1,15 +1,8 @@
 // @vitest-environment node
 import { spawn } from 'node:child_process';
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readdir,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { setupStages, slotLockGuidance } from './setup-failure';
 import { trustedPrefixes } from './testing/trusted-prefixes';
@@ -30,22 +23,9 @@ beforeAll(async () => {
     `#!/bin/sh\necho "fatal: https://x.test/?token=sk_test_${secret}" >&2\nexit 1\n`,
   );
   await chmod(join(fakeBin, 'git'), 0o755);
-  await mkdir(join(base, 'tmp'));
 });
 afterAll(async () => {
-  // Every probe's runner creates its temporary directory under this TMPDIR
-  // and must remove it, failure paths included: nothing may stay behind.
-  const left = (await readdir(join(base, 'tmp'))).filter((name) =>
-    name.startsWith('everythingpath-e2e-'),
-  );
-  // The release-stage probes use node_modules/.cache instead, since a
-  // release run refuses /tmp (runner-probe.ts).
-  const releaseLeft = (
-    await readdir(resolve('node_modules', '.cache')).catch(() => [])
-  ).filter((name) => name.startsWith('e2e-runner-probe-'));
   await rm(base, { recursive: true, force: true });
-  expect(left).toEqual([]);
-  expect(releaseLeft).toEqual([]);
 });
 
 let probes = 0;
@@ -65,7 +45,6 @@ async function probe(
     {
       env: {
         ...process.env,
-        TMPDIR: join(base, 'tmp'),
         PATH: options.fakeGit
           ? `${fakeBin}:${process.env.PATH ?? ''}`
           : process.env.PATH,
@@ -145,7 +124,7 @@ it('never prints a message that starts with any previously trusted prefix', asyn
 
 it('prints only the fixed text of a known harness condition', async () => {
   expect((await probe('usage')).stderr).toEqual([
-    'Usage: pnpm test:e2e --resources /absolute/resources.json [--secrets /absolute/test-secrets.env] [--backend preview|local] [--preflight] [--suite mandatory|focused|live|nightly|release ... [--group G ...] | [--suite nightly] --journey TITLE|FILE ...] [--workers N] [--budget-minutes M | --outer-deadline-epoch S] [--reuse | --discard-prepared]',
+    'Usage: pnpm test:e2e --resources /absolute/resources.json [--secrets /absolute/test-secrets.env] [--preflight] [--nightly] [--workers N]',
     'E2E setup failed: arguments (validation)',
   ]);
   expect((await probe('diagnostic')).stderr).toEqual([

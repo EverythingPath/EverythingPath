@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { requiredTests, suites } from './matrix';
+import { requiredTests } from './matrix';
 import { evaluateResults, passedTestSchema } from './results';
 
 export const failureCatalog = [
-  ...requiredTests(suites.nightly).map(([file, project, journey]) => ({
+  ...requiredTests('nightly').map(([file, project, journey]) => ({
     key: createHash('sha256')
       .update(`${project}/${file}/${journey}`)
       .digest('hex')
       .slice(0, 20),
-    project,
-    journey,
+    project: project!,
+    journey: journey!,
   })),
   {
     key: 'infrastructure',
@@ -30,7 +30,7 @@ export const historySchema = z.object({
 export type NightlySummary = z.infer<typeof historySchema>;
 
 export function summarizeNightly(report: unknown): NightlySummary {
-  if (evaluateResults(report, suites.nightly)) return { failures: [] };
+  if (evaluateResults(report, 'nightly')) return { failures: [] };
   const parsed = z
     .object({
       tests: z.array(
@@ -47,7 +47,7 @@ export function summarizeNightly(report: unknown): NightlySummary {
     })
     .safeParse(report);
   if (!parsed.success) return { failures: ['infrastructure'] };
-  const failures = requiredTests(suites.nightly).flatMap(
+  const failures = requiredTests('nightly').flatMap(
     ([file, project, title], index) => {
       const tests = parsed.data.tests.filter(
         (test) =>

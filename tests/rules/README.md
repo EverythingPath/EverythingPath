@@ -21,23 +21,16 @@ or cutover approval. This ticket does not extract or activate application behavi
 
 ## Acceptance evidence (#88)
 
-Run the nightly suite of the isolated browser harness (`--suite nightly`, as
-documented in `e2e/README.md`), then
+Run the mandatory isolated browser harness as documented in `e2e/README.md`, then
 run `pnpm -s acceptance:check --browser-report /absolute/path/to/report.json`.
 Use the safe report path printed by that **new** E2E run. The acceptance command
 performs typecheck, lint, build-boundary tests and the full Vitest collection plus
 strict rules check. It records every command result in `coverage/acceptance.json`,
 including failures, and returns nonzero until all gates pass.
 
-The catalog's `serviceTests` references require a complete browser run whose
-recorded scope includes every journey of the tag's file: `live.workspace`
-(`canonical-workspace.spec.ts`, whose journeys span the mandatory suite and
-five focused groups since #752), `live.persistence` and `live.confirmation`
-(the live suite's contracts). A nightly run includes them all. No run supplies
-`live.cutover` since #752 deleted `canonical-cutover` (owner decision D-1);
-its three cases (E06.preserve, P11.cutover, P11.legacy) rest on their Convex
-`setup.import`, `retirement.preserve` and `retirement.reject` evidence. Local memory and Convex-test results cannot substitute for this
-evidence. Missing service evidence
+The catalog's `serviceTests` references require the complete mandatory suite:
+`live.workspace`, `live.persistence`, `live.confirmation`, and `live.cutover`. Local memory and
+Convex-test results cannot substitute for this evidence. Missing service evidence
 is an explicit gap in the extraction report; failed, skipped, retry-only, incomplete,
 or stale supplied reports are errors. The safe E2E report fingerprints working
 application/test/configuration sources, dependency files and normative corpus and

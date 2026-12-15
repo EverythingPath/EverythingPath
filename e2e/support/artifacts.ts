@@ -1,10 +1,5 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 
-// Categories the fixture harness acts on (case-attempt.ts).
-export const writeConflictDiagnostic =
-  'Convex write conflict (the data changed while the mutation ran)';
-export const isolationDiagnostic = 'E2E cohort isolation check failed';
-
 // Only fixed diagnostic categories cross the service-log boundary. A provider
 // can include opaque credentials in arbitrary prose, so regex redaction alone
 // is not sufficient for raw application/CLI output.
@@ -12,13 +7,8 @@ export function safeDiagnostic(line: string): string | null {
   const categories: [RegExp, string][] = [
     [/E2E fixture access refused/i, 'fixture authorization refused'],
     [/E2E identity is not owned/i, 'identity ownership conflict'],
-    // Convex's optimistic concurrency failure (docs.convex.dev/error).
-    [/changed while this mutation was being run/i, writeConflictDiagnostic],
-    [/exceeds cleanup limit/i, 'E2E fixture graph exceeds cleanup limit'],
-    [/E2E isolation canary/i, isolationDiagnostic],
-    // Not the CLI's "Schema validation complete." after a passing deploy.
     [
-      /SchemaValidationError|schema validation failed/i,
+      /SchemaValidationError|schema validation/i,
       'Convex schema validation failed',
     ],
     [
@@ -50,29 +40,39 @@ export function safeDiagnostic(line: string): string | null {
   return categories.find(([pattern]) => pattern.test(line))?.[1] ?? null;
 }
 
-export { sanitizeLog } from './redaction';
+export function sanitizeLog(value: string, secrets: string[] = []) {
+  let safe = value;
+  for (const secret of secrets
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length))
+    safe = safe.split(secret).join('[redacted]');
+  return safe
+    .replace(/(?:sk|pk)_(?:test|live)_[A-Za-z0-9+/=_-]+/g, '[redacted-key]')
+    .replace(
+      /(?:preview|prod|dev|project):[^\s"']+\|[^\s"']+/g,
+      '[redacted-key]',
+    )
+    .replace(
+      /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+      '[redacted-jwt]',
+    )
+    .replace(
+      /((?:authorization|cookie|set-cookie|__session|ticket|token|password)\s*[=:]\s*)[^\r\n]+/gi,
+      '$1[redacted]',
+    );
+}
 
 type JsonObject = Record<string, unknown>;
 function object(value: unknown): value is JsonObject {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-/**
- * How a CI retry records its trace: actions only. Trace frames and snapshots
- * are not masked, so the account block or Clerk could show an email in them;
- * the masked failure screenshots show the pages instead.
- */
-export const retryTraceOptions = {
-  screenshots: false,
-  snapshots: false,
-  sources: false,
-} as const;
-
-// Retain an action timeline only. Screencast frames, network bodies, headers,
+// Retain an action timeline and screencast only. Network bodies, headers,
 // storage, snapshots, sources, evaluations and console payloads are discarded.
 export function sanitizeTrace(bytes: Uint8Array) {
   const entries = unzipSync(bytes);
   const safe: Record<string, Uint8Array> = {};
+  const frames = new Set<string>();
   for (const [name, entry] of Object.entries(entries)) {
     if (!/^[a-zA-Z0-9-]+\.trace$/.test(name)) continue;
     const events: JsonObject[] = [];
@@ -114,12 +114,37 @@ export function sanitizeTrace(bytes: Uint8Array) {
             message:
               'Action failed; inspect the safe screenshot and domain assertion report.',
           };
+      } else if (
+        value.type === 'screencast-frame' &&
+        typeof value.sha1 === 'string' &&
+        /^[a-zA-Z0-9.-]+$/.test(value.sha1)
+      ) {
+        for (const key of [
+          'type',
+          'pageId',
+          'sha1',
+          'width',
+          'height',
+          'timestamp',
+          'frameSwapWallTime',
+        ])
+          keep[key] = value[key];
+        frames.add(`resources/${value.sha1}`);
       } else continue;
       events.push(keep);
     }
     safe[name] = strToU8(
       events.map((event) => JSON.stringify(event)).join('\n'),
     );
+  }
+  for (const name of frames) {
+    const data = entries[name];
+    if (
+      data &&
+      ((data[0] === 0xff && data[1] === 0xd8) ||
+        (data[0] === 0x89 && data[1] === 0x50))
+    )
+      safe[name] = data;
   }
   return zipSync(safe);
 }

@@ -69,7 +69,7 @@ import { join } from 'node:path';
 import { draftKeySchema } from '../convex/lib/canonicalStorageValidators';
 import { confirmationInspectionSchema } from '../src/lib/weekly-confirmation-contract';
 import { weekPath } from '../src/lib/campaign-routes';
-import { test, expect, type Fixture } from './support/fixtures';
+import { test, expect } from './support/fixtures';
 import { exerciseRankBoon } from './support/rank-boons';
 import { workspaceCaseKey } from './support/matrix';
 import {
@@ -125,404 +125,335 @@ test.use({
   caseKey: async ({}, use, info) => await use(workspaceCaseKey(info.title)),
 });
 
-// Seeds the case's plain Upkeep week (week 4) and holds the GM's next draft
-// edit on demand; each journey keeps its own case and releases the control.
-async function openUpkeepWeek({
+const die = (page: Page) =>
+  page.getByRole('textbox', { name: 'Attrition Loyalty roll', exact: true });
+const training = (page: Page) =>
+  page.getByRole('textbox', { name: 'Attrition training roll', exact: true });
+
+test('players prepare shared Upkeep with independent navigation and save recovery', async ({
+  players,
   ownedCase,
-  gm,
-}: {
-  ownedCase: Fixture;
-  gm: Page;
-}) {
+}) => {
+  test.setTimeout(130_000);
   const run = await loadRun();
+  await exerciseMilitiaSetup(run, ownedCase.scope, players);
   const scope = draftKeySchema.parse(
     await canonicalPersistenceFixtureCall(run, 'initializeUpkeep', {
       scope: ownedCase.scope,
       draftId: randomUUID(),
     }),
   );
-  return {
-    run,
-    route: weekPath(scope.campaignId),
-    network: await controlNextDraftEdit(gm, run.fixture!.convexUrl),
-  };
-}
-
-const die = (page: Page) =>
-  page.getByRole('textbox', { name: 'Attrition Loyalty roll', exact: true });
-const training = (page: Page) =>
-  page.getByRole('textbox', { name: 'Attrition training roll', exact: true });
-
-// The Upkeep core (#752, D-7): shared week edits and save recovery on the
-// week. Its setup part and its week-frame and responsive part are journeys of
-// their own below; the local field and transfer validation is proven by the
-// component tests (whole-number-field, roll-total-field, upkeep-transfers),
-// while zero, a blank clear and a 0.07 gp deposit still reach the player.
-test('players prepare shared Upkeep with independent navigation and save recovery', async ({
-  players,
-  ownedCase,
-}) => {
-  // 108 s of 130 s with one local worker (#729 run 1) before #752 moved its
-  // setup, frame and responsive parts out; 1.6× (#198).
-  test.setTimeout(175_000);
-  const { route, network } = await openUpkeepWeek({
-    ownedCase,
-    gm: players.gm,
-  });
+  const route = weekPath(scope.campaignId);
+  const network = await controlNextDraftEdit(
+    players.gm,
+    run.fixture!.convexUrl,
+  );
   const gm = players.gm,
     player = players.player;
-  const editor = gm.locator('[data-week-editor]');
-  const attrition = editor.getByRole('region', {
-    name: 'Training attrition',
-    exact: true,
-  });
   const saved = () =>
     expect(saveState(gm)).toHaveAttribute('data-week-feedback', 'saved');
   try {
-    await test.step('members open the week and the outsider is refused', async () => {
-      await Promise.all([
-        gm.goto(route),
-        player.goto(route),
-        players.outsider.goto(route),
-      ]);
-      await expect(
-        gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
-      ).toBeVisible();
-      await expect(gm).toHaveURL(/\/campaigns\/[^/]+\/week(?:\?|$)/);
-      await expect(
-        player.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
-      ).toBeVisible();
-      await expect(
-        players.outsider.getByText(/This campaign isn't available/),
-      ).toBeVisible();
-      await expect(
-        players.outsider.getByRole('textbox', {
-          name: 'Attrition Loyalty roll',
-          exact: true,
-        }),
-      ).toHaveCount(0);
-      await expect(attrition.getByText('Loyalty DC 10')).toBeVisible();
-      await expect(attrition).toContainText('bonus +3');
-      // Initial load announces no other-player change on either device.
-      await expect(remoteChangeNote(gm)).toBeEmpty();
-      await expect(remoteChangeNote(player)).toBeEmpty();
-    });
-
-    await test.step("another player's attrition entries are announced without moving focus or phase, and add up", async () => {
-      // The receiving player is typing in a field the other write does not
-      // touch: the note names the phase without moving focus or phase.
-      const transferAmount = player.getByRole('textbox', {
-        name: 'Transfer amount (gp)',
+    await Promise.all([
+      gm.goto(route),
+      player.goto(route),
+      players.outsider.goto(route),
+    ]);
+    await expect(
+      gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
+    ).toBeVisible();
+    await expect(gm).toHaveURL(/\/campaigns\/[^/]+\/week(?:\?|$)/);
+    await expect(
+      player.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
+    ).toBeVisible();
+    await expect(
+      players.outsider.getByText(/This campaign isn't available/),
+    ).toBeVisible();
+    await expect(
+      players.outsider.getByRole('textbox', {
+        name: 'Attrition Loyalty roll',
         exact: true,
-      });
-      await transferAmount.focus();
-      await die(gm).fill('10');
-      await expect(die(player)).toHaveValue('10');
-      await expect(remoteChangeNote(player)).toHaveText(
-        'Another player changed Upkeep.',
-      );
-      const firstBatch = await remoteChangeNote(player).getAttribute(
-        'data-week-remote-sequence',
-      );
-      await expect(transferAmount).toBeFocused();
-      await expect(remoteChangeNote(gm)).toBeEmpty();
-      await training(gm).fill('3');
-      await expect(training(player)).toHaveValue('3');
-      // A second accepted change in the same phase is a new batch (announced
-      // again) with the same words; focus and both phases stay put.
-      await expect(remoteChangeNote(player)).toHaveText(
-        'Another player changed Upkeep.',
-      );
-      await expect(remoteChangeNote(player)).not.toHaveAttribute(
-        'data-week-remote-sequence',
-        firstBatch!,
-      );
-      await expect(transferAmount).toBeFocused();
-      await expect(remoteChangeNote(gm)).toBeEmpty();
-      await expect(
-        player.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
-      ).toBeVisible();
-      await expect(
-        gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
-      ).toBeVisible();
-      // The step header reports its own change: 13 succeeds, losing 1d6 = 3.
-      await expect(attrition).toContainText('bonus +3 = total 13');
-      await expect(attrition).toContainText('Training −3');
-      await saved();
+      }),
+    ).toHaveCount(0);
+    const editor = gm.locator('[data-week-editor]');
+    const attrition = editor.getByRole('region', {
+      name: 'Training attrition',
+      exact: true,
     });
-
-    await test.step('zero and a blank clear reach the other device', async () => {
-      await die(gm).fill('0');
-      await expect(die(player)).toHaveValue('0');
-      await die(gm).fill('');
-      await die(gm).press('Tab');
-      await expect(die(player)).toHaveValue('');
-      await die(gm).fill('10');
-      await expect(die(player)).toHaveValue('10');
-      await training(gm).fill('3');
-      await expect(training(player)).toHaveValue('3');
-      await saved();
+    await expect(attrition.getByText('Loyalty DC 10')).toBeVisible();
+    await expect(attrition).toContainText('bonus +3');
+    // Initial load announces no other-player change on either device.
+    await expect(remoteChangeNote(gm)).toBeEmpty();
+    await expect(remoteChangeNote(player)).toBeEmpty();
+    // The receiving player is typing in a field the other write does not
+    // touch: the note names the phase without moving focus or phase.
+    const transferAmount = player.getByRole('textbox', {
+      name: 'Transfer amount (gp)',
+      exact: true,
     });
-
-    await test.step("a 0.07 gp deposit updates the other device's Treasury", async () => {
-      // Transfers are entered in gp with no character to choose.
-      await gm
-        .getByRole('textbox', { name: 'Transfer amount (gp)', exact: true })
-        .fill('0.07');
-      await gm.getByRole('button', { name: 'Add', exact: true }).click();
-      await expect(
-        player.getByRole('region', {
-          name: 'Deposits and withdrawals',
-          exact: true,
-        }),
-      ).toContainText('Treasury 50 gp → 50.07 gp');
-      await saved();
+    await transferAmount.focus();
+    await die(gm).fill('10');
+    await expect(die(player)).toHaveValue('10');
+    await expect(remoteChangeNote(player)).toHaveText(
+      'Another player changed Upkeep.',
+    );
+    const firstBatch = await remoteChangeNote(player).getAttribute(
+      'data-week-remote-sequence',
+    );
+    await expect(transferAmount).toBeFocused();
+    await expect(remoteChangeNote(gm)).toBeEmpty();
+    await training(gm).fill('3');
+    await expect(training(player)).toHaveValue('3');
+    // A second accepted change in the same phase is a new batch (announced
+    // again) with the same words; focus and both phases stay put.
+    await expect(remoteChangeNote(player)).toHaveText(
+      'Another player changed Upkeep.',
+    );
+    await expect(remoteChangeNote(player)).not.toHaveAttribute(
+      'data-week-remote-sequence',
+      firstBatch!,
+    );
+    await expect(transferAmount).toBeFocused();
+    await expect(remoteChangeNote(gm)).toBeEmpty();
+    await expect(
+      player.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
+    ).toBeVisible();
+    await expect(
+      gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
+    ).toBeVisible();
+    // The step header reports its own change: 13 succeeds, losing 1d6 = 3.
+    await expect(attrition).toContainText('bonus +3 = total 13');
+    await expect(attrition).toContainText('Training −3');
+    await saved();
+    await die(gm).pressSequentially('x');
+    await expect(die(gm)).toHaveValue('10');
+    await expect(
+      gm.getByRole('alert').filter({ hasText: 'Use digits only.' }),
+    ).toBeVisible();
+    await gm.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await gm.evaluate(() => navigator.clipboard.writeText('12x'));
+    await die(gm).press('ControlOrMeta+A');
+    await die(gm).press('ControlOrMeta+V');
+    await expect(die(gm)).toHaveValue('10');
+    await die(gm).fill('0');
+    await expect(die(player)).toHaveValue('0');
+    // The advisory names the roll's usual range; zero is kept, not blocked.
+    await expect(
+      editor.getByText(
+        'The usual range is 1–20. Your entered total is retained for the table.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await die(gm).fill('');
+    await die(gm).press('Tab');
+    await expect(die(player)).toHaveValue('');
+    await expect(
+      gm.getByRole('alert').filter({ hasText: 'A value is required.' }),
+    ).toBeVisible();
+    await die(gm).fill('10');
+    await expect(die(player)).toHaveValue('10');
+    await training(gm).fill('3');
+    await expect(training(player)).toHaveValue('3');
+    await saved();
+    // Transfers are entered in gp with no character to choose; copper finer
+    // than 0.01 gp is refused in the field.
+    const addTransfer = gm.getByRole('button', { name: 'Add', exact: true });
+    const gmAmount = gm.getByRole('textbox', {
+      name: 'Transfer amount (gp)',
+      exact: true,
     });
-
-    await test.step('Back and Forward ask before leaving a held edit, which still commits', async () => {
-      const charactersUrl = await prepareWeekHistory(gm);
-      await expect(die(gm)).toHaveValue('10');
-      const heldBack = network.hold();
-      await die(gm).fill('11');
-      await heldBack;
-      await stayOnPendingWeek(gm, 'back', 'pending');
-      await expect(die(gm)).toHaveValue('11');
-      await expect(die(player)).toHaveValue('10');
-      await leavePendingWeek(gm, 'back', charactersUrl);
-      network.release();
-      await expect(die(player)).toHaveValue('11');
-      await gm.goForward();
-      await expect(die(gm)).toHaveValue('11');
-      await expect(
-        gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
-      ).toHaveCount(1);
-
-      // Forward traversal has the same protection and must keep its direction
-      // after Stay; Leave must consume that entry rather than push a duplicate.
-      await openCampaignSection(gm, 'officers');
-      await gm.goBack();
-      await expect(die(gm)).toHaveValue('11');
-      const heldForward = network.hold();
-      await die(gm).fill('13');
-      await heldForward;
-      await stayOnPendingWeek(gm, 'forward', 'pending');
-      await expect(die(gm)).toHaveValue('13');
-      await expect(die(player)).toHaveValue('11');
-      await leavePendingWeek(gm, 'forward', charactersUrl);
-      network.release();
-      await expect(die(player)).toHaveValue('13');
-      await gm.goBack();
-      await expect(die(gm)).toHaveValue('13');
-    });
-
-    await test.step('a refused held edit asks before reload, shows the latest saved values at every size and needs a fresh review', async () => {
-      const captured = network.hold();
-      await die(gm).fill('12');
-      await captured;
-      await expect(saveState(gm)).toHaveAttribute(
-        'data-week-feedback',
-        'pending',
-      );
-      await gm.getByRole('button', { name: 'Activity', exact: true }).tap();
-      await expect(
-        gm.getByRole('heading', { name: 'Week 4 · Activity', exact: true }),
-      ).toBeVisible();
-      await expect(
-        player.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
-      ).toBeVisible();
-      await gm
-        .getByRole('button', { name: 'Review & confirm', exact: true })
-        .click();
-      await expect(reviewConfirm(gm)).toBeDisabled();
-      const dialog = gm.waitForEvent('dialog');
-      const reload = gm.reload({ timeout: 10_000 }).catch(() => null);
-      const warning = await dialog;
-      expect(warning.type()).toBe('beforeunload');
-      await warning.dismiss();
-      await reload;
-      await die(player).fill('14');
-      await expect(saveState(player)).toHaveAttribute(
-        'data-week-feedback',
-        'saved',
-      );
-      network.release();
-      await expect(saveFailure(gm)).toHaveText(
-        'Changes could not be saved. The latest saved values are shown.',
-      );
-      await expectSaveFailed(gm);
-      // The failure is visible text in the frame's own row at every size,
-      // phones included, without widening the page; the top bar carries no
-      // save status (removed 2026-09-28) and keeps one row at tablet width.
-      await expectNoHorizontalOverflow(gm);
-      await expectVisibleFailure(gm);
-      for (const [width, height] of [
-        [390, 844],
-        [740, 360],
-        [844, 390],
-        [1180, 820],
-        [1194, 834],
-      ] as const) {
-        await gm.setViewportSize({ width, height });
-        await expectNoHorizontalOverflow(gm);
-        await expectSaveFailed(gm);
-        await expectVisibleFailure(gm);
-        if (width >= 1180) await expectTopBarOneRow(gm);
-      }
-      await gm.setViewportSize({ width: 1194, height: 834 });
-      await expect(reviewConfirm(gm)).toBeDisabled();
-      const updatedReview = gm.getByRole('button', {
-        name: 'Review updated week',
+    await addTransfer.click();
+    await expect(
+      gm.getByRole('alert').filter({ hasText: 'An amount is required.' }),
+    ).toBeVisible();
+    await gmAmount.fill('0.001');
+    await addTransfer.click();
+    await expect(
+      gm.getByRole('alert').filter({
+        hasText: 'Use at most two decimal places (1 cp = 0.01 gp).',
+      }),
+    ).toBeVisible();
+    await savePrivate(
+      join(run.artifactDirectory, 'canonical-upkeep-errors-tablet.png'),
+      await gm.screenshot({ fullPage: true }),
+    );
+    await gmAmount.fill('0.07');
+    await addTransfer.click();
+    await expect(
+      player.getByRole('region', {
+        name: 'Deposits and withdrawals',
         exact: true,
-      });
-      await expect(updatedReview).toBeEnabled();
-      await updatedReview.click();
-      await expect(reviewConfirm(gm)).toBeEnabled();
-      await gm.getByRole('button', { name: 'Upkeep', exact: true }).click();
-      await expect(die(gm)).toHaveValue('14');
-      await die(gm).fill('16');
-      await expect(die(player)).toHaveValue('16');
-      await saved();
-      await gm
-        .getByRole('button', { name: 'Review & confirm', exact: true })
-        .click();
-      await expect(reviewConfirm(gm)).toBeEnabled();
-    });
-
-    await test.step('the player confirms and both devices reach Week 5', async () => {
-      await player
-        .getByRole('button', { name: 'Review & confirm', exact: true })
-        .click();
-      await expect(reviewConfirm(player)).toBeEnabled();
-      await reviewConfirm(player).click();
-      await expect(
-        player.getByRole('heading', { name: /Week 5/ }),
-      ).toBeVisible();
-      await expect(gm.getByRole('heading', { name: /Week 5/ })).toBeVisible();
-    });
-  } finally {
+      }),
+    ).toContainText('Treasury 50 gp → 50.07 gp');
+    await saved();
+    const charactersUrl = await prepareWeekHistory(gm);
+    await expect(die(gm)).toHaveValue('10');
+    const heldBack = network.hold();
+    await die(gm).fill('11');
+    await heldBack;
+    await stayOnPendingWeek(gm, 'back', 'pending');
+    await expect(die(gm)).toHaveValue('11');
+    await expect(die(player)).toHaveValue('10');
+    await leavePendingWeek(gm, 'back', charactersUrl);
     network.release();
-  }
-});
+    await expect(die(player)).toHaveValue('11');
+    await gm.goForward();
+    await expect(die(gm)).toHaveValue('11');
+    await expect(
+      gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
+    ).toHaveCount(1);
 
-// Split from the Upkeep journey (#752, D-7): Setup for a new and an existing
-// militia, which resets the shared Upkeep case for each and leaves it reset.
-test('players set up a new and an existing militia while the other member follows and the outsider is refused', async ({
-  players,
-  ownedCase,
-}) => {
-  // Not yet measured on its own; Setup was part of the Upkeep journey's
-  // 108 s (#729 run 1).
-  test.setTimeout(120_000);
-  const run = await loadRun();
-  await test.step('a new and an existing militia are set up', () =>
-    exerciseMilitiaSetup(run, ownedCase.scope, players));
-});
+    // Forward traversal has the same protection and must keep its direction
+    // after Stay; Leave must consume that entry rather than push a duplicate.
+    await openCampaignSection(gm, 'characters');
+    await gm.goBack();
+    await expect(die(gm)).toHaveValue('11');
+    const heldForward = network.hold();
+    await die(gm).fill('13');
+    await heldForward;
+    await stayOnPendingWeek(gm, 'forward', 'pending');
+    await expect(die(gm)).toHaveValue('13');
+    await expect(die(player)).toHaveValue('11');
+    await leavePendingWeek(gm, 'forward', charactersUrl);
+    network.release();
+    await expect(die(player)).toHaveValue('13');
+    await gm.goBack();
+    await expect(die(gm)).toHaveValue('13');
 
-// Split from the Upkeep journey (#752, D-7): the week frame, the reference
-// panel and its History failure, and the layout at every size, on a fresh
-// Upkeep week. A pasted malformed roll changes nothing (no lower-layer test
-// covers the clipboard).
-test('the Upkeep week frame, reference panel and a failed History stay usable at every size', async ({
-  players,
-  ownedCase,
-}) => {
-  // Not yet measured on its own; these checks were part of the Upkeep
-  // journey's 108 s (#729 run 1).
-  test.setTimeout(120_000);
-  const { run, route, network } = await openUpkeepWeek({
-    ownedCase,
-    gm: players.gm,
-  });
-  const gm = players.gm,
-    player = players.player;
-  try {
-    await test.step('a pasted malformed roll keeps the saved one', async () => {
-      await Promise.all([gm.goto(route), player.goto(route)]);
+    const captured = network.hold();
+    await die(gm).fill('12');
+    await captured;
+    await expect(saveState(gm)).toHaveAttribute(
+      'data-week-feedback',
+      'pending',
+    );
+    await gm.getByRole('button', { name: 'Activity', exact: true }).tap();
+    await expect(
+      gm.getByRole('heading', { name: 'Week 4 · Activity', exact: true }),
+    ).toBeVisible();
+    await expect(
+      player.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
+    ).toBeVisible();
+    await gm
+      .getByRole('button', { name: 'Review & confirm', exact: true })
+      .click();
+    await expect(reviewConfirm(gm)).toBeDisabled();
+    const dialog = gm.waitForEvent('dialog');
+    const reload = gm.reload({ timeout: 10_000 }).catch(() => null);
+    const warning = await dialog;
+    expect(warning.type()).toBe('beforeunload');
+    await warning.dismiss();
+    await reload;
+    await die(player).fill('14');
+    await expect(saveState(player)).toHaveAttribute(
+      'data-week-feedback',
+      'saved',
+    );
+    network.release();
+    await expect(saveFailure(gm)).toHaveText(
+      'Changes could not be saved. The latest saved values are shown.',
+    );
+    await expectSaveFailed(gm);
+    // The failure is visible text in the frame's own row at every size,
+    // phones included, without widening the page; the top bar carries no
+    // save status (removed 2026-09-28) and keeps one row at tablet width.
+    await expectNoHorizontalOverflow(gm);
+    await expectVisibleFailure(gm);
+    for (const [width, height] of [
+      [390, 844],
+      [740, 360],
+      [844, 390],
+      [1180, 820],
+      [1194, 834],
+    ] as const) {
+      await gm.setViewportSize({ width, height });
+      await expectNoHorizontalOverflow(gm);
+      await expectSaveFailed(gm);
+      await expectVisibleFailure(gm);
+      if (width >= 1180) await expectTopBarOneRow(gm);
+    }
+    await gm.setViewportSize({ width: 1194, height: 834 });
+    await expect(reviewConfirm(gm)).toBeDisabled();
+    const updatedReview = gm.getByRole('button', {
+      name: 'Review updated week',
+      exact: true,
+    });
+    await expect(updatedReview).toBeEnabled();
+    await updatedReview.click();
+    await expect(reviewConfirm(gm)).toBeEnabled();
+    await gm.getByRole('button', { name: 'Upkeep', exact: true }).click();
+    await expect(die(gm)).toHaveValue('14');
+    await die(gm).fill('16');
+    await expect(die(player)).toHaveValue('16');
+    await saved();
+    await gm
+      .getByRole('button', { name: 'Review & confirm', exact: true })
+      .click();
+    await expect(reviewConfirm(gm)).toBeEnabled();
+    await gm.getByRole('button', { name: 'Upkeep', exact: true }).click();
+    await exerciseWeekFrame(gm);
+    await exerciseReferencePanel(gm);
+    await exerciseReferenceHistoryFailure(gm, network, die(gm), ['15', '16']);
+    await expect(die(player)).toHaveValue('16');
+    for (const [name, width, height] of [
+      ['tablet', 1194, 834],
+      ['tablet-narrow', 1180, 820],
+      ['phone', 390, 844],
+      ['desktop', 1440, 900],
+    ] as const) {
+      await gm.setViewportSize({ width, height });
       await expect(
         gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
       ).toBeVisible();
-      await die(gm).fill('10');
-      await expect(die(player)).toHaveValue('10');
-      await training(gm).fill('3');
-      await expect(training(player)).toHaveValue('3');
-      await expect(saveState(gm)).toHaveAttribute(
-        'data-week-feedback',
-        'saved',
-      );
-      await gm
-        .context()
-        .grantPermissions(['clipboard-read', 'clipboard-write']);
-      await gm.evaluate(() => navigator.clipboard.writeText('12x'));
-      await die(gm).press('ControlOrMeta+A');
-      await die(gm).press('ControlOrMeta+V');
-      await expect(die(gm)).toHaveValue('10');
-    });
-
-    await test.step('the week frame, reference panel and a failed History stay usable', async () => {
-      await exerciseWeekFrame(gm);
-      await exerciseReferencePanel(gm);
-      await exerciseReferenceHistoryFailure(gm, network, die(gm), ['15', '16']);
-      await expect(die(player)).toHaveValue('16');
-    });
-
-    await test.step('the week fits tablet, narrow tablet, phone and desktop, and a phone tap chooses Withdraw', async () => {
-      for (const [name, width, height] of [
-        ['tablet', 1194, 834],
-        ['tablet-narrow', 1180, 820],
-        ['phone', 390, 844],
-        ['desktop', 1440, 900],
-      ] as const) {
-        await gm.setViewportSize({ width, height });
-        await expect(
-          gm.getByRole('heading', { name: 'Week 4 · Upkeep', exact: true }),
-        ).toBeVisible();
-        if (name === 'phone') {
-          await exercisePhoneSteps(gm);
-          await exercisePhoneReference(gm);
-        } else {
-          // The panel is open at every wide size; the editor stays bounded
-          // and reachable with it open and with it closed.
-          await expect(referencePanel(gm)).toBeVisible();
-          await expectNoHorizontalOverflow(gm);
-          await expectBoundedWeekHost(gm);
-          await expectPanelToggleBesideStepper(gm);
-          if (name !== 'desktop') await expectTopBarOneRow(gm);
-          await gm
-            .getByRole('button', { name: 'Hide reference panel' })
-            .click();
-          await expect(referencePanel(gm)).toBeHidden();
-          await expectBoundedWeekHost(gm);
-          await expectPanelToggleBesideStepper(gm);
-          await gm
-            .getByRole('button', { name: 'Show reference panel' })
-            .click();
-          await expect(referencePanel(gm)).toBeVisible();
-        }
+      if (name === 'phone') {
+        await exercisePhoneSteps(gm);
+        await exercisePhoneReference(gm);
+      } else {
+        // The panel is open at every wide size; the editor stays bounded
+        // and reachable with it open and with it closed.
+        await expect(referencePanel(gm)).toBeVisible();
         await expectNoHorizontalOverflow(gm);
-        const withdraw = gm
-          .getByRole('group', { name: 'Transfer direction', exact: true })
-          .getByRole('button', { name: 'Withdraw', exact: true });
-        const bounds = await withdraw.boundingBox();
-        expect(bounds).not.toBeNull();
-        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-        expect(
-          await withdraw.evaluate(
-            (element) => element.scrollWidth <= element.clientWidth,
-          ),
-        ).toBe(true);
-        if (name === 'phone') {
-          await withdraw.tap();
-          await expect(withdraw).toHaveAttribute('aria-pressed', 'true');
-          // The tapped control itself stays reachable above the bottom bar.
-          await expectReachable(gm, withdraw);
-        }
         await expectBoundedWeekHost(gm);
-        await savePrivate(
-          join(run.artifactDirectory, `canonical-upkeep-${name}.png`),
-          await gm.screenshot({ fullPage: true }),
-        );
+        await expectPanelToggleBesideStepper(gm);
+        if (name !== 'desktop') await expectTopBarOneRow(gm);
+        await gm.getByRole('button', { name: 'Hide reference panel' }).click();
+        await expect(referencePanel(gm)).toBeHidden();
+        await expectBoundedWeekHost(gm);
+        await expectPanelToggleBesideStepper(gm);
+        await gm.getByRole('button', { name: 'Show reference panel' }).click();
+        await expect(referencePanel(gm)).toBeVisible();
       }
-    });
+      await expectNoHorizontalOverflow(gm);
+      const withdraw = gm
+        .getByRole('group', { name: 'Transfer direction', exact: true })
+        .getByRole('button', { name: 'Withdraw', exact: true });
+      const bounds = await withdraw.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      expect(
+        await withdraw.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      if (name === 'phone') {
+        await withdraw.tap();
+        await expect(withdraw).toHaveAttribute('aria-pressed', 'true');
+        // The tapped control itself stays reachable above the bottom bar.
+        await expectReachable(gm, withdraw);
+      }
+      await expectBoundedWeekHost(gm);
+      await savePrivate(
+        join(run.artifactDirectory, `canonical-upkeep-${name}.png`),
+        await gm.screenshot({ fullPage: true }),
+      );
+    }
+    await gm.setViewportSize({ width: 1194, height: 834 });
+    await player
+      .getByRole('button', { name: 'Review & confirm', exact: true })
+      .click();
+    await expect(reviewConfirm(player)).toBeEnabled();
+    await reviewConfirm(player).click();
+    await expect(player.getByRole('heading', { name: /Week 5/ })).toBeVisible();
+    await expect(gm.getByRole('heading', { name: /Week 5/ })).toBeVisible();
   } finally {
     network.release();
   }
@@ -532,8 +463,7 @@ test('players choose the nearest settlement at maximum notoriety and resolve tea
   players,
   ownedCase,
 }) => {
-  // 26 s of 30 s with one local worker (#729 run 1); 1.6× (#198).
-  test.setTimeout(45_000);
+  test.setTimeout(30_000);
   const run = await loadRun();
   // Before the split these steps shared the first journey's socket control;
   // keep the same routed transport even where no edit is held.
@@ -649,8 +579,7 @@ test('players recover a team at an adjusted cost and confirm a week through Acti
   players,
   ownedCase,
 }) => {
-  // Run 2 used 112 s; the limit is 1.6 times that (README, Per-test limits).
-  test.setTimeout(180_000);
+  test.setTimeout(125_000);
   const run = await loadRun();
   const network = await controlNextDraftEdit(
     players.gm,
@@ -889,7 +818,10 @@ test('players review and buy off carried persistent events before confirming the
   players,
   ownedCase,
 }) => {
-  // 71 s of 80 s with one local worker (#729 run 1); 1.6× (#198).
+  // Headroom, not speed: CI run 41616754864 timed out at 80 s twice, still
+  // in the reviewer's last viewports before Confirmation. 115 s is the
+  // builder branch's bound (71 s with one local worker, #729, × 1.6, #198)
+  // and still ends a hang well inside the 1050 s global run.
   test.setTimeout(115_000);
   const run = await loadRun();
   const network = await controlNextDraftEdit(
@@ -955,8 +887,7 @@ test('racing Confirmations commit one reviewed week and reject stale and delayed
   players,
   ownedCase,
 }) => {
-  // 49 s of 55 s with one local worker (#729 run 1); 1.6× (#198).
-  test.setTimeout(80_000);
+  test.setTimeout(55_000);
   const run = await loadRun();
   const gm = players.gm,
     player = players.player;

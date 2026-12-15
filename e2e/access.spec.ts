@@ -5,7 +5,6 @@ import {
 import { loadRun } from './support/process';
 import { navigationAndPersistence } from './support/nightly-flows';
 import { test } from './support/fixtures';
-import { runsNightlyExtension } from './support/matrix';
 
 test.use({ caseKey: 'smoke' });
 test('organization members can open their campaign and outsiders cannot', async ({
@@ -25,10 +24,8 @@ test('organization members can open their campaign and outsiders cannot', async 
       ownedCase.campaignName,
     ));
   if (
-    runsNightlyExtension({
-      suite: (await loadRun()).suite,
-      project: info.project.name,
-    })
+    (await loadRun()).mode === 'nightly' &&
+    ['chromium-tablet', 'chromium-phone'].includes(info.project.name)
   )
     await navigationAndPersistence(players.player, ownedCase.campaignName);
   if (process.env.E2E_FORCE_FAILURE === 'true' && info.retry === 0)

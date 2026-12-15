@@ -1,4 +1,3 @@
-import { convexWebSocketOrigin } from '../../src/lib/local-convex-url';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { campaignRows, expectSelectedCampaign } from './interactions';
@@ -121,11 +120,11 @@ export async function reviewListSkeleton(
   artifactDirectory: string,
   project: string,
 ) {
-  const origin = convexWebSocketOrigin(convexUrl);
+  const host = new URL(convexUrl).host;
   let held: (() => void)[] | null = [];
   // Timing only: every frame is delivered unchanged once released.
   await page.routeWebSocket(
-    (url) => url.origin === origin,
+    (url) => url.protocol === 'wss:' && url.host === host,
     (socket) => {
       const server = socket.connectToServer();
       socket.onMessage((frame) => server.send(frame));

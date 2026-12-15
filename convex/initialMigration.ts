@@ -17,7 +17,7 @@ import {
 } from './lib/initialCharacterBackfill';
 import {
   preflightInitialRelease,
-  requireReleaseActivationReadiness,
+  requireInitialReleaseReadiness,
   selectRelease,
 } from './lib/catalogReleaseSelection';
 import { requireCatalogFixtureIsolation } from './lib/catalogFixturePolicy';
@@ -436,7 +436,7 @@ async function requireActivatableRelease(
   run: Doc<'initialMigrationRun'>,
   args: ActivationArgs,
 ) {
-  const ready = await requireReleaseActivationReadiness(ctx, {
+  const ready = await requireInitialReleaseReadiness(ctx, {
     releaseNumber: args.releaseNumber,
     runId: args.impactRunId,
     schemaIdentity: args.schemaIdentity,

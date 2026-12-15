@@ -134,16 +134,32 @@ export async function preflightInitialRelease(
   ctx: ReadCtx,
   target: Pick<CatalogReleaseSelection, 'releaseNumber' | 'isFixtureOnly'>,
 ) {
-  const ready = await checkSelection(ctx, target);
+  const ready = await requireInitialReleaseReadiness(ctx, target);
   return ready.release.manifest.artifactFingerprint;
 }
 
-async function checkSelection(
+type ReleaseTarget =
+  | Omit<CatalogReleaseSelection, 'activationId'>
+  | Pick<CatalogReleaseSelection, 'releaseNumber' | 'isFixtureOnly'>;
+
+// The first publication smoke check requires the deployed calculation.
+// Refuse before closing writes and again before switching authority.
+export async function requireInitialReleaseReadiness(
   ctx: ReadCtx,
-  target:
-    | Omit<CatalogReleaseSelection, 'activationId'>
-    | Pick<CatalogReleaseSelection, 'releaseNumber' | 'isFixtureOnly'>,
+  target: ReleaseTarget,
 ) {
+  const ready = await checkSelection(ctx, target);
+  if (
+    ready.selection.calculationIdentity !==
+    catalogRuntimeCompatibility.calculation
+  )
+    throw new ConvexError(
+      'Initial activation requires the current calculation identity',
+    );
+  return ready;
+}
+
+async function checkSelection(ctx: ReadCtx, target: ReleaseTarget) {
   const release = await ctx.db
     .query('catalogRelease')
     .withIndex('by_releaseNumber', (q) =>

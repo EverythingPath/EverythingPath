@@ -20,7 +20,10 @@ import {
 } from '../src/lib/initial-character-backfill';
 import { catalogRuntimeCompatibility } from '../src/lib/catalog/runtime-compatibility';
 import { calculateMilitiaCharacterFacts } from './lib/militiaCharacterFacts';
-import { readCharacterSheetData } from './lib/characterSheetData';
+import {
+  maxPreparedCharacters,
+  readCharacterSheetData,
+} from './lib/characterSheetData';
 import {
   weeklySourceKey,
   militiaSnapshotSchema,
@@ -244,7 +247,22 @@ async function checkCharacterAccess(
   const campaign = campaignId ? await ctx.db.get('campaign', campaignId) : null;
   if (character.campaignId && !campaign?.organizationId.trim())
     messages.push('Character campaign or organization scope is missing');
-  if (!character.campaignId) {
+  if (campaignId) {
+    // All legacy rows become sheets, including archived Characters. Check
+    // the roster once, when validating its first row, while abort is possible.
+    const roster = () =>
+      ctx.db
+        .query('character')
+        .withIndex('by_campaignId', (q) => q.eq('campaignId', campaignId));
+    if (
+      (await roster().first())?._id === character._id &&
+      (await roster().take(maxPreparedCharacters + 1)).length >
+        maxPreparedCharacters
+    )
+      messages.push(
+        `Campaign exceeds the prepared Character limit of ${maxPreparedCharacters} including archived Characters`,
+      );
+  } else {
     const owner = ownerId
       ? await ctx.db
           .query('user')

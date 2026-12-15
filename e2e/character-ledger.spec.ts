@@ -14,7 +14,7 @@ test('players share character and officer assignment changes', async ({
     await expect(
       page.getByRole('heading', { name: 'Week 1 · Event' }),
     ).toBeVisible();
-    await openCampaignSection(page, 'officers');
+    await openCampaignSection(page, 'characters');
   }
   const player = players.player;
   await player

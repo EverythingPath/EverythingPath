@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { requiredTests, suites, type Suite } from './matrix.ts';
+import { requiredTests, type SuiteMode } from './matrix.ts';
 
 export const passedTestSchema = z.object({
   file: z.string(),
@@ -32,11 +32,11 @@ const reportSchema = z.object({
 // A green runner alone cannot prove that every journey actually ran.
 export function evaluateResults(
   report: unknown,
-  suite: Suite = suites.mandatory,
+  mode: SuiteMode = 'mandatory',
 ): boolean {
   const parsed = reportSchema.safeParse(report);
   if (!parsed.success) return false;
-  const required = requiredTests(suite);
+  const required = requiredTests(mode);
   if (parsed.data.tests.length !== required.length) return false;
   return required.every(([file, project, title]) =>
     parsed.data.tests.some(
