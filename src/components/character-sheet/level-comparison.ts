@@ -1,5 +1,4 @@
 import { abilityKeys, abilityLabels } from '~/lib/character-sheet';
-import { companionCalculationOptions } from '~/lib/character-sheet-companion-calculation-inputs';
 import { calculateCharacterSheetPreview } from './calculate-character-sheet-preview';
 import type { NextLevelClass } from './class-choices-view-model';
 import type { CharacterSheetSnapshot } from './use-character-sheet';
@@ -88,30 +87,22 @@ export function previewLevel(
   snapshot: CharacterSheetSnapshot,
   path: CurrentClass,
 ) {
-  const base = snapshot.entries.find((row) => row.kind === 'base')?.state;
-  const result = calculateCharacterSheetPreview(
-    snapshot,
-    {
-      companionProgression: base?.companionProgression,
-      cohortEquivalence: base?.cohortEquivalence,
-      familiarBaseCreatureKey: snapshot.character.familiarBaseCreatureKey,
-      entries: [
-        ...snapshot.entries,
-        {
-          _id: 'preview:level',
+  const result = calculateCharacterSheetPreview(snapshot, {
+    entries: [
+      ...snapshot.entries,
+      {
+        _id: 'preview:level',
+        kind: 'classLevel',
+        active: true,
+        state: {
           kind: 'classLevel',
-          active: true,
-          state: {
-            kind: 'classLevel',
-            position: snapshot.calculated.level + 1,
-            classEntryId: path.classEntryId,
-            hpGained: null,
-          },
+          position: snapshot.calculated.level + 1,
+          classEntryId: path.classEntryId,
+          hpGained: null,
         },
-      ],
-    },
-    companionCalculationOptions(snapshot.companionCalculationInputs),
-  );
+      },
+    ],
+  });
   const existing = new Set(
     snapshot.calculated.resolvedEntries
       .filter((row) => row.counting)

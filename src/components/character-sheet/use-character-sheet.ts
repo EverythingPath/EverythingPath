@@ -42,7 +42,6 @@ import { listCharacterSituationGroups } from './situations-view-model';
 import type { RequestedSituation } from '~/lib/character-sheet-situations';
 import { useCompleteCharacterSheet } from './use-complete-character-sheet';
 import { calculateCharacterSheetPreview } from './calculate-character-sheet-preview';
-import { companionCalculationOptions } from '~/lib/character-sheet-companion-calculation-inputs';
 
 export type ClassLevelChanges = Omit<
   FunctionArgs<typeof api.characterSheet.editClassLevel>,
@@ -115,38 +114,13 @@ export function useCharacterSheetController(
   );
   const classes = useCharacterSheetClasses(scope, snapshot, catalogChoices);
   const selections = useCharacterSheetSelections(scope, snapshot);
-  const previewSituation = useMemo(() => {
-    const baseState = snapshot?.entries.find(
-      (entry) => entry.kind === 'base',
-    )?.state;
-    return (situations: readonly RequestedSituation[]) =>
+  const previewSituation = useMemo(
+    () => (situations: readonly RequestedSituation[]) =>
       snapshot
-        ? calculateCharacterSheetPreview(
-            snapshot,
-            {
-              companionProgression: baseState?.companionProgression,
-              cohortEquivalence: baseState?.cohortEquivalence,
-              familiarBaseCreatureKey:
-                snapshot.character.familiarBaseCreatureKey,
-            },
-            {
-              situations,
-              ...companionCalculationOptions(
-                snapshot.companionCalculationInputs,
-              ),
-              ...(snapshot.calculated.familiar
-                ? {
-                    familiar: {
-                      baseCreatureKey:
-                        snapshot.character.familiarBaseCreatureKey,
-                      linkedInputs: snapshot.calculated.familiar.linkedInputs,
-                    },
-                  }
-                : {}),
-            },
-          )
-        : null;
-  }, [snapshot]);
+        ? calculateCharacterSheetPreview(snapshot, { situations })
+        : null,
+    [snapshot],
+  );
   const previewSelection = useMemo(
     () => createSelectionSlotPreview(snapshot, catalogChoices),
     [snapshot, catalogChoices],
