@@ -1,29 +1,7 @@
 'use client';
 import { flushSync } from 'react-dom';
 import type { Tracking } from './daily-tracking';
-
-function slotSummary({ saved, resources }: Tracking) {
-  const spent = new Map(saved?.rows.map((row) => [row.key, row.value]));
-  const counts = new Map<string, { total: number; used: number }>();
-  for (const resource of resources) {
-    if (
-      resource.kind !== 'prepared' &&
-      !(resource.kind === 'daily' && resource.key.startsWith('spell:'))
-    )
-      continue;
-    const name = resource.name.split(' · ')[0] ?? resource.name;
-    const count = counts.get(name) ?? { total: 0, used: 0 };
-    count.total += resource.limit ?? 1;
-    count.used += spent.get(resource.key) ?? 0;
-    counts.set(name, count);
-  }
-  return [...counts]
-    .map(
-      ([name, { total, used }]) =>
-        name + ' ' + (total - used) + '/' + total + ' left',
-    )
-    .join(' · ');
-}
+import { spellSummary } from './play-resources';
 
 export function TrackingSummary({
   hidden,
@@ -35,23 +13,17 @@ export function TrackingSummary({
   open: () => void;
 }) {
   if (hidden) return null;
-  const saved = new Map(tracking.saved?.rows.map((row) => [row.key, row]));
-  const slots = tracking.resources.flatMap(({ key, kind, name }, index) => {
-    const row = saved.get(key);
-    if (!row?.label || (kind !== 'prepared' && kind !== 'atWill')) return [];
-    return [
-      {
-        key,
-        name,
-        index,
-        label: row.label,
-        spent: kind === 'prepared' && row.value > 0,
-      },
-    ];
-  });
+  const { counts, slots } = spellSummary(tracking.resources, tracking.saved);
   return (
     <>
-      <p className="text-muted-foreground text-xs">{slotSummary(tracking)}</p>
+      <p className="text-muted-foreground text-xs">
+        {counts
+          .map(
+            ({ name, total, used }) =>
+              name + ' ' + (total - used) + '/' + total + ' left',
+          )
+          .join(' · ')}
+      </p>
       {slots.length > 0 && (
         <details className="text-sm">
           <summary className="cursor-pointer py-3">

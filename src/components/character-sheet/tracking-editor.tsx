@@ -11,7 +11,7 @@ import { Input } from '~/components/ui/input';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { playStateSchema, type PlayState } from '~/lib/sheet-play';
 import { classifyWriteFailure } from '~/lib/write-outcome';
-import { playForm, saveValues } from './play-resources';
+import { playForm, restoresDaily, saveValues } from './play-resources';
 import type { Tracking } from './daily-tracking';
 import { TrackingRow } from './tracking-row';
 // The storage limit applies to changed records, not empty slots.
@@ -65,8 +65,8 @@ export function TrackingEditor({
   };
   function resetDaily() {
     setRested(true);
-    resources.forEach(({ kind }, i) => {
-      if (kind === 'prepared' || kind === 'daily') change(i, 0);
+    resources.forEach((resource, i) => {
+      if (restoresDaily(resource)) change(i, 0);
     });
   }
   async function submit(data: PlayState) {
@@ -182,9 +182,7 @@ export function TrackingEditor({
           >
             Add effect
           </Button>
-          {resources.some(
-            (row) => row.kind === 'daily' || row.kind === 'prepared',
-          ) ? (
+          {resources.some(restoresDaily) ? (
             <Button
               data-restore
               type="button"

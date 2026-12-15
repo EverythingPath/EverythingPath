@@ -22,29 +22,15 @@ export function PrepareSpell({
   const [saving, setSaving] = useState(false);
   usePendingEdit(saving, 'spell preparation');
   const [failed, setFailed] = useState(false);
-  const { resources, saved, save } = preparations;
-  const slots = resources.filter((resource) => resource.slot?.level === level);
-  if (!slots.length) return null;
-  const rows = saved?.data.rows ?? [];
-  const available = slots.find(
-    (slot) =>
-      !rows.some((row) => row.key === slot.key && (row.value || row.label)),
-  );
-  const copies = slots.filter((slot) =>
-    rows.some((row) => row.key === slot.key && row.label === name),
-  ).length;
+  const preparation = preparations(name, level);
+  if (!preparation) return null;
+  const { copies, available } = preparation;
   async function prepare() {
     if (!available || saving) return;
     setSaving(true);
     setFailed(false);
     try {
-      await save(saved?.revision ?? 0, {
-        ...saved?.data,
-        rows: [
-          ...rows.filter((row) => row.key !== available.key),
-          { key: available.key, label: name, value: 0 },
-        ],
-      });
+      await available.prepare();
     } catch {
       setFailed(true);
     } finally {
@@ -62,9 +48,7 @@ export function PrepareSpell({
           disabled={saving}
           onClick={() => void prepare()}
         >
-          {saving
-            ? 'Preparing…'
-            : 'Prepare · slot ' + (slots.indexOf(available) + 1)}
+          {saving ? 'Preparing…' : 'Prepare · slot ' + available.number}
         </Button>
       ) : (
         <span className="text-muted-foreground">

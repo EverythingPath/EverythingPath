@@ -7,6 +7,8 @@ export type Resource = {
   kind: 'prepared' | 'atWill' | 'daily' | 'stock' | 'effect';
   limit?: number;
   instruction?: string;
+  spellLevel?: { key: string; name: string };
+  /** Only ordinary slots can be filled from the spellbook. */
   slot?: { castingId: string; level: number };
 };
 
@@ -52,27 +54,27 @@ export function playResources(snapshot: CharacterSheetSnapshot) {
     if (slot.total === null) return;
     const name = `${casting.name} level ${slot.spellLevel}`;
     const key = `spell:${identity}:${slot.spellLevel}`;
+    const spellLevel = { key, name };
     const atWill = slot.spellLevel === 0 && casting.cantrips;
     if (casting.type !== 'prepared' && !atWill && slot.total > 0) {
-      add({ key, name, kind: 'daily', limit: slot.total });
+      add({ key, name, spellLevel, kind: 'daily', limit: slot.total });
     }
     if (casting.type === 'spontaneous') return;
 
-    addPreparations({ casting, slot, name, key, atWill: Boolean(atWill) });
+    addPreparations({ casting, slot, spellLevel, atWill: Boolean(atWill) });
   }
   function addPreparations({
     casting,
     slot,
-    name,
-    key,
+    spellLevel,
     atWill,
   }: {
     casting: Casting;
     slot: Casting['slots'][number];
-    name: string;
-    key: string;
+    spellLevel: NonNullable<Resource['spellLevel']>;
     atWill: boolean;
   }) {
+    const { key, name } = spellLevel;
     const kind = atWill || casting.type === 'hybrid' ? 'atWill' : 'prepared';
     const count =
       casting.type === 'hybrid'
@@ -83,6 +85,7 @@ export function playResources(snapshot: CharacterSheetSnapshot) {
     if (visible < count) truncated = true;
     for (let i = 1; i <= visible; i++) {
       add({
+        spellLevel,
         key: key + ':' + i,
         name: `${name} · slot ${i}`,
         slot: { castingId: casting.classEntryId, level: slot.spellLevel },
@@ -91,6 +94,7 @@ export function playResources(snapshot: CharacterSheetSnapshot) {
     }
     for (const extra of casting.extraSlots.slice(0, slot.extra)) {
       add({
+        spellLevel,
         key: key + ':' + extra.kind,
         name: name + ' · ' + extra.label,
         kind,
@@ -120,21 +124,106 @@ export function playResources(snapshot: CharacterSheetSnapshot) {
       addSpellLevel(casting, identity, slot);
     }
   }
-  for (const maximum of snapshot.calculated.dailyMaxima) {
-    if (maximum.value === null) continue;
+  snapshot.calculated.dailyMaxima.forEach((maximum) => {
+    if (maximum.value === null) return;
     add({
       key: `daily:${maximum.ruleValueIndex}:${maximum.entryId}`,
       name: (maximum.sources[0]?.name ?? maximum.key) + ' · ' + maximum.unit,
       kind: 'daily',
       limit: maximum.value,
     });
-  }
+  });
   addStock();
-  return { resources, truncated };
+  const saved = snapshot.entries.find((entry) => entry.kind === 'base')?.play;
+  return { resources, truncated, saved };
+}
+
+export function restoresDaily({ kind }: Resource) {
+  return kind === 'prepared' || kind === 'daily';
+}
+
+export function spellSummary(resources: Resource[], saved?: PlayState) {
+  const counts = new Map<
+    string,
+    { name: string; total: number; used: number }
+  >();
+  const rows = savedRows(saved);
+  for (const resource of resources) {
+    const { spellLevel } = resource;
+    if (!spellLevel || !restoresDaily(resource)) continue;
+    const count = counts.get(spellLevel.key) ?? {
+      name: spellLevel.name,
+      total: 0,
+      used: 0,
+    };
+    count.total += resource.limit ?? 1;
+    count.used += rows.get(resource.key)?.value ?? 0;
+    counts.set(spellLevel.key, count);
+  }
+  const slots = resources.flatMap(({ key, kind, name }, index) => {
+    const row = rows.get(key);
+    if (!row?.label || (kind !== 'prepared' && kind !== 'atWill')) return [];
+    return [
+      {
+        key,
+        name,
+        index,
+        label: row.label,
+        spent: kind === 'prepared' && row.value > 0,
+      },
+    ];
+  });
+  return { counts: [...counts.values()], slots };
+}
+
+// One lookup per spellbook, shared by every spell row at this revision.
+export function spellPreparations(
+  {
+    resources,
+    saved,
+  }: Pick<ReturnType<typeof playResources>, 'resources' | 'saved'>,
+  castingId: string,
+  save: (revision: number, data: PlayState) => Promise<unknown>,
+) {
+  const ordinary = resources.filter((r) => r.slot?.castingId === castingId);
+  const rows = saved?.data.rows ?? [];
+  const byKey = savedRows(saved?.data);
+  return (name: string, level: number) => {
+    const slots = ordinary.filter((resource) => resource.slot?.level === level);
+    if (!slots.length) return null;
+    const copies = slots.filter(
+      (slot) => byKey.get(slot.key)?.label === name,
+    ).length;
+    const index = slots.findIndex((slot) => {
+      const row = byKey.get(slot.key);
+      return !row?.value && !row?.label;
+    });
+    const slot = slots[index];
+    if (!slot) return { copies, available: null };
+    return {
+      copies,
+      available: {
+        name: slot.name,
+        number: index + 1,
+        prepare: () =>
+          save(saved?.revision ?? 0, {
+            ...saved?.data,
+            rows: [
+              ...rows.filter((row) => row.key !== slot.key),
+              { key: slot.key, label: name, value: 0 },
+            ],
+          }),
+      },
+    };
+  };
+}
+
+function savedRows(saved?: PlayState) {
+  return new Map(saved?.rows.map((row) => [row.key, row]));
 }
 
 export function playForm(resources: Resource[], saved?: PlayState): PlayState {
-  const rows = new Map(saved?.rows.map((row) => [row.key, row]));
+  const rows = savedRows(saved);
   return {
     paperHitDice: saved?.paperHitDice,
     rows: [

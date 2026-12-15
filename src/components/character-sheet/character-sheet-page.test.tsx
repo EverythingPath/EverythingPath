@@ -1,5 +1,6 @@
 import {
   buildSheet,
+  withClasses,
   calculateFixtureSheet as calculateCharacterSheet,
 } from './character-sheet-test-fixture';
 import {
@@ -1611,10 +1612,26 @@ test('a named class shows in its row and in its delete question', () => {
 });
 
 test('the prepared spell summary opens the exact spent slot without spending a second copy', () => {
-  const wizard = buildSheet({
-    scores: { ...defaultAbilityScores, intelligence: 18 },
-    levels: [{ id: 'one', hp: 6, classId: 'wizard' }],
-  });
+  const levels = ['one', 'two', 'three'].map((id) => ({
+    id,
+    hp: 6,
+    classId: 'wizard' as const,
+  }));
+  const wizard = withClasses(
+    buildSheet({
+      scores: { ...defaultAbilityScores, intelligence: 18 },
+      levels,
+    }),
+    [
+      {
+        id: 'evoker',
+        name: 'Wizard · Evoker',
+        like: 'wizard',
+        copy: { scope: 'character' },
+      },
+    ],
+    { one: 'evoker', two: 'evoker', three: 'evoker' },
+  );
   const slots = playResources(wizard).resources.filter(
     (r) => r.kind === 'prepared' && r.slot?.level === 1,
   );
@@ -1635,6 +1652,11 @@ test('the prepared spell summary opens the exact spent slot without spending a s
   const tracking = within(
     screen.getByRole('region', { name: 'Daily tracking' }),
   );
+  expect(
+    tracking.getByText(
+      'Wizard · Evoker level 1 2/3 left · Wizard · Evoker level 2 2/2 left',
+    ),
+  ).toBeVisible();
   fireEvent.click(tracking.getByText('Prepared spells · 2'));
   fireEvent.click(tracking.getByRole('button', { name: /Shield · Spent/ }));
   expect(tracking.getByLabelText(slots[1]!.name)).toHaveFocus();

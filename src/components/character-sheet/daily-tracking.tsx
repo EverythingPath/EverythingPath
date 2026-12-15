@@ -14,8 +14,7 @@ import type {
 type Controller = ReturnType<typeof useCharacterSheet>;
 
 export function tracking(snapshot: CharacterSheetSnapshot) {
-  const saved = snapshot.entries.find((entry) => entry.kind === 'base')?.play;
-  const { resources, truncated } = playResources(snapshot);
+  const { resources, truncated, saved } = playResources(snapshot);
   const revision = saved?.revision ?? 0;
   return {
     warning: paperDiscrepancy(
