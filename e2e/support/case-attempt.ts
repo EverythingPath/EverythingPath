@@ -38,13 +38,13 @@ export async function claimCaseKey(
 export async function caseAttempt<T>(
   reset: () => Promise<T>,
   use: (fixture: T) => Promise<void>,
-  cleanup: () => Promise<void>,
+  cleanup: (fixture: T) => Promise<void>,
   onCleanupError: () => void,
 ) {
   const fixture = await reset();
   try {
     await use(fixture);
   } finally {
-    await cleanup().catch(onCleanupError);
+    await cleanup(fixture).catch(onCleanupError);
   }
 }

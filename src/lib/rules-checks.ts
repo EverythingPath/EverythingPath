@@ -1,6 +1,11 @@
 import type { FoundationInput, FoundationCheck } from './rules-foundations';
-import { officerAbility, type projectOfficers } from './rules-officers';
+import {
+  officerAbility,
+  unresolvedOfficerAbilities,
+  type projectOfficers,
+} from './rules-officers';
 import type { projectTeams } from './rules-teams';
+import type { Ability } from './character-sheet-abilities';
 import type { projectSettlements } from './rules-settlements';
 import type {
   getOrganizationCheckBonusesForMilitia,
@@ -27,7 +32,21 @@ type Composition = {
   modifiers: Modifier[];
   requirements: string[];
   usage: CheckUsage;
+  /** A missing choice or an unresolved score: the total decides nothing. */
+  isTotalUnknown: boolean;
 };
+
+// A score the check reads that the Character's sheet cannot calculate: it is
+// required, and its partial total never decides an outcome, even in a preview.
+function requireUnresolved(
+  check: FoundationCheck,
+  result: Composition,
+  source: string,
+  ability: Ability,
+) {
+  result.requirements.push(`${check.checkId}:${source}:unresolved-${ability}`);
+  result.isTotalUnknown = true;
+}
 
 function activityModifiers(
   input: FoundationInput,
@@ -42,6 +61,7 @@ function activityModifiers(
   const choice = input.slots[slotIndex]?.choice;
   if (!choice) {
     result.requirements.push(`${check.checkId}:choice`);
+    result.isTotalUnknown = true;
     return;
   }
   if (facts.officers.strategistAssigned && slotIndex === facts.row?.actions)
@@ -56,6 +76,13 @@ function managerModifier(
 ) {
   const team = facts.teams.find((x) => x.teamId === teamId);
   if (teamId && !team) result.requirements.push(`${check.checkId}:team`);
+  if (team?.manager?.isCharismaUnresolved)
+    requireUnresolved(
+      check,
+      result,
+      `manager:${team.manager.characterId}`,
+      'charisma',
+    );
   if (team?.manager)
     result.modifiers.push({
       source: `manager:${team.manager.characterId}`,
@@ -91,6 +118,8 @@ function overseerModifier(
   )
     result.requirements.push(`${check.checkId}:overseer-conflict`);
   else {
+    for (const ability of unresolvedOfficerAbilities(overseer, check.check))
+      requireUnresolved(check, result, `overseer:${characterId}`, ability);
     result.modifiers.push({
       source: 'overseer-support',
       value: officerAbility(overseer, check.check),
@@ -198,6 +227,7 @@ export function projectChecks(input: FoundationInput, facts: CheckFacts) {
     const result: Composition = {
       requirements: [],
       usage,
+      isTotalUnknown: false,
       modifiers: [
         { source: 'rank-focus', value: facts.base[check.check] },
         { source: 'officers', value: facts.officers.bonuses[check.check] },
@@ -211,6 +241,12 @@ export function projectChecks(input: FoundationInput, facts: CheckFacts) {
       helpfulModifier(check, facts, result);
       carriedModifiers(input, check, result);
     }
+    // The officers' bonus reads their abilities; an unresolved one is
+    // required before this check, and so this week, can be confirmed.
+    for (const { characterId, ability } of facts.officers.unresolvedBonuses[
+      check.check
+    ])
+      requireUnresolved(check, result, `officer:${characterId}`, ability);
     result.modifiers.push(...queuedModifiers(input, check));
     const modifier = result.modifiers.reduce((sum, x) => sum + x.value, 0);
     const total = checkTotal(check, modifier, result.requirements, warnings);
@@ -219,9 +255,7 @@ export function projectChecks(input: FoundationInput, facts: CheckFacts) {
       checkId: check.checkId,
       modifiers: result.modifiers,
       modifier,
-      total: result.requirements.includes(`${check.checkId}:choice`)
-        ? null
-        : total,
+      total: result.isTotalUnknown ? null : total,
     };
   });
   return { checks, requirements, warnings, usage };

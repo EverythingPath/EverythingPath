@@ -2,9 +2,11 @@ import { ConvexError, v } from 'convex/values';
 import { query, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import {
+  requireOrganizationMembership,
   requireScope,
-  readResolutionRecordEntry,
+  readScopedResolutionRecordEntry,
 } from './lib/canonicalDraftStorage';
+import { readCampaignDeletion } from './lib/campaignDeletion';
 import { canonicalRecordValidator } from './lib/canonicalStorageValidators';
 import { canonicalResolutionRecordSchema } from '../src/lib/canonical-resolution-record';
 import { projectHeadlineFacts } from '../src/lib/finished-week-headlines';
@@ -57,16 +59,39 @@ const listArgsSchema = z.strictObject({
 
 // The militia row is used solely to authorize campaign ownership, never to
 // reconstruct historical facts. A campaign without a militia has no history.
+// Membership is checked first, so an outsider learns nothing about a campaign,
+// live or deleted, not even whether it has history.
 async function requireHistoryScope(
   ctx: QueryCtx,
   campaignId: Id<'campaign'>,
 ): Promise<HistoryScope> {
+  const campaign = await ctx.db.get('campaign', campaignId);
+  if (!campaign) return requireDeletedCampaignHistoryScope(ctx, campaignId);
+  await requireOrganizationMembership(ctx, campaign.organizationId);
   const militia = await ctx.db
     .query('militia')
     .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
     .unique();
   if (!militia) throw new ConvexError('Campaign militia unavailable');
   return await requireScope(ctx, { campaignId, militiaId: militia._id });
+}
+
+/**
+ * A deleted campaign's retained history (#710): read-only to the current
+ * members of its surviving organization. Its deletion kept the militia it
+ * had; an organization's deletion leaves nobody with access. An unknown
+ * campaign refuses exactly as one the viewer can't access.
+ */
+async function requireDeletedCampaignHistoryScope(
+  ctx: QueryCtx,
+  campaignId: Id<'campaign'>,
+): Promise<HistoryScope> {
+  const deletion = await readCampaignDeletion(ctx, campaignId);
+  if (!deletion) throw new ConvexError('Campaign access required');
+  await requireOrganizationMembership(ctx, deletion.organizationId);
+  if (!deletion.militiaId)
+    throw new ConvexError('Campaign militia unavailable');
+  return { campaignId, militiaId: deletion.militiaId };
 }
 
 function requireRecordMilitia(row: RecordRow, scope: HistoryScope) {
@@ -223,10 +248,7 @@ export const read = query({
             record: canonicalResolutionRecordSchema.parse(effective.record),
             createdAt: effective._creationTime,
           }
-        : await readResolutionRecordEntry(ctx, {
-            ...scope,
-            recordId: args.recordId,
-          });
+        : await readScopedResolutionRecordEntry(ctx, scope, args.recordId);
     if (selected?.record.source.week !== effective.week)
       throw new ConvexError('Invalid historical week reference');
     const [previous, next, audit] = await Promise.all([

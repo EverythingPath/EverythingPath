@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isLocalConvexUrl } from '../../src/lib/local-convex-url';
 
 export const FIXTURE_VERSION = 1;
 export const convexCloudUrlPattern =
@@ -10,6 +11,17 @@ export const caseKeys = [
   'isolation',
   'existingMilitia',
   'characterLedger',
+  'characterSheet',
+  'characterAttacks',
+  'privateCharacter',
+  'characterNavigation',
+  'membershipLoss',
+  'accountDeletion',
+  'characterMove',
+  'sheetSelections',
+  'sheetClasses',
+  'animalCompanion',
+  'legalNotices',
   'completeWeek',
   'realtimeActionSlot',
   'canonicalPersistence',
@@ -27,6 +39,8 @@ export const caseKeys = [
   'campaignHome',
   'campaignSections',
   'weekLinks',
+  // The release-qualification suite's case (#753), never a routine journey's.
+  'catalogRelease',
 ] as const;
 export type CaseKey = (typeof caseKeys)[number];
 // These cases start with a bare militia; canonical fixtures install the source.
@@ -107,10 +121,77 @@ export const fixtureCatalog = {
     militia: 'character-ledger-militia',
     character: 'character-ledger-officer',
   },
+  characterSheet: {
+    campaign: 'character-sheet-campaign',
+    militia: 'character-sheet-militia',
+    character: 'character-sheet-character',
+  },
+  privateCharacter: {
+    campaign: 'private-character-campaign',
+    militia: 'private-character-militia',
+    character: 'private-character-officer',
+  },
+  characterAttacks: {
+    campaign: 'character-attacks-campaign',
+    militia: 'character-attacks-militia',
+    character: 'character-attacks-character',
+  },
+  characterNavigation: {
+    campaign: 'character-navigation-campaign',
+    militia: 'character-navigation-militia',
+    character: 'character-navigation-character',
+  },
+  membershipLoss: {
+    campaign: 'membership-loss-campaign',
+    militia: 'membership-loss-militia',
+    character: 'membership-loss-character',
+  },
+  accountDeletion: {
+    campaign: 'account-deletion-campaign',
+    militia: 'account-deletion-militia',
+    character: 'account-deletion-character',
+  },
+  characterMove: {
+    campaign: 'character-move-campaign',
+    militia: 'character-move-militia',
+    character: 'character-move-character',
+  },
+  sheetSelections: {
+    campaign: 'sheet-selections-campaign',
+    militia: 'sheet-selections-militia',
+    character: 'sheet-selections-character',
+  },
+  sheetClasses: {
+    campaign: 'sheet-classes-campaign',
+    militia: 'sheet-classes-militia',
+    character: 'sheet-classes-character',
+  },
+  animalCompanion: {
+    campaign: 'animal-companion-campaign',
+    militia: 'animal-companion-militia',
+    character: 'animal-companion-character',
+  },
+  legalNotices: {
+    campaign: 'legal-notices-campaign',
+    militia: 'legal-notices-militia',
+    character: 'legal-notices-character',
+  },
+  catalogRelease: {
+    campaign: 'catalog-release-campaign',
+    militia: 'catalog-release-militia',
+    character: 'catalog-release-character',
+  },
 } satisfies Record<
   CaseKey,
   { campaign: string; militia: string; character: string }
 >;
+
+// A cohort capability: 32 random bytes in base64url, minted for every run
+// (`support/capabilities.ts`). The whole config is one Convex environment
+// variable, whose value is capped at 8 KiB (`fixtureConfigMaxBytes`); one
+// capability per cohort keeps its size independent of the number of cases.
+const capability = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const fixtureConfigMaxBytes = 8 * 1024;
 
 const providerId = (prefix: string) =>
   z.string().regex(new RegExp(`^${prefix}_[a-zA-Z0-9]+$`));
@@ -181,41 +262,16 @@ export const deploymentFixtureSchema = z
     version: z.literal(FIXTURE_VERSION),
     namespace: resourceSchema.shape.previewName,
     convexUrl: z.url(),
+    localInstance: z
+      .string()
+      .regex(/^ep-e2e-[a-f0-9-]{36}$/)
+      .optional(),
     clerkHost: resourceSchema.shape.clerkHost,
     productionConvexUrls: z.array(z.url()).min(1),
-    workers: z
-      .array(
-        workerSchema
-          .extend({
-            cases: z
-              .object({
-                smoke: z.string().length(64),
-                isolation: z.string().length(64),
-                existingMilitia: z.string().length(64),
-                characterLedger: z.string().length(64),
-                completeWeek: z.string().length(64),
-                canonicalPersistence: z.string().length(64),
-                realtimeActionSlot: z.string().length(64),
-                workspaceUpkeep: z.string().length(64),
-                workspaceNotoriety: z.string().length(64),
-                workspaceRecovery: z.string().length(64),
-                workspacePersistent: z.string().length(64),
-                workspaceConfirmation: z.string().length(64),
-                workspaceUpkeepLayout: z.string().length(64),
-                workspaceEventReview: z.string().length(64),
-                workspaceActivity: z.string().length(64),
-                workspaceSettlementTouch: z.string().length(64),
-                workspaceDrillRolls: z.string().length(64),
-                workspaceRecoveryActivity: z.string().length(64),
-                campaignHome: z.string().length(64),
-                campaignSections: z.string().length(64),
-                weekLinks: z.string().length(64),
-              })
-              .strict(),
-          })
-          .strict(),
-      )
-      .min(1),
+    // A fresh random ID per run: credentials of an earlier run's session
+    // are refused once the next run binds its config.
+    session: z.uuid(),
+    workers: z.array(workerSchema.extend({ capability }).strict()).min(1),
   })
   .strict();
 export type DeploymentFixture = z.infer<typeof deploymentFixtureSchema>;
@@ -226,10 +282,21 @@ export const scopeSchema = z
     version: z.number(),
     workerKey: z.string(),
     caseKey: z.enum(caseKeys),
+    session: z.string(),
     token: z.string(),
   })
   .strict();
 export type FixtureScope = z.infer<typeof scopeSchema>;
+
+// Compares without stopping at the first difference, so the time a refusal
+// takes says nothing about how much of the capability matched. The default
+// Convex runtime has no `timingSafeEqual`.
+function isSameSecret(expected: string, actual: string) {
+  let difference = expected.length ^ actual.length;
+  for (let index = 0; index < expected.length; index++)
+    difference |= expected.charCodeAt(index) ^ actual.charCodeAt(index);
+  return difference === 0;
+}
 
 export function guardFixtureScope(
   environment: Record<string, string | undefined>,
@@ -254,12 +321,16 @@ export function guardFixtureScope(
     environment.CONVEX_CLOUD_URL !== config.convexUrl ||
     environment.CONVEX_DEPLOYMENT?.startsWith('prod:') ||
     config.productionConvexUrls.includes(config.convexUrl) ||
-    !convexCloudUrlPattern.test(config.convexUrl) ||
+    !(config.localInstance
+      ? isLocalConvexUrl(config.convexUrl) &&
+        environment.E2E_LOCAL_INSTANCE === config.localInstance
+      : convexCloudUrlPattern.test(config.convexUrl)) ||
     scope.version !== config.version ||
     scope.namespace !== config.namespace
   )
     return refuse();
+  if (scope.session !== config.session) return refuse();
   const worker = config.workers.find((entry) => entry.key === scope.workerKey);
-  if (worker?.cases[scope.caseKey] !== scope.token) return refuse();
+  if (!worker || !isSameSecret(worker.capability, scope.token)) return refuse();
   return { config, worker, domain: fixtureCatalog[scope.caseKey] };
 }

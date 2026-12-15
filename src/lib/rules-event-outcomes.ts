@@ -159,7 +159,10 @@ function grantSkillBenefit(
   const festival = type === 'festival';
   const target =
     event.targets?.filter((target) => target.kind === 'settlement') ?? [];
-  const existing = state.eventBenefits!.skills.find(
+  // Safe cast: `projectEventOutcomes` defaults `eventBenefits` before any
+  // event resolves, and no skill-benefit handler unsets it.
+  const benefits = state.eventBenefits!;
+  const existing = benefits.skills.find(
     (benefit) => benefit.benefitId === `event:${firstEventId}:skill`,
   );
   let settlementId: string | null = null;
@@ -167,7 +170,8 @@ function grantSkillBenefit(
     settlementId = twice
       ? (existing?.settlementId ?? null)
       : target.length === 1
-        ? target[0]!.settlementId
+        ? // Safe cast: `target.length === 1` proves the sole settlement target.
+          target[0]!.settlementId
         : null;
     validateEventSettlement(context, event, settlementId);
     if (twice && target.some((town) => town.settlementId !== settlementId))
@@ -194,7 +198,7 @@ function grantSkillBenefit(
     endsWeek: draft.week + (festival ? 1 : 0),
   };
   if (existing) Object.assign(existing, benefit);
-  else state.eventBenefits!.skills.push(benefit);
+  else benefits.skills.push(benefit);
   // Publish the effective benefit once; an enhancement replaces the earlier plan entry.
   result.plan = result.plan.filter(
     (change) =>
@@ -218,7 +222,11 @@ function identifyEventItem(context: OutcomeContext, dispatch: EventDispatch) {
     event.targets?.filter((target) => target.kind === 'item') ?? [];
   const item =
     targets.length === 1
-      ? state.economy?.items.find((item) => item.itemId === targets[0]!.itemId)
+      ? state.economy?.items.find(
+          // Safe cast: the `targets.length === 1` branch proves the sole item
+          // target.
+          (item) => item.itemId === targets[0]!.itemId,
+        )
       : undefined;
   if (!item) requireEventInput(context, event, 'item');
   else if (acknowledgement) {
@@ -317,12 +325,16 @@ function grantMarketBenefit(context: OutcomeContext, dispatch: EventDispatch) {
   const settlementIds = twice
     ? operatedIds
     : targets.length === 1
-      ? [targets[0]!.settlementId]
+      ? // Safe cast: `targets.length === 1` proves the sole market settlement.
+        [targets[0]!.settlementId]
       : [];
   if (!settlementIds.length) requireEventInput(context, event, 'settlement');
   for (const settlementId of settlementIds)
     validateEventSettlement(context, event, settlementId);
-  const existing = state.eventBenefits!.markets.find(
+  // Safe cast: `projectEventOutcomes` defaults `eventBenefits` before the
+  // first event resolves, so Market Day always finds its market list.
+  const benefits = state.eventBenefits!;
+  const existing = benefits.markets.find(
     (benefit) => benefit.benefitId === `event:${firstEventId}:market`,
   );
   const benefit: EventBenefits['markets'][number] = {
@@ -334,7 +346,7 @@ function grantMarketBenefit(context: OutcomeContext, dispatch: EventDispatch) {
     endsWeek: draft.week,
   };
   if (existing) Object.assign(existing, benefit);
-  else state.eventBenefits!.markets.push(benefit);
+  else benefits.markets.push(benefit);
   result.plan = result.plan.filter(
     (change) =>
       change.kind !== 'event_market_benefit' ||
@@ -376,7 +388,11 @@ function recoverTeamsOrGrantBonus(
     event.targets?.filter((target) => target.kind === 'team') ?? [];
   const team =
     targets.length === 1
-      ? state.roster.teams.find((team) => team.teamId === targets[0]!.teamId)
+      ? state.roster.teams.find(
+          // Safe cast: the `targets.length === 1` branch proves the sole team
+          // target.
+          (team) => team.teamId === targets[0]!.teamId,
+        )
       : undefined;
   if (!team) {
     requireEventInput(context, event, 'team');
@@ -479,10 +495,10 @@ function isAutomaticOccurrence(allOccurrences: Event[], id: string): boolean {
   const source = allOccurrences.find((entry) => entry.eventId === id);
   return (
     source?.origin.kind === 'automatic' ||
-    !!(
+    Boolean(
       source &&
       'parentEventId' in source.origin &&
-      isAutomaticOccurrence(allOccurrences, source.origin.parentEventId)
+      isAutomaticOccurrence(allOccurrences, source.origin.parentEventId),
     )
   );
 }
@@ -582,6 +598,8 @@ function resolveEventsInOrder(context: OutcomeContext) {
   const applied: EventDispatch[] = [];
   for (let index = 0; index < pending.length; index++) {
     const dispatch = dispatchEvent(
+      // Safe cast: the loop bound `index < pending.length` keeps `index` in
+      // range while `pending` grows.
       pending[index]!.event,
       applied.filter(
         (prior) => !result.negatedEventIds.includes(prior.event.eventId),
@@ -688,13 +706,14 @@ export function projectEventOutcomes(
 export function projectActivityAndEvents(
   draft: WeeklyDraft,
   snapshot: UpkeepSnapshot,
+  rulesetVersion?: number,
 ) {
   let bonus = 0;
   const seen = new Set<number>();
   for (;;) {
     seen.add(bonus);
     const prepared = withHiddenAgendaBonus(draft, bonus);
-    const activity = projectActivity(prepared, snapshot);
+    const activity = projectActivity(prepared, snapshot, rulesetVersion);
     const eventDraft: WeeklyDraft = {
       ...prepared,
       context: {

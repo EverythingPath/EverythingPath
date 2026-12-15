@@ -144,7 +144,8 @@ async function useOwnedCase(
     version: FIXTURE_VERSION,
     workerKey: worker.key,
     caseKey,
-    token: worker.cases[caseKey],
+    session: run.fixture!.session,
+    token: worker.capability,
   };
   // This auto fixture runs for every attempt, including replacement retry
   // workers. Context fixtures explicitly depend on it below. Ownership is per
@@ -168,10 +169,17 @@ async function useOwnedCase(
         scope,
         campaignId,
         campaignName: `E2E ${fixtureCatalog[caseKey].campaign}`,
-        inspect: () => fixtureCall(run, 'inspectCase', scope),
+        inspect: () =>
+          fixtureCall(run, 'inspectCase', {
+            ...scope,
+            expectedCampaignId: campaignId,
+          }),
       }),
-    async () => {
-      await fixtureCall(run, 'cleanupCase', scope);
+    async ({ campaignId }) => {
+      await fixtureCall(run, 'cleanupCase', {
+        ...scope,
+        expectedCampaignId: campaignId,
+      });
     },
     () => {
       process.stderr.write(

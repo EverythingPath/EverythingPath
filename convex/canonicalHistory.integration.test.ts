@@ -1,19 +1,24 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { refuseRepeatedPaginatedQueries } from '../tests/convex-paginated-queries';
 import schema from './schema';
 import { api, internal } from './_generated/api';
-import { deploymentFixture } from '../e2e/support/test-data';
+import {
+  deploymentFixture,
+  fixtureCredentials,
+} from '../e2e/support/test-data';
 import { appendResolutionRecord } from './lib/canonicalDraftStorage';
 import { resolutionArtifactSchema } from '../src/lib/canonical-resolution-record';
 import { locateAuditSequence } from '../src/lib/audit-ordinal';
 const modules = import.meta.glob('./**/*.ts');
+beforeAll(() => refuseRepeatedPaginatedQueries(schema, modules));
 const scope = {
   namespace: deploymentFixture.namespace,
   version: 1,
   workerKey: 'worker-0',
   caseKey: 'canonicalPersistence' as const,
-  token: 'c'.repeat(64),
+  ...fixtureCredentials,
 };
 beforeEach(() => {
   vi.useFakeTimers();
@@ -527,6 +532,13 @@ test('[rules.P86.listing-authority] listing requires membership and stays within
   await expect(
     gm.query(api.canonicalHistory.list, { campaignId: unscoped.campaignId }),
   ).rejects.toThrow('Campaign militia unavailable');
+  // An outsider can't tell a campaign without history from one with it.
+  const foreignUnscoped = await campaign('org_outsiders', false);
+  await expect(
+    gm.query(api.canonicalHistory.list, {
+      campaignId: foreignUnscoped.campaignId,
+    }),
+  ).rejects.toThrow('Campaign access required');
   // A sibling campaign in the same organization keeps its own history.
   const sibling = await campaign('org_members');
   await gm.run((ctx) =>

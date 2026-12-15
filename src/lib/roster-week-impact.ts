@@ -46,12 +46,14 @@ function rankAllowance(snapshot: Snapshot) {
 export function projectRosterWeek(
   snapshot: Snapshot,
   draft: WeeklyDraft | null,
+  rulesetVersion?: number,
 ): RosterWeek {
   if (!draft)
     return { allowance: rankAllowance(snapshot), findings: new Set() };
   const preview = projectWeeklyDraft({
     revision: draft,
     militiaSnapshot: snapshot,
+    rulesetVersion,
   });
   // The allowance Activity starts with, after Upkeep.
   const first = preview.phases?.activity.slots[0];

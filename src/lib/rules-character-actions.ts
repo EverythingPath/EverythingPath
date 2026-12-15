@@ -76,6 +76,7 @@ type RestoreMode = NonNullable<
 // The scroll price the militia pays for a Restore Character mode; the party
 // modes cost nothing.
 export function restorationCostCopper(mode: RestoreMode) {
+  // Safe cast: mode is a key of scrollCosts (checked by in).
   return mode in scrollCosts
     ? scrollCosts[mode as keyof typeof scrollCosts]
     : 0;
@@ -109,6 +110,8 @@ export function resolveCharacterChoice(
   helpers: ActivityHelpers,
 ) {
   if (!(staged.actionId in characterActionTeams)) return false;
+  // Safe cast: characterActionTeams holds the action id (checked above), so it
+  // is a character action choice.
   const choice = staged as Choice;
   const required = (key: string) =>
     result.requirements.push(`${choice.choiceId}:${key}`);
@@ -325,10 +328,16 @@ export function resolveCharacterChoice(
   result.plan.push({
     kind: 'restoration',
     choiceId: choice.choiceId,
+    // Safe cast: the `targets.some((entry) => !entry)` guard above returned
+    // when any target was missing.
     characterIds: targets.map((person) => person!.characterId),
     scope: party ? 'party' : 'individual',
+    // Safe cast: a Restorative Effect without an effect returned at the
+    // `!choice.effect` guard above.
     effect: choice.mode === 'restorative_effect' ? choice.effect! : choice.mode,
     effectLevel:
+      // Safe cast: a Restorative Effect without a level returned at the
+      // `choice.effectLevel === undefined` guard above.
       choice.mode === 'restorative_effect' ? choice.effectLevel! : null,
     costCopper: cost,
     acknowledgement: receipt,

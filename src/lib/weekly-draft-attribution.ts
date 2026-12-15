@@ -25,7 +25,10 @@ export function createDraftAttribution(ownRevisions: ReadonlySet<number>) {
   const seen = new Map<string, number>();
   let dispatched: { revision: number; targets: readonly string[][] } | null =
     null;
-  const deferred = new Map<string, { path: string[]; revisions: number[] }>();
+  const deferred = new Map<
+    string,
+    { path: string[]; revisions: [number, ...number[]] }
+  >();
   let uncertain: string[][] = [];
   function publish(targets: string[][]) {
     if (targets.length)
@@ -83,7 +86,7 @@ export function createDraftAttribution(ownRevisions: ReadonlySet<number>) {
       path,
       // One serially dispatched operation can own at most one revision.
       revisions: previous
-        ? [previous.revisions[0]!, row.revision]
+        ? [previous.revisions[0], row.revision]
         : [row.revision],
     });
   }

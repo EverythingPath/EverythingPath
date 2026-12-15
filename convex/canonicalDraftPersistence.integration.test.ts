@@ -1,9 +1,13 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { refuseRepeatedPaginatedQueries } from '../tests/convex-paginated-queries';
 import schema from './schema';
 import { api, internal } from './_generated/api';
-import { deploymentFixture } from '../e2e/support/test-data';
+import {
+  deploymentFixture,
+  fixtureCredentials,
+} from '../e2e/support/test-data';
 import type { FixtureScope } from '../e2e/fixtures/catalog';
 import type { DraftOperation } from '../src/lib/weekly-draft-persistence-contract';
 
@@ -11,12 +15,13 @@ const initialize = internal.canonicalPersistenceFixtures.initialize;
 const observe = api.canonicalDraftPersistence.observe;
 const edit = api.canonicalDraftPersistence.edit;
 const modules = import.meta.glob('./**/*.ts');
+beforeAll(() => refuseRepeatedPaginatedQueries(schema, modules));
 const fixtureScope: FixtureScope = {
   namespace: deploymentFixture.namespace,
   version: 1,
   workerKey: 'worker-0',
   caseKey: 'canonicalPersistence',
-  token: 'c'.repeat(64),
+  ...fixtureCredentials,
 };
 beforeEach(() => {
   vi.stubEnv('E2E_ENABLED', 'true');

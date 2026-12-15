@@ -104,6 +104,8 @@ function itemChange(
   Object.assign(item, after);
 }
 function newItem(result: Result, choiceId: string, item: Item) {
+  // Safe cast: newItem only runs inside market, specialOrder and cache, which
+  // resolveEconomyChoice reaches after its economy-state check.
   result.outcome.economy!.items.push(item);
   result.plan.push({
     kind: 'item',
@@ -131,6 +133,8 @@ function purchasePrice(
     required(result, choice.choiceId, 'settlement');
     return null;
   }
+  // Safe cast: purchasePrice's callers (market, specialOrder, cache) run only
+  // once resolveEconomyChoice has found result.outcome.economy.
   const marketDay = result.outcome.economy!.markets.some(
     (x) =>
       x.source === 'market_day' &&
@@ -163,6 +167,8 @@ function team(
     !helpers.exception(draft, result, choice, 'team-action')
   )
     return null;
+  // Safe cast: roster teamType is a z.enum(TEAM_IDS) value, and
+  // militia-team-table has a row for every TEAM_IDS id.
   return teams.find((x) => x.id === assigned.teamType)!;
 }
 // What activating a market costs and offers: a Black Market or a brokered
@@ -198,8 +204,11 @@ function market(
   teamType: string,
   helpers: ActivityHelpers,
 ) {
+  // Safe cast: resolveEconomyChoice dispatches to market only after its
+  // `!result.outcome.economy` check returned.
   const state = result.outcome.economy!;
   if (
+    choice.settlementId === undefined ||
     !result.outcome.settlements.some(
       (x) => x.settlementId === choice.settlementId,
     )
@@ -221,7 +230,7 @@ function market(
   const market: EconomyState['markets'][number] = {
     marketId: `market:${choice.choiceId}`,
     source: choice.actionId,
-    settlementId: choice.settlementId!,
+    settlementId: choice.settlementId,
     availableWeek: draft.week,
     expiresWeek: draft.week,
     availability: terms.availability,
@@ -246,7 +255,7 @@ function market(
       draft,
       result,
       choice,
-      Math.round((item.valueCopper * market.salePercent!) / 100),
+      Math.round((item.valueCopper * terms.salePercent) / 100),
     );
   }
   if (!choice.purchases) {
@@ -289,7 +298,7 @@ function market(
       orderId: `order:${choice.choiceId}:${purchase.itemId}`,
       itemId: purchase.itemId,
       source: choice.actionId,
-      settlementId: choice.settlementId!,
+      settlementId: choice.settlementId,
       mode: 'purchase',
       orderedWeek: draft.week,
       orderedDay: draft.context.startDay,
@@ -314,6 +323,8 @@ function specialOrder(
   choice: Extract<EconomyChoice, { actionId: 'special_order' }>,
   helpers: ActivityHelpers,
 ) {
+  // Safe cast: specialOrder is only called from resolveEconomyChoice's switch,
+  // which sits after the economy-state requirement returns.
   const state = result.outcome.economy!;
   for (const key of [
     'itemId',
@@ -386,7 +397,10 @@ function specialOrder(
   else
     newItem(result, choice.choiceId, {
       itemId: choice.itemId,
+      // Safe cast: with no existing item the mode is 'purchase' (enchantment
+      // returned above), and the purchase check returned without a name.
       name: choice.name!,
+      // Safe cast: the same purchase check returned when weight was undefined.
       weight: choice.weight!,
       valueCopper: choice.priceCopper,
       location: 'order',
@@ -428,6 +442,8 @@ function cache(
   tier: number,
   helpers: ActivityHelpers,
 ) {
+  // Safe cast: resolveEconomyChoice's 'secure_cache' case calls cache only
+  // after requiring economy state.
   const state = result.outcome.economy!;
   if (!choice.mode || !choice.cacheId) {
     required(result, choice.choiceId, 'cache-target');
@@ -472,11 +488,15 @@ function cache(
       before,
       after: structuredClone(old),
     });
-    for (const item of items)
-      itemChange(result, choice.choiceId, item!, {
-        ...item!,
+    for (const entry of items) {
+      // Safe cast: the `items.some` check above returned unless every cache
+      // item was found with location 'cache'.
+      const item = entry!;
+      itemChange(result, choice.choiceId, item, {
+        ...item,
         location: 'held',
       });
+    }
     return;
   }
   if (old) {
@@ -524,10 +544,14 @@ function cache(
     return;
   }
   const contents: Item[] = [
+    // Safe cast: every owned item was found and held (checked above).
     ...(owned as Item[]),
     ...choice.purchases.map((x) => ({
       itemId: x.itemId,
+      // Safe cast: the purchased-items check returned if any purchase lacked
+      // a name.
       name: x.name!,
+      // Safe cast: that check also returned for a purchase with no weight.
       weight: x.weight!,
       valueCopper: x.priceCopper,
       location: 'held' as const,
@@ -601,6 +625,8 @@ export function resolveEconomyChoice(
   helpers: ActivityHelpers,
 ) {
   if (!(choice.actionId in economyActionTeams)) return false;
+  // Safe cast: economyActionTeams holds the action id (checked above), so it is
+  // an economy choice.
   const economyChoice = choice as EconomyChoice;
   const assigned = team(draft, result, economyChoice, helpers);
   if (!assigned) return true;
@@ -660,8 +686,12 @@ export function prepareEconomy(draft: WeeklyDraft, result: EconomyLedger) {
       before,
       after: structuredClone(cache),
     });
-    for (const item of items)
-      itemChange(result, cache.cacheId, item!, { ...item!, location: 'held' });
+    for (const entry of items) {
+      // Safe cast: the returning-items check above skipped this cache unless
+      // every item was found with location 'returning'.
+      const item = entry!;
+      itemChange(result, cache.cacheId, item, { ...item, location: 'held' });
+    }
   }
   for (const order of state.orders) {
     if (
@@ -682,6 +712,8 @@ function receive(
   order: EconomyState['orders'][number],
   receipt: NonNullable<EconomyState['orders'][number]['receipt']>,
 ) {
+  // Safe cast: prepareEconomy returns without economy state, and
+  // receiveEconomyOrders only passes an order found in economy.orders.
   const item = result.outcome.economy!.items.find(
     (x) => x.itemId === order.itemId,
   );

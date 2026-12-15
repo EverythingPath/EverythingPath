@@ -10,6 +10,7 @@ import type { SetupErrorDescriptor } from './setup-validation';
 // and preview derivation; the form and its presentation live in
 // `components/militia-setup`.
 export type SetupStepKey = SetupSectionKey;
+// Safe cast: SETUP_SECTIONS is keyed by exactly the SetupStepKey values.
 export const SETUP_STEP_KEYS = Object.keys(SETUP_SECTIONS) as SetupStepKey[];
 // Optional, and initially empty, for a New militia.
 const OPTIONAL_STEPS: readonly SetupStepKey[] = [
@@ -115,6 +116,7 @@ function carriedCounts(values: MilitiaSetup) {
 function isEmptyStep(key: SetupStepKey, values: MilitiaSetup) {
   if (!OPTIONAL_STEPS.includes(key)) return false;
   const counts =
+    // Safe cast: every optional step is a carriedCounts key.
     carriedCounts(values)[key as keyof ReturnType<typeof carriedCounts>];
   return counts.every(([n]) => n === 0);
 }
@@ -246,6 +248,7 @@ function fieldLabel(field: string) {
   return index === path.length - 1 ? name : `${name}: ${words(leaf)}`;
 }
 function valueAt(values: unknown, field: string) {
+  // Safe cast: value is a non-null object here; a missing key reads undefined.
   return field
     .split('.')
     .reduce<unknown>(

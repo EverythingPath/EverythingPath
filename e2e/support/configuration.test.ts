@@ -91,7 +91,7 @@ it.each([
             ...deploymentFixture,
             workers: declared.workers.map((worker) => ({
               ...worker,
-              cases: deploymentFixture.workers[0]!.cases,
+              capability: deploymentFixture.workers[0]!.capability,
             })),
           },
           workspace: process.cwd(),

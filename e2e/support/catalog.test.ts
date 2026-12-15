@@ -5,7 +5,6 @@ import { expect, it } from 'vitest';
 import {
   canonicalCaseKeys,
   caseKeys,
-  deploymentFixtureSchema,
   fixtureCatalog,
 } from '../fixtures/catalog';
 import {
@@ -15,9 +14,7 @@ import {
   workspaceCaseKey,
 } from './matrix';
 
-it('declares a capability and domain for every catalog case', () => {
-  const cases = deploymentFixtureSchema.shape.workers.element.shape.cases;
-  expect(Object.keys(cases.shape).sort()).toEqual([...caseKeys].sort());
+it('declares a domain for every catalog case', () => {
   expect(Object.keys(fixtureCatalog).sort()).toEqual([...caseKeys].sort());
   expect(caseKeys).toEqual(expect.arrayContaining([...canonicalCaseKeys]));
 });

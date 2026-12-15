@@ -130,6 +130,8 @@ function persistRecurringEvent(
   );
   const persistent: Persistent = {
     eventId: firstEventId,
+    // Safe cast: only the `resolveRecurringEvent` cases, each matching a
+    // concrete `eventType`, reach this function.
     eventType: event.eventType!,
     startedWeek: draft.week,
     order:

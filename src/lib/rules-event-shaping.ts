@@ -203,6 +203,8 @@ function recordSabotageCheck(
     ),
   );
   result.warnings.push(...facts.warnings);
+  // Safe cast: `projectSabotageCheck` requests exactly one check, and
+  // `projectChecks` projects one check per request.
   const projected = facts.checks[0]!;
   applySabotageModifiers(context, choice, projected);
   result.checks.push(projected);

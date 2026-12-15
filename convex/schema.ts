@@ -329,12 +329,12 @@ export const characterSheetModeValidator = v.union(
 );
 export const characterValidator = v.object({
   name: v.string(),
-  ownerId: v.string(),
+  ownerId: v.optional(v.string()),
   ownerLastOperationId: v.optional(v.string()),
   carriedCatalogReferences: v.optional(
     v.record(v.string(), v.id('catalogEntry')),
   ),
-  campaignId: v.id('campaign'),
+  campaignId: v.optional(v.id('campaign')),
   catalogFixtureCampaignId: v.optional(v.id('campaign')),
   sheetDemo: v.optional(v.literal(true)),
   description: v.string(),

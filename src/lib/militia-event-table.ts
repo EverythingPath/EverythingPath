@@ -27,6 +27,8 @@ const boundaries: [number, (typeof EVENT_TYPES)[number]][] = [
 ];
 
 export const militiaEventTable = boundaries.map(([max, eventType], index) => ({
+  // Safe cast: `index` is non-zero in this branch, so `index - 1` is the
+  // previous boundary's position.
   min: index === 0 ? 1 : boundaries[index - 1]![0] + 1,
   max,
   eventType,
@@ -35,7 +37,7 @@ export const militiaEventTable = boundaries.map(([max, eventType], index) => ({
       ? 'Calm before the Storm'
       : eventType
           .split('_')
-          .map((word) => word[0]!.toUpperCase() + word.slice(1))
+          .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
           .join(' ')
           .replace(/\b(Of|The|In)\b/g, (word) => word.toLowerCase()),
 }));

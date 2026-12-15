@@ -75,6 +75,8 @@ export function eventCheck(
     ),
   );
   result.warnings.push(...facts.warnings);
+  // Safe cast: `projectChecks` maps each requested check to one projected
+  // check, and this Event check is the only one requested above.
   const projected = facts.checks[0]!;
   const known = new Set([
     ...projected.modifiers.map((modifier) => modifier.source),

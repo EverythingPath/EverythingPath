@@ -1,12 +1,15 @@
+import type { Id } from '@convex/_generated/dataModel';
 import {
   getEffectiveHitDice,
   rosterWarningDescriptors,
   type CanonicalRoster,
 } from './canonical-roster';
 import type { CharacterKind } from './character-kind';
+import { abilityLabels, type Ability } from './character-sheet-abilities';
 import {
   officerAbilitySource,
   projectOfficers,
+  unresolvedOfficerAbilities,
   type FoundationCharacter,
   type OfficerAbility,
   type OrganizationCheck,
@@ -107,7 +110,11 @@ export type RoleHolder = {
   archived: boolean;
   /** Whether this holder's bonus is the one the rules use. */
   counts: boolean;
-  /** "Security +4" or "5 HD"; null when this holder adds nothing. */
+  /**
+   * "Security +4" or "5 HD" for a holder who counts, "Unresolved" for one
+   * whose role ability the sheet cannot calculate yet; null when this holder
+   * adds nothing.
+   */
   contribution: string | null;
   /** "Doesn't stack with Grom" for a redundant holder. */
   nonStacking: string | null;
@@ -169,7 +176,7 @@ type RoleContext = {
   present: PresentHolder[];
   officers: ReturnType<typeof projectOfficers>;
   /** A present holder's effective Hit Dice on the roster. */
-  hitDice: (holder: PresentHolder) => number;
+  hitDice: (holder: PresentHolder) => number | null;
   /** The checks other than the focus: Overseer's secondary checks. */
   secondary: Focus[];
 };
@@ -196,9 +203,27 @@ function holderView(
   };
 }
 
+// A holder whose role ability is unresolved: shown as such, compared with
+// no one, and told of no one else's value.
+function unresolvedHolderView(holder: Holder): RoleHolder {
+  return {
+    ...holderView(holder, undefined, null),
+    contribution: 'Unresolved',
+    nonStacking: null,
+  };
+}
+
 function checkRoleEffect(check: OrganizationCheck) {
   return ({ present, holders }: RoleContext): RoleEffect => {
     const label = CHECK_LABELS[check];
+    // A holder whose role ability the sheet cannot calculate is unknown: it
+    // is never compared, and its partial score never shows as a bonus.
+    const unresolved = new Map(
+      present.flatMap((holder) => {
+        const missing = unresolvedOfficerAbilities(holder.facts, check);
+        return missing.length ? [[holder.characterId, missing] as const] : [];
+      }),
+    );
     // The better allowed ability counts; the first assigned on a tie.
     let best: {
       holder: PresentHolder;
@@ -206,18 +231,27 @@ function checkRoleEffect(check: OrganizationCheck) {
       modifier: number;
     } | null = null;
     for (const holder of present) {
+      if (unresolved.has(holder.characterId)) continue;
       const source = officerAbilitySource(holder.facts, check);
       if (!best || source.modifier > best.modifier)
         best = { holder, ...source };
     }
     const effect = best ? `${label} ${signed(best.modifier)}` : null;
+    const missing = [...new Set([...unresolved.values()].flat())];
     return {
-      effect: effect ?? `No ${label} bonus`,
+      // Like the commandant's Hit Dice: what the bonus still needs.
+      effect:
+        effect ??
+        (missing.length
+          ? `${label} bonus needs ${missing.map((ability) => abilityLabels[ability]).join(' and ')}`
+          : `No ${label} bonus`),
       source: best
         ? `${best.holder.name}, ${ABILITY_LABELS[best.ability]}`
         : null,
       holders: holders.map((holder) =>
-        holderView(holder, best?.holder, effect),
+        unresolved.has(holder.characterId)
+          ? unresolvedHolderView(holder)
+          : holderView(holder, best?.holder, effect),
       ),
     };
   };
@@ -230,12 +264,17 @@ const ROLE_EFFECTS: Record<OfficerRole, (context: RoleContext) => RoleEffect> =
     spymaster: checkRoleEffect(ROLE_CHECKS.spymaster),
     // Commandants stack: every distinct holder counts.
     commandant: ({ holders, present, officers, hitDice }) => ({
-      effect: present.length
-        ? `+${officers.commandantTrainingBonus} training on a successful Drill`
-        : 'No Drill training bonus',
+      effect: present.some((holder) => hitDice(holder) === null)
+        ? 'Drill training bonus needs Hit Dice'
+        : present.length
+          ? `+${officers.commandantTrainingBonus} training on a successful Drill`
+          : 'No Drill training bonus',
       source: present.length
         ? present
-            .map((holder) => `${holder.name} ${hitDice(holder)} HD`)
+            .map(
+              (holder) =>
+                `${holder.name} ${hitDice(holder) ?? 'Unresolved'} HD`,
+            )
             .join(' + ')
         : null,
       holders: holders.map((holder) => {
@@ -243,7 +282,7 @@ const ROLE_EFFECTS: Record<OfficerRole, (context: RoleContext) => RoleEffect> =
         return holderView(
           holder,
           counted,
-          counted ? `${hitDice(counted)} HD` : null,
+          counted ? `${hitDice(counted) ?? 'Unresolved'} HD` : null,
         );
       }),
     }),
@@ -282,6 +321,7 @@ export function officerBoard({
   names,
   focus,
   pending,
+  rulesetVersion,
 }: {
   roster: CanonicalRoster;
   /** The rules facts of the campaign's characters. */
@@ -289,13 +329,16 @@ export function officerBoard({
   names: ReadonlyMap<string, string>;
   focus: Focus | null;
   pending: readonly PendingRoleChange[];
+  rulesetVersion?: number;
 }): RoleCard[] {
-  const officers = projectOfficers(roster, characters, focus);
+  const officers = projectOfficers(roster, characters, focus, rulesetVersion);
   const byId = new Map(characters.map((x) => [x.characterId, x]));
   const people = new Map(roster.people.map((x) => [x.characterId, x]));
   const hitDice = (holder: PresentHolder) => {
     const person = people.get(holder.characterId);
-    return person ? getEffectiveHitDice(person, holder.facts) : 0;
+    return person
+      ? getEffectiveHitDice(person, holder.facts, rulesetVersion)
+      : 0;
   };
   const secondary = focus
     ? (['loyalty', 'secrecy', 'security'] as const)
@@ -345,28 +388,31 @@ export function officerBoard({
 
 /** The record fields a row needs. */
 export type BoardRecord = {
-  _id: string;
+  _id: Id<'character'>;
   name: string;
   kind: CharacterKind;
   level: number;
   charisma: number;
   isActive?: boolean;
+  unresolvedAbilities?: Ability[];
 };
 
 export type CharacterRow = {
-  characterId: string;
+  characterId: Id<'character'>;
   name: string;
   kind: CharacterKind;
   archived: boolean;
   onRoster: boolean;
   /** The roster's override, zero included, or else the record's number. */
-  hitDice: number;
+  hitDice: number | null;
   /** Held roles, in board order. */
   roles: OfficerRole[];
   /** Managed teams against the role-aware limit; null off the roster. */
   manages: { count: number; limit: number; teams: string[] } | null;
   /** This person's advisory roster warnings. */
   warnings: string[];
+  /** Scores the Character's sheet cannot calculate yet. */
+  unresolvedAbilities: Ability[];
 };
 
 /** Every character record, alphabetically, with its roster facts. */
@@ -374,12 +420,14 @@ export function characterRows({
   records,
   roster,
   characters,
+  rulesetVersion,
 }: {
   records: readonly BoardRecord[];
   /** The accepted roster; null before the militia is set up. */
   roster: CanonicalRoster | null;
   /** The rules facts of the campaign's characters. */
   characters: readonly FoundationCharacter[];
+  rulesetVersion?: number;
 }): CharacterRow[] {
   const facts = new Map(characters.map((x) => [x.characterId, x]));
   const warnings = roster
@@ -411,7 +459,9 @@ export function characterRows({
         kind: record.kind,
         archived: record.isActive === false,
         onRoster: person !== undefined,
-        hitDice: person ? getEffectiveHitDice(person, rules) : record.level,
+        hitDice: person
+          ? getEffectiveHitDice(person, rules, rulesetVersion)
+          : record.level,
         roles: roster ? heldRoles(roster.officers, record._id) : [],
         manages:
           roster && person
@@ -430,6 +480,7 @@ export function characterRows({
         warnings: warnings
           .filter((warning) => warning.characterId === record._id)
           .map((warning) => warning.message),
+        unresolvedAbilities: rules.unresolvedAbilities ?? [],
       };
     });
 }

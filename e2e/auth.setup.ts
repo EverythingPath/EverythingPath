@@ -29,7 +29,8 @@ async function prepareCohort(browser: Browser, run: Run, worker: Cohort) {
     version: FIXTURE_VERSION,
     workerKey: worker.key,
     caseKey: 'smoke',
-    token: worker.cases.smoke,
+    session: run.fixture!.session,
+    token: worker.capability,
   });
   for (const role of roleKeys) {
     // Authentication never records traces or screenshots. Each role starts empty.

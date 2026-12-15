@@ -73,9 +73,12 @@ export function projectSettlements(
             : 0),
       ),
     );
+    // Safe cast: `shiftedIndex` is clamped to 0..4, the five reputation levels.
     let reputation = REPUTATION_LEVELS[shiftedIndex]!;
     const refuge = isRefugeActive(settlement, week);
     if (refuge && (reputation === 'Hostile' || reputation === 'Unfriendly'))
+      // Safe cast: Hostile and Unfriendly sit at indexes 0 and 1, so one step
+      // up is still a reputation level.
       reputation = REPUTATION_LEVELS[shiftedIndex + 1]!;
     return { ...settlement, reputation, ...reputationEffects[reputation] };
   });
