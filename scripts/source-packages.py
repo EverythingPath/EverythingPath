@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,6 +21,14 @@ def git(*args):
 def paths(name, commit):
     if not re.fullmatch('[a-f0-9]{40}', commit):
         raise SystemExit('Expected an immutable source commit')
+    # Netlify may check out only the app branch. Fetch the exact locked
+    # commit, then apply the same file and hash checks as an offline install.
+    if os.environ.get('NETLIFY') == 'true' and subprocess.run(
+        ['git', '-C', ROOT, 'cat-file', '-e', commit + '^{commit}'],
+        stderr=subprocess.DEVNULL,
+    ).returncode:
+        git('fetch', '--no-tags', '--no-write-fetch-head', '--depth=1',
+            'https://github.com/EverythingPath/EverythingPath.git', commit)
     if name == 'tools':
         return ['scripts/orchestration/' + f for f in HOST]
     if name != 'engine':
