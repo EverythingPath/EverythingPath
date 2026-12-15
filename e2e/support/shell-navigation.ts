@@ -99,13 +99,16 @@ export async function exerciseImmediateSectionNavigation(page: Page) {
         return route.fallback();
       held.push(route);
     };
+    // Resizing the old page can start a prefetch that never reports an end
+    // when the document is replaced. Observe only the new week's requests.
+    await page.goto('about:blank');
+    await page.setViewportSize(size);
     page.on('request', onRequest);
     page.on('response', onResponse);
     page.on('requestfinished', onEnded);
     page.on('requestfailed', onEnded);
     await page.route(matches, hold);
     try {
-      await page.setViewportSize(size);
       await page.goto(week.href);
       await expect(
         page.getByRole('heading', { name: 'Week 1 · Event' }),

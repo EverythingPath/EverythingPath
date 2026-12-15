@@ -1,22 +1,14 @@
-import { execFileSync } from 'node:child_process';
 import { copyFile, cp, mkdir, readdir, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { HarnessFailure } from './diagnostics';
+import { listSourceFiles } from './source-files';
 
 export async function copyBuildWorkspace(
   sourceRoot: string,
   workspace: string,
 ) {
-  const files = execFileSync(
-    'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-    // The child's stderr can echo paths or configuration; never forward it.
-    { cwd: sourceRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
-  )
-    .split('\0')
-    .filter(Boolean);
-  for (const file of new Set(files)) {
+  for (const file of listSourceFiles(sourceRoot)) {
     if (
       file.split('/').some((part) => part.startsWith('.')) ||
       file.startsWith('agent/') ||

@@ -43,6 +43,7 @@ jobs:
         timeout-minutes: 1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         timeout-minutes: 1
       - uses: actions/setup-node@v4

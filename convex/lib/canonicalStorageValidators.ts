@@ -37,6 +37,13 @@ export const draftStorageValidator = zodOutputToConvex(draftStorageSchema);
 export const draftKeySchema = scopeSchema.extend({
   draftId: weeklyDraftSchema.shape.draftId,
 });
+export const draftSourceReviewStorageValidator = zodOutputToConvex(
+  draftKeySchema.extend({
+    revision: z.number().int().positive(),
+    acceptedDraft: weeklyDraftSchema,
+  }),
+);
+
 export const operationSchema = z.strictObject({
   operationId: z.string().trim().min(1),
   baseRevision: z.number().int().nonnegative(),
@@ -70,9 +77,10 @@ const recordStorageSchema = scopeSchema.extend({
 });
 // Index only the envelope and source draft identity. Avoid expanding recursive
 // JSON payload field paths in Convex's generated data model.
-export const recordStorageValidator = zodOutputToConvex(
-  recordStorageSchema,
-) as unknown as Validator<
+const recordStorageConvex: unknown = zodOutputToConvex(recordStorageSchema);
+// Safe cast: zodOutputToConvex mirrors recordStorageSchema; the cast only
+// narrows the index field paths to the envelope.
+export const recordStorageValidator = recordStorageConvex as Validator<
   z.infer<typeof recordStorageSchema>,
   'required',
   | 'campaignId'
@@ -83,9 +91,12 @@ export const recordStorageValidator = zodOutputToConvex(
   | 'record.source.draftId'
 >;
 
-export const canonicalRecordValidator = zodOutputToConvex(
+const canonicalRecordConvex: unknown = zodOutputToConvex(
   canonicalResolutionRecordSchema,
-) as unknown as Validator<
+);
+// Safe cast: zodOutputToConvex mirrors the record schema; the cast keeps Convex
+// from expanding its recursive JSON field paths.
+export const canonicalRecordValidator = canonicalRecordConvex as Validator<
   z.infer<typeof canonicalResolutionRecordSchema>,
   'required',
   string

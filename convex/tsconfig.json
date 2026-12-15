@@ -5,12 +5,13 @@
    */
   "compilerOptions": {
     /* These settings are not required by Convex and can be modified. */
-    "baseUrl": "..",
-    "paths": { "~/*": ["./src/*"], "@convex/*": ["./convex/*"] },
+    "allowImportingTsExtensions": true,
+    "paths": { "~/*": ["../src/*"], "@convex/*": ["./*"] },
     "allowJs": true,
     "strict": true,
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
+    "types": ["node", "react", "react-dom"],
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true,
 
@@ -23,5 +24,5 @@
     "noEmit": true
   },
   "include": ["./**/*"],
-  "exclude": ["./_generated", "./data/spells.js"]
+  "exclude": ["./_generated"]
 }

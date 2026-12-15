@@ -210,7 +210,7 @@ function addTransferAmounts(review: Review, items: Item[]) {
     const entry = items.find(
       (item) => item.key === transferSubject(transfer.transferId),
     );
-    if (entry && entry.effects.length === 0 && entry.details.length === 0)
+    if (entry?.effects.length === 0 && entry.details.length === 0)
       entry.details.push(`Recorded amount ${gp(transfer.copper)}`);
   }
 }
