@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import { convexTest } from 'convex-test';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -10,6 +10,8 @@ import { expectWriteGateAdmits } from '../tests/write-gate-admission';
 
 const modules = import.meta.glob('./**/*.ts');
 const source = { key: 'bond', label: 'Companion bond', enabled: true };
+
+afterEach(() => vi.useRealTimers());
 
 test('campaign members link independent sheets and discover both directions', async () => {
   const { owner, member, characterId, otherId } = await fixture();
@@ -579,10 +581,12 @@ test('a deleted or inaccessible former Companion can be replaced without exposin
       sheetDemo: true,
     }),
   );
+  vi.useFakeTimers();
   await owner.mutation(api.characterSheet.deletePrivate, {
     characterId,
     operationId: 'delete',
   });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(
     await owner.query(api.companionRelationships.list, {
       characterId: replacement,

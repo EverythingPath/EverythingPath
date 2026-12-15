@@ -2,7 +2,7 @@
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import { convexTest, type TestConvex } from 'convex-test';
 import { makeFunctionReference } from 'convex/server';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { preloadCalledConvexModules } from '../tests/convex-modules';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -226,6 +226,8 @@ async function fixture() {
     level,
   };
 }
+
+afterEach(() => vi.useRealTimers());
 
 test('familiar natural attacks use the higher Dexterity modifier in both projections', async () => {
   // CRB familiar attacks: Wizard 2 BAB +1, cat Dexterity +2 and Tiny size +2.
@@ -1044,10 +1046,12 @@ test('retained links to a deleted familiar do not block master edits or survivin
       sheetDemo: true,
     }),
   );
+  vi.useFakeTimers();
   await member.mutation(api.characterSheet.deletePrivate, {
     characterId: companionId,
     operationId: 'delete-old-cat',
   });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   await owner.mutation(api.characterSheet.addClassLevel, {
     characterId,
     classEntryId: wizard._id,
