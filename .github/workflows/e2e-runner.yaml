@@ -38,7 +38,9 @@ jobs:
     # journey step below receives the environment credentials.
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
-      options: --user 1001 --ipc host
+      # Reap orphaned Next.js workers so the harness can verify that the
+      # build process group is empty before it starts the browsers.
+      options: --init --user 1001 --ipc host
     defaults:
       run:
         shell: bash
