@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { openSheetMenuItem } from './support/case-sheet';
 import { test } from './support/fixtures';
 
 // Private Characters (#260), as a thin lifecycle (#752, D-2): the owner
@@ -44,6 +45,7 @@ test('an owner creates a private Character and deletes it behind a question, aft
     await expect(owner).toHaveURL(/\/characters\/[^/]+$/);
     await expect(owner.getByRole('heading', { level: 1, name })).toBeVisible();
     await expect(owner.getByText(name, { exact: true })).toHaveCount(1);
+    await openSheetMenuItem(owner, /Campaign & ownership/);
     await expect(owner.getByText('No campaign', { exact: true })).toBeVisible();
     await expect(
       owner

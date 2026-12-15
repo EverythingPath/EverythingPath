@@ -4,6 +4,7 @@ import {
   paginationOptsValidator,
   paginationResultValidator,
 } from 'convex/server';
+import type { Doc } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { sheetCharacterMutation as mutation } from './lib/campaignRuntime';
 import { updateCanonicalCharacter } from './lib/canonicalCharacters';
@@ -179,6 +180,12 @@ const ownedGroupValidator = v.union(
   }),
 );
 
+// Sheet edits refresh permanent facts while the legacy level stays unchanged.
+function withCurrentLevel(character: Doc<'character'>) {
+  if (!character.sheetMode || !character.sheetPermanentFacts) return character;
+  return { ...character, level: character.sheetPermanentFacts.level };
+}
+
 export const listOwned = query({
   args: {},
   returns: v.array(ownedGroupValidator),
@@ -204,12 +211,7 @@ export const listOwned = query({
       Extract<Infer<typeof ownedGroupValidator>, { kind: 'campaign' }>
     >();
     for (const stored of owned) {
-      // Level counts class rows, independent of catalog rules. Sheet edits
-      // refresh permanent facts. At migration the flat level still matches.
-      const character =
-        stored.sheetMode && stored.sheetPermanentFacts
-          ? { ...stored, level: stored.sheetPermanentFacts.level }
-          : stored;
+      const character = withCurrentLevel(stored);
       if (!character.campaignId) {
         privateGroup.characters.push(character);
         continue;

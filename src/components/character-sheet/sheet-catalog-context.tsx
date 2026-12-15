@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import type { CharacterScope } from './character-scope';
 import { GearCatalogProvider } from './gear-catalog-choices';
-import { getScrollBehavior } from './sheet-parts';
+import { revealSheetTarget } from './sheet-parts';
 import type { CharacterSheetSnapshot } from './use-character-sheet';
 import {
   useCharacterSheetCatalog,
@@ -32,8 +32,9 @@ export function focusEntryRow(entryId: string) {
     ...document.querySelectorAll<HTMLElement>(`[${entryFocusAttribute}]`),
   ].find((element) => element.getAttribute(entryFocusAttribute) === entryId);
   if (!target) return false;
-  target.scrollIntoView?.({ block: 'nearest', behavior: getScrollBehavior() });
-  target.focus();
+  const group = target.closest('details');
+  if (group) group.open = true;
+  revealSheetTarget(target, target);
   return true;
 }
 

@@ -3,12 +3,11 @@
 // speed from the race's `base` Modifier on `speed.land`, reduced in medium or
 // heavy armor, and per-day maxima from `dailyMaximum` rule values. A race
 // copy stored before land speed existed reads as before: no Speed.
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import type { FunctionArgs } from 'convex/server';
 import { api } from './_generated/api';
 import { writeCatalogDefinition } from './lib/catalogCopies';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 type Definition = FunctionArgs<
@@ -16,42 +15,17 @@ type Definition = FunctionArgs<
 >['definition'];
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [person, orgId] of [
-      ['owner', 'org'],
-      ['member', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${person}`,
-        orgIds: [{ orgId, role: 'member' }],
-        characterSheetDemo: true,
-      });
-    return ctx.db.insert('campaign', {
-      name: 'Speed and maxima',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(
+      modules,
+      {
+        name: 'Speed and maxima',
         namespace: 'speed-maxima',
-        version: 1,
-        workerKey: '0',
         caseKey: 'speed',
-        campaignKey: 'speed',
+        demo: true,
       },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Speed fixture',
-    kind: 'pc',
-    operationId: 'create',
-  });
+      'Speed fixture',
+    );
   const scope = { organizationId: 'org', campaignId, characterId };
   // A race copy stored before land speed existed: no `speed.land` Modifier.
   const human = await t.run((ctx) =>

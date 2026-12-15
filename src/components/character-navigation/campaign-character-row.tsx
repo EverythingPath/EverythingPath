@@ -16,7 +16,7 @@ import {
 import { RosterState } from './roster-state';
 
 // Owner and state have their own columns from tablet width; on phone they
-// move under the name so the three remaining columns fit.
+// move under the name, with level and roster sharing a line.
 export function CampaignCharacterRow({
   character,
   scope,
@@ -48,8 +48,13 @@ export function CampaignCharacterRow({
     </div>
   );
   return (
-    <tr className="border-foreground/15 border-b">
-      <td className={cellClass}>
+    <tr className="border-foreground/15 border-b max-md:grid max-md:grid-cols-[1fr_auto] max-md:items-center">
+      <td
+        className={cn(
+          cellClass,
+          'max-md:col-span-full max-md:min-w-0 max-md:pr-0 max-md:pb-0 max-md:wrap-anywhere',
+        )}
+      >
         {character.href ? (
           <GuardedLink
             href={character.href}
@@ -80,11 +85,16 @@ export function CampaignCharacterRow({
       <td className={cn(cellClass, 'hidden md:table-cell')}>
         {isWide ? ownerControl : null}
       </td>
-      <td className={cn(cellClass, 'whitespace-nowrap')}>{character.level}</td>
+      <td
+        className={cn(cellClass, 'whitespace-nowrap max-md:pt-1 max-md:pl-0')}
+      >
+        <span className="md:hidden">Level </span>
+        {character.level}
+      </td>
       <td className={cn(cellClass, 'hidden md:table-cell')}>
         <CharacterStateBadge active={character.active} />
       </td>
-      <td className={cn(cellClass, 'whitespace-nowrap')}>
+      <td className={cn(cellClass, 'whitespace-nowrap max-md:pt-1')}>
         <RosterState isOnRoster={character.isOnRoster === true} />
       </td>
     </tr>

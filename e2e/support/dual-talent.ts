@@ -1,3 +1,4 @@
+import { openSheetArea } from './case-sheet';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './fixtures';
 import {
@@ -26,7 +27,7 @@ function getTraitRow({
   return getRaceRegion(page).getByRole('listitem', { name, exact: true });
 }
 function getAbilityChoice({ page, index }: { page: Page; index: 1 | 2 }) {
-  return getTraitRow({ page }).getByRole('combobox', {
+  return getRaceRegion(page).getByRole('combobox', {
     name: `+2 ability score ${index}`,
     exact: true,
   });
@@ -46,6 +47,7 @@ async function chooseAbilityScore({
   value: string;
 }) {
   // Exercise the real Radix chooser with the keyboard, including its empty item.
+  await expect(control).toBeVisible();
   await control.focus();
   await control.press('Enter');
   const option = page.getByRole('option', { name: value, exact: true });
@@ -238,6 +240,16 @@ async function revealRaceDormantDualTalent(page: Page) {
   await expect(getTraitRow({ page })).toBeVisible();
   await expect(getTraitHeading(page)).toContainText('Not counting now');
 }
+async function openRace(page: Page) {
+  await openSheetArea(page, 'Character');
+  const summary = page
+    .locator('summary')
+    .filter({ hasText: 'Race, racial traits & favored class' });
+  await expect(summary).toBeVisible();
+  if (!(await getRaceRegion(page).isVisible())) await summary.click();
+  await expect(getRaceRegion(page)).toBeVisible();
+}
+
 async function expectSkillBudget({
   pages,
   budget,
@@ -246,18 +258,21 @@ async function expectSkillBudget({
   budget: 2 | 3;
 }) {
   for (const page of pages) {
+    await openSheetArea(page, 'Skills');
     await expect(
       page
         .getByRole('region', { name: 'Skills', exact: true })
         .getByText(new RegExp(`^0/${budget} spent`)),
     ).toBeVisible();
 
+    await openSheetArea(page, 'Features');
     const bonusFeat = page
       .getByRole('region', { name: 'Feats & traits', exact: true })
       .getByRole('group', { name: 'Bonus Feat (Human)', exact: true });
     if (budget === 3)
       await expect(bonusFeat.getByText('0/1', { exact: true })).toBeVisible();
     else await expect(bonusFeat).toHaveCount(0);
+    await openRace(page);
   }
 }
 
@@ -281,6 +296,7 @@ export async function exerciseDualTalent({
   await test.step('Human and Dual Talent are chosen from their cards with the published two-score rule', async () => {
     for (const page of pages)
       await page.setViewportSize({ width: 1024, height: 768 });
+    for (const page of pages) await openRace(page);
     await selectHuman(owner);
     for (const page of pages)
       await expect(
@@ -288,13 +304,10 @@ export async function exerciseDualTalent({
       ).toBeChecked();
     await chooseAbilityScore({
       page: owner,
-      control: getTraitRow({ page: owner, name: humanAbility }).getByRole(
-        'combobox',
-        {
-          name: '+2 ability score',
-          exact: true,
-        },
-      ),
+      control: getRaceRegion(owner).getByRole('combobox', {
+        name: '+2 ability score',
+        exact: true,
+      }),
       value: '+2 Charisma',
     });
     await expectScores({ pages, scores: [10, 10, 10, 10, 10, 12] });
@@ -373,6 +386,7 @@ export async function exerciseDualTalent({
       source: 'Dual Talent',
     });
     await member.reload();
+    await openRace(member);
     await expectChoices({
       pages,
       first: '+2 Strength',
@@ -442,6 +456,7 @@ export async function exerciseDualTalent({
     await expectScores({ pages, scores: [10, 10, 12, 10, 10, 10] });
     await expectAdvisory({ pages, kind: 'incomplete' });
     await owner.reload();
+    await openRace(owner);
     await expectChoices({
       pages,
       first: 'Choose ability score',
@@ -462,6 +477,7 @@ export async function exerciseDualTalent({
     await expectAdvisory({ pages, kind: 'duplicate' });
     await expectScores({ pages, scores: [10, 10, 12, 10, 10, 10] });
     await member.reload();
+    await openRace(member);
     await expectAdvisory({ pages, kind: 'duplicate' });
     await expectChoices({
       pages,
@@ -489,6 +505,7 @@ export async function exerciseDualTalent({
       value: 'Choose ability score',
     });
     await owner.reload();
+    await openRace(owner);
     await expectChoices({
       pages,
       first: '+2 Strength',
@@ -534,6 +551,7 @@ export async function exerciseDualTalent({
     await expectScores({ pages, scores: [12, 10, 10, 10, 12, 10] });
     await expectAdvisory({ pages, kind: 'none' });
     await member.reload();
+    await openRace(member);
     await expectChoices({ pages, first: '+2 Strength', second: '+2 Wisdom' });
     await expectScores({ pages, scores: [12, 10, 10, 10, 12, 10] });
   });
@@ -546,7 +564,7 @@ export async function exerciseDualTalent({
         'Training at the table',
       );
       await expect(
-        getTraitRow({ page, name: humanAbility }).getByRole('combobox', {
+        getRaceRegion(page).getByRole('combobox', {
           name: '+2 ability score',
           exact: true,
         }),
@@ -562,12 +580,13 @@ export async function exerciseDualTalent({
       source: humanAbility,
     });
     await owner.reload();
+    await openRace(owner);
     await expectInactiveDualTalent(owner);
     await expect(getTraitRow({ page: owner })).toContainText(
       'Training at the table',
     );
     await expect(
-      getTraitRow({ page: owner, name: humanAbility }).getByRole('combobox', {
+      getRaceRegion(owner).getByRole('combobox', {
         name: '+2 ability score',
         exact: true,
       }),
@@ -600,6 +619,7 @@ export async function exerciseDualTalent({
     await expectChoices({ pages, first: '+2 Strength', second: '+2 Wisdom' });
     await expectScores({ pages, scores: [10, 10, 10, 10, 10, 10] });
     await member.reload();
+    await openRace(member);
     await revealRaceDormantDualTalent(member);
     await expect(getTraitRow({ page: member })).toContainText(
       'Training at the table',
@@ -651,6 +671,7 @@ export async function exerciseDualTalent({
       const boxes = [];
       for (const index of [1, 2] as const) {
         const control = getAbilityChoice({ page: owner, index });
+        await expect(control).toBeVisible();
         await control.focus();
         await control.press('Enter');
         await expect(

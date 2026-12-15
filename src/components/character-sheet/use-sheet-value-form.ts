@@ -9,11 +9,15 @@ import { useSheetFormState } from './use-sheet-form-state';
 /** Acknowledges the submitted values without discarding a newer draft. */
 export function useSheetValueForm<Values extends FieldValues>({
   incoming,
+  isOwnChange,
+  shouldFocusError,
   resolver,
   normalize,
   write,
 }: {
   incoming: Values;
+  isOwnChange?: boolean;
+  shouldFocusError?: boolean;
   resolver: Resolver<Values>;
   normalize: (values: Values) => Values | null;
   write: (values: Values) => Promise<unknown>;
@@ -22,14 +26,18 @@ export function useSheetValueForm<Values extends FieldValues>({
     incoming,
     resolver,
     draftPolicy: 'fields',
+    isOwnChange,
+    shouldFocusError,
   });
-  const { form, source, expected, latest } = state;
+  const { form, expected, latest } = state;
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' });
   const busy = useRef(false);
 
   async function save(): Promise<'saved' | 'failed'> {
     if (busy.current) return 'failed';
     busy.current = true;
+    // A queued correction can start after the previous write has echoed.
+    const source = latest.current.source;
     let outcome: 'saved' | 'failed' = 'failed';
     try {
       await form.handleSubmit(async (values) => {

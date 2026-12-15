@@ -194,7 +194,10 @@ export function CharacterSheetSelections({
           <SelectionDescription text={selection.description} />
           <SelectionChoiceGuidance row={selection} />
           <SelectionGuidance text={selection.guidanceText} />
-          <PrerequisiteProse text={selection.prerequisiteText} />
+          <PrerequisiteProse
+            text={selection.prerequisiteText}
+            description={selection.description}
+          />
         </>
       );
     },

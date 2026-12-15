@@ -306,6 +306,7 @@ test('under sheet authority a player without the demo grant builds and levels a 
   ).toEqual([
     expect.objectContaining({
       _id: characterId,
+      level: 2,
       sheetPermanentFacts: expect.objectContaining({ level: 2, dexterity: 12 }),
     }),
   ]);

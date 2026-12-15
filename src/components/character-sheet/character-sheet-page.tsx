@@ -1,9 +1,10 @@
 'use client';
 import { useState } from 'react';
+import { useCompleteView } from './use-complete-view';
 import { useNavigationGuard } from '~/components/campaign-shell/navigation-guard';
 import { Card } from '~/components/ui/card';
 import type { CharacterSheetOrigin } from '~/lib/campaign-routes';
-import { CharacterLifecycle } from './character-lifecycle';
+import { SheetWithMovement } from './character-lifecycle';
 import type { CharacterScope } from './character-scope';
 import type { Deletion } from './use-character-lifecycle';
 import {
@@ -11,7 +12,6 @@ import {
   CharacterSheetSkeleton,
   type BackLink,
 } from './character-sheet-frame';
-import { CharacterSheetView } from './character-sheet-view';
 import { DeletionBoundary } from './deletion-boundary';
 import { useCharacterSheet } from './use-character-sheet';
 
@@ -56,44 +56,24 @@ function DeletionNote({
   );
 }
 
-function SheetHost({
-  organizationId,
-  campaignId,
-  characterId,
-  back,
-  campaignName,
-  origin,
-  onDeletion,
-}: PageProps & { onDeletion: (deletion: Deletion) => void }) {
+type HostProps = PageProps & { onDeletion: (deletion: Deletion) => void };
+
+function SheetHost(props: HostProps) {
+  const { organizationId, campaignId, characterId, back, origin } = props;
   const controller = useCharacterSheet(
     { organizationId, campaignId, characterId },
     origin,
   );
-  if (controller.sheet === undefined)
-    return <CharacterSheetSkeleton back={back} />;
-  if (controller.sheet === null) return <SheetUnavailable back={back} />;
+  // A move clears the old campaign's choices while the destination loads.
+  // Retain only the authorized ID so we can keep watching the same move.
+  const id = useCompleteView(
+    characterId,
+    controller.sheet === null ? null : controller.sheet?.character._id,
+  );
+  if (id === undefined) return <CharacterSheetSkeleton back={back} />;
+  if (id === null) return <SheetUnavailable back={back} />;
   return (
-    <CharacterSheetView
-      scope={{ organizationId, campaignId, characterId }}
-      sheet={controller.sheet}
-      controller={controller}
-      back={back}
-      campaignName={campaignName}
-      origin={origin}
-      lifecycle={
-        <CharacterLifecycle
-          character={controller.sheet.character}
-          campaignName={controller.sheet.campaign?.campaignName}
-          owner={controller.sheet.owner}
-          ownershipAvailable={
-            controller.sheet.campaign?.ownershipAvailable ?? false
-          }
-          organizationId={organizationId}
-          campaignId={campaignId}
-          onDeletion={onDeletion}
-        />
-      }
-    />
+    <SheetWithMovement {...props} characterId={id} controller={controller} />
   );
 }
 

@@ -17,7 +17,7 @@ import {
   saveOptions,
 } from './racial-progression-choice';
 import { RacialStatisticsTextField } from './racial-statistics-text-field';
-import { action, fieldLabel } from './sheet-parts';
+import { fieldAction, fieldLabel } from './sheet-parts';
 import type {
   SheetWarningView,
   useCharacterSheet,
@@ -57,7 +57,8 @@ export function RacialProgressionFields({
   });
   const typeName = progression?.creatureType.trim() ?? '';
   const seeded =
-    creatureTypeOptions.find((option) => option.label === typeName)?.value ?? '';
+    creatureTypeOptions.find((option) => option.label === typeName)?.value ??
+    '';
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
@@ -74,7 +75,7 @@ export function RacialProgressionFields({
           >
             <SelectTrigger
               aria-label="Creature type"
-              className="h-10 w-56 max-w-full rounded-none font-mono text-sm md:h-8 md:py-1"
+              className="w-56 max-w-full rounded-none font-mono text-sm data-[size=default]:h-11 md:py-1 md:data-[size=default]:h-8"
             >
               <SelectValue
                 placeholder={
@@ -96,7 +97,7 @@ export function RacialProgressionFields({
             type="button"
             size="sm"
             variant="ghost"
-            className={action}
+            className={fieldAction}
             aria-describedby={reasonId}
             disabled={disabled}
             onClick={editor.clearProgression}

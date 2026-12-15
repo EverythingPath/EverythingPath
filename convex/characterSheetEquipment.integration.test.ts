@@ -1,60 +1,13 @@
 // @vitest-environment edge-runtime
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { api } from './_generated/api';
-import schema from './schema';
+import { fighterFixture } from '../tests/sheet-campaign';
 import { expectWriteGateAdmits } from '../tests/write-gate-admission';
 
 const modules = import.meta.glob('./**/*.ts');
 
-async function fixture() {
-  const t = convexTest(schema, modules);
-  await t.run(async (ctx) => {
-    for (const name of ['owner', 'member', 'outsider'])
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${name}`,
-        orgIds: [
-          { orgId: name === 'outsider' ? 'other' : 'org', role: 'member' },
-        ],
-      });
-  });
-  const campaignId = await t.run((ctx) =>
-    ctx.db.insert('campaign', {
-      name: 'Skills fixture',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'skills',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'skills',
-        campaignKey: 'skills',
-      },
-    }),
-  );
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Vessa',
-    kind: 'pc',
-    operationId: 'create',
-  });
-  const scope = { organizationId: 'org', characterId };
-  const initial = withSheetCatalog(
-    await owner.query(api.characterSheet.read, scope),
-  );
-  const level = initial?.entries.find((entry) => entry.kind === 'classLevel');
-  const fighter = initial?.catalogEntries.find(
-    (entry) => entry.ruleIdentity === 'fighter',
-  );
-  if (!level || !fighter) throw new Error('Missing fixture level/class');
-  return { t, owner, member, outsider, campaignId, scope, level, fighter };
-}
+const fixture = () => fighterFixture(modules);
 
 test('equipment and manual proficiency edits persist and derive shared defense penalties for every member', async () => {
   const { owner, member, scope, level, fighter } = await fixture();

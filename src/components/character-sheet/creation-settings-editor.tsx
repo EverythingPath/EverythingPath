@@ -1,4 +1,5 @@
 'use client';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { MaintenanceReason } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
@@ -31,13 +32,18 @@ export function CreationSettingsEditor({
   const maintenance = useInitialMigrationMaintenance();
   const editor = useCreationSettingsForm({ settings, save });
   const isSaving = editor.status.kind === 'saving';
+  usePendingEdit(
+    editor.dirty || isSaving,
+    'creation settings',
+    maintenance.readOnly || isSaving ? undefined : editor.save,
+  );
   const isPointBuy = editor.form.watch('abilityMethod') === 'pointBuy';
   const field = {
     control: editor.form.control,
     isReadOnly: maintenance.readOnly,
   };
   return (
-    <Block title="Creation settings">
+    <Block anchor="sheet-creation" title="Creation settings">
       <Form {...editor.form}>
         <form
           noValidate
@@ -49,7 +55,7 @@ export function CreationSettingsEditor({
             void editor.save();
           }}
         >
-          <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+          <div className="grid grid-cols-2 items-start gap-2 sm:flex sm:flex-wrap sm:gap-x-6">
             <AbilityMethodField {...field} />
             {isPointBuy ? (
               <NumberSettingField
@@ -69,11 +75,16 @@ export function CreationSettingsEditor({
             <Button
               type="submit"
               size="sm"
-              className={action}
+              className={action + ' max-sm:w-full'}
               disabled={isSaving || maintenance.readOnly}
             >
               {isSaving ? 'Saving…' : 'Save creation settings'}
             </Button>
+            {editor.dirty && !isSaving && (
+              <span role="status" className="text-sm text-amber-300">
+                Unsaved creation settings
+              </span>
+            )}
             <SaveFeedback
               status={editor.status}
               savedText="Creation settings saved."

@@ -7,7 +7,6 @@
 // test's, Catalog Copies stored as before rotation-6 with their provenance,
 // and the shared definitions the refusal tests write directly; no committed
 // record carries the new fields.
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import type { FunctionArgs } from 'convex/server';
 import { api } from './_generated/api';
@@ -15,7 +14,7 @@ import {
   calculateDefinitionFingerprint,
   writeCatalogDefinition,
 } from './lib/catalogCopies';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 type Definition = FunctionArgs<
@@ -23,42 +22,12 @@ type Definition = FunctionArgs<
 >['definition'];
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [person, orgId] of [
-      ['owner', 'org'],
-      ['member', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${person}`,
-        orgIds: [{ orgId, role: 'member' }],
-        characterSheetDemo: true,
-      });
-    return ctx.db.insert('campaign', {
-      name: 'Increases',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'increases',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'increases',
-        campaignKey: 'increases',
-      },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Increase fixture',
-    kind: 'pc',
-    operationId: 'create',
-  });
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(
+      modules,
+      { name: 'Increases', namespace: 'increases', demo: true },
+      'Increase fixture',
+    );
   const scope = { organizationId: 'org', campaignId, characterId };
   type Actor = typeof owner;
   async function read(actor: Actor = owner) {

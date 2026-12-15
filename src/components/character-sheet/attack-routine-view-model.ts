@@ -5,6 +5,7 @@ import type {
 } from '~/lib/character-sheet-attacks';
 import type { SheetEntryInput } from './use-character-sheet-entries';
 import type { SheetWarning } from '~/lib/character-sheet';
+import { isProficient } from '~/lib/character-sheet-proficiencies';
 import { formatCriticalRange } from '~/lib/character-sheet-attacks';
 import { defaultAttackRoutineConfiguration } from '~/lib/character-sheet-attacks';
 import { builtInUnarmedWeapon } from '~/lib/character-sheet-attacks';
@@ -191,6 +192,10 @@ export function listAttackRoutineRows(
   }
   return (snapshot?.calculated.attackRoutines ?? []).map((routine) => ({
     ...routine,
+    proficiencyPenalty: snapshot?.calculated.weaponProficiencies.find(
+      (use) =>
+        use.entryId === routine.weaponEntryId && use.hands === routine.hands,
+    )?.attackPenalty,
     /** The recorded switched-on options the editor saves as one list. */
     optionIds: states.get(routine.entryId)?.options ?? [],
     /** Switched-on options as chips; unavailable or inapplicable ones are flagged. */
@@ -496,6 +501,16 @@ export function listAttackWeaponCatalog(
             catalogEntryId: row._id,
             label: row.name,
             weapon: entry.detail.weapon,
+            nonproficient: Boolean(
+              snapshot &&
+              !entry.detail.weapon.naturalAttack &&
+              !isProficient(snapshot.calculated.proficiencies, {
+                kind: 'weapon',
+                ...entry.detail.weapon,
+                hands: defaultAttackRoutineConfiguration(entry.detail.weapon)
+                  .hands,
+              }),
+            ),
           },
         ]
       : [];

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { chooseClass } from './support/class-picker';
 import { seededClassVersionLabel } from './support/class-rules';
-import { resolveCaseSheetPath } from './support/case-sheet';
+import { openSheetArea, resolveCaseSheetPath } from './support/case-sheet';
 import { test } from './support/fixtures';
 import {
   expectControlsReachable,
@@ -84,6 +84,7 @@ test('a Wizard records a cantrip on the Spells page at every width, and a Rogue 
     await expect(
       findLevels(owner).getByText('Wizard 1', { exact: true }),
     ).toBeVisible();
+    await openSheetArea(owner, 'Spells');
     await owner
       .getByRole('main')
       .getByRole('region', { name: 'Spellcasting', exact: true })
@@ -157,7 +158,10 @@ test('a Wizard records a cantrip on the Spells page at every width, and a Rogue 
   });
 
   await test.step('a two-level Rogue offers its rules; closing the chooser changes nothing', async () => {
-    for (const page of [owner, member]) await page.goto(url);
+    for (const page of [owner, member]) {
+      await page.goto(url);
+      await openSheetArea(page, 'Character');
+    }
     await chooseClass({ page: owner, level: 1, name: 'Rogue' });
     // Level up repeats the saved class, so Rogue must be saved first: the
     // other session shows it only once it is.

@@ -9,44 +9,25 @@
 // classes/cleric.SjFqQceVeVBzBwgn and races/dwarf.nEltI9y37rKJTeWo; Fire
 // Bolt is a catalog fixture on its key (pf1/V57hEfKt1MroRI91) whose formula
 // reads the count alone, which no committed record does.
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import type { Id } from './_generated/dataModel';
 import { api } from './_generated/api';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    await ctx.db.insert('user', {
-      tokenIdentifier: 'test|owner',
-      orgIds: [{ orgId: 'org', role: 'member' }],
-      characterSheetDemo: true,
-    });
-    return ctx.db.insert('campaign', {
+  const { t, owner, campaignId, characterId } = await campaignPc(
+    modules,
+    {
       name: 'Favored class reward targets',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'favored-reward-targets',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'targets',
-        campaignKey: 'targets',
-      },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Targeted reward fixture',
-    kind: 'pc',
-    operationId: 'create',
-  });
+      namespace: 'favored-reward-targets',
+      caseKey: 'targets',
+      demo: true,
+      players: [],
+    },
+    'Targeted reward fixture',
+  );
   const scope = { organizationId: 'org', campaignId, characterId };
   const { raceId, clericId } = await t.run(async (ctx) => {
     const fireBolt = await ctx.db.insert('catalogEntry', {

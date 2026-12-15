@@ -218,9 +218,11 @@ export function PersonalAdjustments({
     <Block
       title="Personal adjustments"
       aside={
-        <p className="text-muted-foreground font-mono text-xs">
-          {rows.length} {rows.length === 1 ? 'adjustment' : 'adjustments'}
-        </p>
+        rows.length > 0 && (
+          <p className="text-muted-foreground font-mono text-xs">
+            {rows.length}
+          </p>
+        )
       }
     >
       <div className="space-y-2">

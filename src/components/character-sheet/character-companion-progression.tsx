@@ -102,6 +102,8 @@ function ProgressionSection({
   return (
     <section
       ref={focus.wrapper}
+      id="sheet-animal-progression"
+      tabIndex={-1}
       aria-labelledby={headingId}
       className="border-foreground/10 mt-3 flex flex-col gap-3 border-t pt-3"
     >

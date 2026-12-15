@@ -344,6 +344,7 @@ export function buildCharacterSheetSelectionsView(
       sources,
       levelOrders,
     });
+    const recordedLevelPosition = position?.classLevel ?? null;
     const order = recordedLevel
       ? levelOrders.get(recordedLevel.entryId)
       : undefined;
@@ -387,6 +388,7 @@ export function buildCharacterSheetSelectionsView(
           : '',
         notes: stored?.notes ?? '',
         gainedAtClassLevel: stored?.gainedAtClassLevel ?? null,
+        recordedLevel: recordedLevelPosition,
         choiceOrder: stored?.choiceOrder ?? null,
         orderPosition: canMove ? orderIndex + 1 : null,
         orderCount: canMove ? (order?.length ?? 0) : 0,
@@ -395,7 +397,7 @@ export function buildCharacterSheetSelectionsView(
         ...buildEntryPrerequisiteView({
           snapshot,
           entryId: entry._id,
-          recordedLevelPosition: position?.classLevel ?? null,
+          recordedLevelPosition,
           exempt,
         }),
         prerequisiteText: catalog ? selectionPrerequisiteText(catalog) : '',

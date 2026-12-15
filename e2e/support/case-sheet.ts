@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { z } from 'zod';
 import {
   campaignPath,
@@ -21,4 +22,21 @@ export async function resolveCaseSheetPath(
     href: campaignPath(ownedCase.campaignId, 'characters'),
     organization: { kind: 'unrecorded' },
   });
+}
+
+export async function openSheetMenuItem(page: Page, name: RegExp) {
+  await page
+    .getByRole('button', { name: 'Character menu', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Character menu' })
+    .getByRole('button', { name })
+    .click();
+}
+
+export async function openSheetArea(page: Page, name: string) {
+  await page
+    .getByRole('navigation', { name: 'Sheet sections' })
+    .getByRole('button', { name, exact: true })
+    .click();
 }

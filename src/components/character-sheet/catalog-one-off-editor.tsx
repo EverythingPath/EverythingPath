@@ -76,14 +76,18 @@ function archetypeClasses(
 export function CatalogOneOffEditor({
   catalog,
   snapshot,
+  initialName = '',
+  initialKind,
   onClose,
 }: {
   catalog: SheetCatalog;
   snapshot: CharacterSheetSnapshot | null;
+  initialName?: string;
+  initialKind: OneOffKind;
   onClose: () => void;
 }) {
   const maintenance = useInitialMigrationMaintenance();
-  const [kind, setKind] = useState<OneOffKind>('feat');
+  const [kind, setKind] = useState<OneOffKind>(initialKind);
   const [classId, setClassId] = useState('');
   const { classes, baseClass, missingClass } = archetypeClasses(
     snapshot,
@@ -91,6 +95,7 @@ export function CatalogOneOffEditor({
     classId,
   );
   const editor = usePersonalAdjustmentForm({
+    adjustment: { name: initialName, modifiers: [] },
     save: (input) => catalog.createForForm(buildOneOff(kind, input, baseClass)),
   });
   const isDisabled = !catalog.available || maintenance.readOnly;
@@ -106,11 +111,13 @@ export function CatalogOneOffEditor({
         onSubmit={(event) => {
           event.preventDefault();
           if (isDisabled || missingClass) return;
-          void saveAndReportWhenClean(editor).then(
-            ({ outcome, hasNewerInput }) => {
-              if (outcome === 'saved' && !hasNewerInput) onClose();
-            },
-          );
+          // A prefilled name is a new entry even if the player accepts every default.
+          void saveAndReportWhenClean({
+            form: editor.form,
+            save: editor.saveAdditionalChanges,
+          }).then(({ outcome, hasNewerInput }) => {
+            if (outcome === 'saved' && !hasNewerInput) onClose();
+          });
         }}
       >
         <p className="text-muted-foreground text-xs">
@@ -154,6 +161,7 @@ export function CatalogOneOffEditor({
           editor={editor}
           isDisabled={isDisabled || missingClass}
           submitLabel="Save one-off"
+          shouldFocusName
           onClose={onClose}
         />
       </form>

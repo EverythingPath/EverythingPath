@@ -1,7 +1,11 @@
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { controlSheetWrites } from './support/character-sheet-transport';
-import { resolveCaseSheetPath } from './support/case-sheet';
+import {
+  openSheetArea,
+  openSheetMenuItem,
+  resolveCaseSheetPath,
+} from './support/case-sheet';
 import { test } from './support/fixtures';
 import { loadRun, savePrivate } from './support/process';
 import {
@@ -91,25 +95,32 @@ async function expectScore(
 async function readRowId(row: Locator) {
   return (await row.getAttribute('id'))!;
 }
-// The summary follows the Back row at rest and pins under the top bar on scroll.
+// The shell scrolls away. Sheet controls, stats and tabs stay in reach.
 async function expectSummaryPinned(page: Page) {
+  const summary = findSummary(page);
+  const controls = summary.locator('[data-sheet-controls]');
+  const sections = summary.getByRole('navigation', { name: 'Sheet sections' });
   for (const y of [0, 400, 100_000]) {
     await page.evaluate((to) => window.scrollTo(0, to), y);
-    const header = (await page
-      .locator('[data-shell-frame] > header')
-      .boundingBox())!;
-    const summary = (await findSummary(page).boundingBox())!;
-    expect(header.y, 'the top bar stays at the top').toBeCloseTo(0, 0);
-    if (y === 0)
-      expect(
-        summary.y,
-        'the summary row sits below the top bar',
-      ).toBeGreaterThanOrEqual(header.y + header.height - 1);
-    else
-      expect(
-        Math.abs(summary.y - (header.y + header.height)),
-        'the summary row sits immediately under the top bar',
-      ).toBeLessThanOrEqual(1);
+    // Sticky positioning rounds the measured name height to CSS pixels.
+    // Allow a fractional edge at the top and check its actual offset below.
+    await expect(controls).toBeInViewport({ ratio: 0.99 });
+    await expect(sections).toBeInViewport({ ratio: 1 });
+    if (y === 0) {
+      const header = (await page
+        .locator('[data-shell-frame] > header')
+        .boundingBox())!;
+      expect((await summary.boundingBox())!.y).toBeGreaterThanOrEqual(
+        header.y + header.height - 1,
+      );
+    } else {
+      await expect
+        .poll(async () => Math.abs((await controls.boundingBox())!.y))
+        .toBeLessThanOrEqual(1);
+    }
+    await expect(
+      summary.getByRole('button', { name: /^Strength .*edit scores$/ }),
+    ).toBeInViewport();
   }
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForFunction(() => window.scrollY === 0);
@@ -149,14 +160,18 @@ test('two players edit one living sheet; failures stay local and rows keep their
       await expect(
         page.getByText('E2E character-sheet-character', { exact: true }),
       ).toHaveCount(1);
+      await openSheetMenuItem(page, /Edit character/);
       await expect(
         findSheet(page)
-          .getByRole('region', { name: 'Character', exact: true })
-          .getByText('PC', { exact: true }),
-      ).toBeVisible();
+          .getByRole('region', { name: 'Character details' })
+          .getByRole('combobox', { name: 'Kind' }),
+      ).toHaveValue('pc');
+      await openSheetArea(page, 'Character');
       await expect(findSummary(page)).not.toContainText('PC');
       await expect(findSummaryValue(page, 'Level')).toHaveText('1');
-      await expect(findSummaryValue(page, 'HP')).toContainText('not complete');
+      await expect(findSummaryValue(page, 'Max HP')).toContainText(
+        'not complete',
+      );
       await expect(findHitPoints(page, 1)).toHaveValue('');
       for (const name of [
         'Strength',
@@ -245,13 +260,15 @@ test('two players edit one living sheet; failures stay local and rows keep their
     await saveHp(a, 1);
     for (const page of [a, b]) {
       await expect(findHitPoints(page, 1)).toHaveValue('0');
-      await expect(findSummaryValue(page, 'HP')).toHaveText('0');
+      await expect(findSummaryValue(page, 'Max HP')).toHaveText('0');
     }
     await findHitPoints(a, 1).fill('');
     await saveHp(a, 1);
     for (const page of [a, b]) {
       await expect(findHitPoints(page, 1)).toHaveValue('');
-      await expect(findSummaryValue(page, 'HP')).toContainText('not complete');
+      await expect(findSummaryValue(page, 'Max HP')).toContainText(
+        'not complete',
+      );
     }
     await findHitPoints(a, 1).fill('8');
     await saveHp(a, 1);
@@ -265,8 +282,8 @@ test('two players edit one living sheet; failures stay local and rows keep their
     await saveHp(a, 2);
     for (const page of [a, b]) {
       await expect(findSummaryValue(page, 'Level')).toHaveText('2');
-      await expect(findSummaryValue(page, 'Hit Dice')).toHaveText('2');
-      await expect(findSummaryValue(page, 'HP')).toHaveText('13');
+      await expect(findSummaryValue(page, 'Hit Dice')).toHaveCount(0);
+      await expect(findSummaryValue(page, 'Max HP')).toHaveText('13');
       await expect(findLevels(page).getByRole('listitem')).toHaveCount(2);
     }
     await expect(
@@ -299,7 +316,7 @@ test('two players edit one living sheet; failures stay local and rows keep their
       await expect(findLevel(page, 2)).toHaveAttribute('id', firstRow);
       await expect(findHitPoints(page, 2)).toHaveValue('7');
       await expect(findHitPoints(page, 1)).toHaveValue('5');
-      await expect(findSummaryValue(page, 'HP')).toHaveText('12');
+      await expect(findSummaryValue(page, 'Max HP')).toHaveText('12');
     }
   });
 
@@ -378,7 +395,7 @@ test('two players edit one living sheet; failures stay local and rows keep their
     for (const page of [a, b]) {
       await expect(findLevels(page).getByRole('listitem')).toHaveCount(0);
       await expect(findSummaryValue(page, 'Level')).toHaveText('0');
-      await expect(findSummaryValue(page, 'HP')).toHaveText('0');
+      await expect(findSummaryValue(page, 'Max HP')).toHaveText('0');
       await expect(
         findLevels(page).getByText('A PC has no Class Levels.', {
           exact: true,
@@ -422,7 +439,7 @@ test('two players edit one living sheet; failures stay local and rows keep their
     ).toHaveCount(0);
   });
 
-  await test.step('tablet: the summary pins under the top bar and focused controls stay clear of it', async () => {
+  await test.step('tablet: sheet controls pin at the top and focused controls stay clear of it', async () => {
     await expectNoHorizontalOverflow(a);
     await expectSummaryPinned(a);
     await expectControlsReachable(
@@ -446,17 +463,13 @@ test('two players edit one living sheet; failures stay local and rows keep their
     await shot(a, 'tablet-final');
   });
 
-  await test.step('phone: the summary scrolls with the sheet and the last Save stays above the tabs', async () => {
+  await test.step('phone: the sheet controls stay pinned and the last Save stays above the tabs', async () => {
     await a.setViewportSize(phone);
     await a.evaluate(() => window.scrollTo(0, 0));
     await a.waitForFunction(() => window.scrollY === 0);
     await expectNoHorizontalOverflow(a);
     await expectBottomBarPinned(a, true);
-    await expect(findSummary(a)).toBeInViewport();
-    await a.evaluate(() =>
-      window.scrollTo(0, document.documentElement.scrollHeight),
-    );
-    await expect(findSummary(a)).not.toBeInViewport();
+    await expectSummaryPinned(a);
     await expectReachable(
       a,
       findScores(a).getByRole('button', { name: 'Save scores', exact: true }),

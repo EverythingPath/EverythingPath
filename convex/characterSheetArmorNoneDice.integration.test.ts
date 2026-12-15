@@ -7,7 +7,6 @@
 // Phylactery of Positive Channeling's +2d6, PCGen
 // cr_equip_magic_items.lst:299). An entry stored before them reads as
 // before.
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import type { FunctionArgs } from 'convex/server';
 import { api } from './_generated/api';
@@ -15,7 +14,7 @@ import {
   calculateDefinitionFingerprint,
   writeCatalogDefinition,
 } from './lib/catalogCopies';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 type Definition = FunctionArgs<
@@ -23,42 +22,17 @@ type Definition = FunctionArgs<
 >['definition'];
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [person, orgId] of [
-      ['owner', 'org'],
-      ['member', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${person}`,
-        orgIds: [{ orgId, role: 'member' }],
-        characterSheetDemo: true,
-      });
-    return ctx.db.insert('campaign', {
-      name: 'Armor and dice',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(
+      modules,
+      {
+        name: 'Armor and dice',
         namespace: 'armor-dice',
-        version: 1,
-        workerKey: '0',
         caseKey: 'armor',
-        campaignKey: 'armor',
+        demo: true,
       },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Armor fixture',
-    kind: 'pc',
-    operationId: 'create',
-  });
+      'Armor fixture',
+    );
   const scope = { organizationId: 'org', campaignId, characterId };
   const human = await t.run((ctx) =>
     ctx.db.insert('catalogEntry', {

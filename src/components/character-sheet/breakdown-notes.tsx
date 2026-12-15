@@ -1,6 +1,7 @@
 'use client';
 import type { SourcedSituationalNote } from '~/lib/character-sheet';
 import { cn } from '~/lib/utils';
+import { useCatalogDescription } from './use-catalog-description';
 import { fieldLabel } from './sheet-parts';
 import { useEntrySituationNotes } from './breakdown-resolver';
 import { describeNoteCondition } from './situation-copy';
@@ -17,17 +18,29 @@ export const noteKey = (note: SourcedSituationalNote, index: number) =>
 export function BreakdownNotes({
   notes: providedNotes,
   entryId,
+  description,
   hasSituation = entryId !== undefined,
   className,
 }: {
   notes?: readonly SourcedSituationalNote[];
   entryId?: string;
+  /** Description already printed on this selection. */
+  description?: string;
   /** Say each note's Situation; off where a heading already does. */
   hasSituation?: boolean;
   className?: string;
 }) {
   const resolver = useEntrySituationNotes(entryId ?? '');
-  const notes = providedNotes ?? resolver.notes;
+  const printed = useCatalogDescription(description)
+    .replace(/\s+/g, ' ')
+    .trim();
+  const allNotes = providedNotes ?? resolver.notes;
+  const notes = printed
+    ? allNotes.filter((note) => {
+        if (note.waiting || note.condition || note.situation) return true;
+        return note.text.replace(/\s+/g, ' ').trim() !== printed;
+      })
+    : allNotes;
   const isEntry = entryId !== undefined;
   if (notes.length === 0) return null;
   const content = (

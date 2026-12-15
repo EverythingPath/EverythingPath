@@ -8,7 +8,7 @@ import {
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
-import { getScrollBehavior, SaveFeedback } from './sheet-parts';
+import { revealSheetTarget, SaveFeedback } from './sheet-parts';
 import type {
   SheetWarningView,
   useCharacterSheet,
@@ -37,8 +37,10 @@ export function focusInlineWarning(key: WarningKey) {
       element.getAttribute(warningAnchorAttribute) === warningAnchorKey(key),
   );
   if (!target) return false;
-  target.scrollIntoView?.({ block: 'nearest', behavior: getScrollBehavior() });
-  (target.querySelector<HTMLElement>('button') ?? target).focus();
+  revealSheetTarget(
+    target,
+    target.querySelector<HTMLElement>('button') ?? target,
+  );
   return true;
 }
 

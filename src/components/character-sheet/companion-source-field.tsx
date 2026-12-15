@@ -1,4 +1,6 @@
 'use client';
+import { useState } from 'react';
+import { Input } from '~/components/ui/input';
 import { TriangleAlert } from 'lucide-react';
 import { useWatch } from 'react-hook-form';
 import { cn } from '~/lib/utils';
@@ -18,23 +20,48 @@ const notCounting = (
  */
 export function CompanionSourceField(props: CompanionFieldProps) {
   const { controller } = props;
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
   const sourceKey = useWatch({
     control: controller.form.control,
     name: 'sourceKey',
   });
   return (
     <>
+      <p className="text-muted-foreground text-sm">
+        Which class or feature gives you this companion? Choose it below or name
+        another source.
+      </p>
+      {controller.sourceOptions.length > 6 && (
+        <Input
+          type="search"
+          aria-label="Find a supporting source"
+          placeholder="Find a class or feature"
+          value={query}
+          className="h-11"
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.preventDefault();
+          }}
+        />
+      )}
       <CompanionCardChoiceField
         {...props}
         name="sourceKey"
         label="Supporting source"
         onValueChange={controller.selectSource}
         options={[
-          ...controller.sourceOptions.map((option) => ({
-            value: option.key,
-            label: option.label,
-            aside: option.isAvailable ? null : notCounting,
-          })),
+          ...controller.sourceOptions
+            .filter(
+              (option) =>
+                option.key === sourceKey ||
+                option.label.toLowerCase().includes(term),
+            )
+            .map((option) => ({
+              value: option.key,
+              label: option.label,
+              aside: option.isAvailable ? null : notCounting,
+            })),
           { value: 'manual', label: 'Other supporting source' },
         ]}
         note={

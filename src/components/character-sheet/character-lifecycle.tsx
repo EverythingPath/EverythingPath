@@ -1,8 +1,16 @@
 'use client';
-import type { CharacterOwner } from '~/lib/character-ownership';
-import type { Doc } from '@convex/_generated/dataModel';
-import { ArchiveControl } from './archive-control';
+import type { ReactNode } from 'react';
+import type { CharacterSheetOrigin } from '~/lib/campaign-routes';
+import { CharacterSheetSkeleton, type BackLink } from './character-sheet-frame';
+import { CharacterSheetView } from './character-sheet-view';
+import type { useCharacterSheet } from './use-character-sheet';
 import { CharacterMoveControl } from './character-move-control';
+import { isMoveUnfinished } from './character-move-state';
+import { useCharacterMove } from './use-character-move';
+import { useMoveOutcome } from './use-move-outcome';
+import type { CharacterOwner } from '~/lib/character-ownership';
+import type { Doc, Id } from '@convex/_generated/dataModel';
+import { ArchiveControl } from './archive-control';
 import { useCharacterOwnership } from './use-character-ownership';
 import { CharacterOwnerControl } from './character-owner-control';
 import type { CharacterScope } from './character-scope';
@@ -11,27 +19,6 @@ import {
   useCharacterLifecycle,
   type Deletion,
 } from './use-character-lifecycle';
-import { useCharacterMove } from './use-character-move';
-
-// The owner's campaign membership actions, read by Character identity only:
-// the route's campaign and organization never grant a move.
-function MembershipActions({
-  character,
-  campaignName,
-}: {
-  character: Doc<'character'>;
-  campaignName?: string;
-}) {
-  const movement = useCharacterMove({ characterId: character._id });
-  return (
-    <CharacterMoveControl
-      characterName={character.name}
-      campaignName={campaignName}
-      isMilitiaOnly={character.sheetMode === 'militiaOnly'}
-      movement={movement}
-    />
-  );
-}
 
 /**
  * What a Character's campaign row offers: a campaign Character names its
@@ -42,9 +29,9 @@ function MembershipActions({
  * offers it without a selected organization. The owner's Add, Move and
  * Leave campaign come first, once, in the page body.
  */
-export function CharacterLifecycle({
+function CharacterLifecycle({
   character,
-  campaignName,
+  membership,
   owner,
   organizationId,
   campaignId,
@@ -52,8 +39,7 @@ export function CharacterLifecycle({
   onDeletion,
 }: Omit<CharacterScope, 'characterId'> & {
   character: Doc<'character'>;
-  /** The current campaign's name from the authorized sheet read. */
-  campaignName?: string;
+  membership: ReactNode;
   owner: CharacterOwner | null;
   ownershipAvailable: boolean;
   onDeletion: (deletion: Deletion) => void;
@@ -75,22 +61,15 @@ export function CharacterLifecycle({
     character.ownerLastOperationId,
     ownershipAvailable,
   );
-  const membership = (
-    <MembershipActions
-      key={character._id}
-      character={character}
-      campaignName={campaignName}
-    />
-  );
   if (!character.campaignId)
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2 md:gap-x-3">
         {membership}
         <DeleteCharacterControl name={character.name} lifecycle={lifecycle} />
       </div>
     );
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2 md:gap-x-3">
       {membership}
       <CharacterOwnerControl
         characterName={character.name}
@@ -98,5 +77,64 @@ export function CharacterLifecycle({
       />
       <ArchiveControl character={character} lifecycle={lifecycle} />
     </div>
+  );
+}
+
+export function SheetWithMovement({
+  organizationId,
+  campaignId,
+  characterId,
+  back,
+  campaignName,
+  origin,
+  onDeletion,
+  controller,
+}: CharacterScope<Id<'character'>> & {
+  back: BackLink;
+  campaignName?: string;
+  origin?: CharacterSheetOrigin;
+  onDeletion: (deletion: Deletion) => void;
+  controller: ReturnType<typeof useCharacterSheet>;
+}) {
+  const movement = useCharacterMove({ characterId });
+  const outcome = useMoveOutcome(movement);
+  if (!controller.sheet) return <CharacterSheetSkeleton back={back} />;
+  return (
+    <CharacterSheetView
+      scope={{ organizationId, campaignId, characterId }}
+      sheet={controller.sheet}
+      controller={controller}
+      back={back}
+      campaignName={campaignName}
+      origin={origin}
+      showMoveOnOpen={
+        movement.isBusy ||
+        isMoveUnfinished(movement.progress) ||
+        outcome !== null
+      }
+      lifecycle={
+        <CharacterLifecycle
+          character={controller.sheet.character}
+          membership={
+            <CharacterMoveControl
+              movement={movement}
+              outcome={outcome}
+              characterName={controller.sheet.character.name}
+              campaignName={controller.sheet.campaign?.campaignName}
+              isMilitiaOnly={
+                controller.sheet.character.sheetMode === 'militiaOnly'
+              }
+            />
+          }
+          owner={controller.sheet.owner}
+          ownershipAvailable={
+            controller.sheet.campaign?.ownershipAvailable ?? false
+          }
+          organizationId={organizationId}
+          campaignId={campaignId}
+          onDeletion={onDeletion}
+        />
+      }
+    />
   );
 }

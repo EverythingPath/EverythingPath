@@ -56,7 +56,12 @@ Targets form a closed list of statistics. Any bonus type may go on any target, b
 
 The parent targets `ac`, `saves`, `skills`, `attack` and `damage` exist because rules text uses them. They expand into their leaves before stacking: `ac` expands to `ac.other`. Touch AC and flat-footed AC are never targets. They are derived from the AC leaves (see "Derived statistics").
 
-Perform is one skill (`skill.prf`), whatever its type. A Bard's Versatile Performance (Core Rulebook p. 38: a type of Perform whose total stands in for two associated skills) prompts for its pick in the party release only; the MVP release's Bard has no prompt ([catalog import](../catalog-import/README.md#reviewed-option-prompts-versatile-performance-choice)). No screen offers the pick yet. Through the API, `characterSheet.selectEntry` with the prompt as its `selectionSource` creates a pick, and `characterSheet.editSelection` attaches an existing Selection to the prompt or changes a pick's option in place, without a second Selection. A saved pick counts as the feature's Selection, but the substitution is not computed yet: Bluff, Disguise and the other associated skills read their own totals, as without the pick (`convex/versatilePerformanceChoice.integration.test.ts`, `versatile-performance-skills`). The prompt's count and the once-per-list rule are enforced: a second pick at one level and a repeated type are refused (`convex/versatilePerformanceChoice.integration.test.ts`).
+Perform is one skill (`skill.prf`). In the party release a Bard chooses a
+type at the Versatile Performance prompt. The two associated skills offer
+the total Perform bonus as an alternative check, including the class skill
+bonus (Core Rulebook p. 38). Open either number to inspect its breakdown.
+Ordinary skill totals, ranks and prerequisites remain unchanged. A type can
+only be picked once and each prompt accepts one selection.
 
 ### Bonus types
 

@@ -17,10 +17,7 @@ import { OrphanedSpells } from './orphaned-spells';
 import { Block, RemoteNotice } from './sheet-parts';
 import { SpellBrowser } from './spell-browser';
 import { headerAction, SpellCollection } from './spell-collection';
-import {
-  describeCollectionHeading,
-  describeRecordedCount,
-} from './spellcasting-block';
+import { describeCollectionHeading } from './spellcasting-block';
 import { SpellcastingNumbers } from './spellcasting-numbers';
 import type { useCharacterSheet } from './use-character-sheet';
 import { useCharacterSpellsPage } from './use-character-spells-page';
@@ -101,17 +98,26 @@ function countGrantedSpells(page: Page) {
   );
 }
 
+function spellCounts(page: Page) {
+  const granted = countGrantedSpells(page);
+  // Multiclass tabs already show the count for each named collection.
+  const recorded = page.collection?.spells.length ?? 0;
+  const showRecordedCount = page.collection?.heading
+    ? page.spellcastings.length === 1
+    : recorded > 0;
+  return [
+    showRecordedCount ? `${recorded} recorded` : null,
+    granted > 0 ? `${granted} granted` : null,
+  ].filter((text) => text !== null);
+}
+
 /**
  * The selected Spellcasting's numbers, every one opening its breakdown, and
  * the Spells its Archetypes add to or remove from its list (#422).
  */
 function NumbersBlock({ page, sheet }: { page: Page; sheet: Sheet }) {
   if (!page.selected) return null;
-  const granted = countGrantedSpells(page);
-  const counts = [
-    page.collection ? describeRecordedCount(page.collection) : null,
-    granted > 0 ? `${granted} granted` : null,
-  ].filter((text) => text !== null);
+  const counts = spellCounts(page);
   const heading = describeCollectionHeading(
     page.collection ?? undefined,
     page.selected,
@@ -130,8 +136,6 @@ function NumbersBlock({ page, sheet }: { page: Page; sheet: Sheet }) {
     >
       <SpellcastingNumbers
         casting={page.selected}
-        isHeadingVisible={false}
-        hasFigureBreakdowns
         features={page.features}
         className=""
       />

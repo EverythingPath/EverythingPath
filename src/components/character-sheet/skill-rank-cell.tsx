@@ -1,4 +1,5 @@
 'use client';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { useMaintenanceReasonId } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
@@ -26,20 +27,26 @@ import { useSkillRankForm } from './use-character-sheet-skills';
  */
 export function SkillRankCell({
   skill,
+  isOwnChange,
   level,
   ranks,
   save,
 }: {
   skill: string;
+  isOwnChange?: boolean;
   level: number;
   ranks: number;
   save: (ranks: number) => Promise<unknown>;
 }) {
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useMaintenanceReasonId(maintenance);
-  const editor = useSkillRankForm({ ranks, save });
+  const editor = useSkillRankForm({ ranks, save, isOwnChange });
   const isDirty = editor.form.formState.isDirty;
   const isSaving = editor.status.kind === 'saving';
+  usePendingEdit(isSaving || editor.status.kind === 'error', 'skill ranks');
+  function commit() {
+    if (!maintenance.readOnly && (isDirty || isSaving)) void editor.save();
+  }
   const subject = `${skill} ranks at level ${level}`;
   return (
     <Form {...editor.form}>
@@ -47,7 +54,7 @@ export function SkillRankCell({
         control={editor.form.control}
         name="value"
         render={({ field, fieldState }) => (
-          <FormItem className="flex flex-col items-start gap-1">
+          <FormItem className="flex flex-col items-center gap-1 max-sm:contents max-sm:[&>*:not(input)]:col-span-full max-sm:[&>*:not(input)]:max-w-full">
             <FormControl>
               <Input
                 {...field}
@@ -56,17 +63,15 @@ export function SkillRankCell({
                 type="number"
                 inputMode="numeric"
                 autoComplete="off"
-                className="h-10 w-14 text-center font-mono md:h-8"
+                className="h-11 w-14 text-center font-mono max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1 max-sm:justify-self-end md:h-8"
                 onBlur={() => {
                   field.onBlur();
-                  if (maintenance.readOnly || !isDirty) return;
-                  void editor.save();
+                  commit();
                 }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter') return;
                   event.preventDefault();
-                  if (maintenance.readOnly || !isDirty) return;
-                  void editor.save();
+                  commit();
                 }}
               />
             </FormControl>
@@ -90,7 +95,12 @@ export function SkillRankCell({
               </Button>
             ) : null}
             <SaveFeedback
-              status={editor.status}
+              status={
+                isDirty && editor.status.kind === 'saved'
+                  ? { kind: 'idle' }
+                  : editor.status
+              }
+              savingText="Saving…"
               savedText="Ranks saved."
               shouldHideWhenIdle
             />

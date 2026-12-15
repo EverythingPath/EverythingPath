@@ -1,15 +1,13 @@
 ---
 name: implement
-description: "Implement a piece of work based on a spec or set of tickets."
+description: Implement and verify a requested behaviour from a task, ticket or spec.
 disable-model-invocation: true
 ---
 
-Implement the work described by the user in the spec or tickets.
+Own the change through verification. Read any referenced ticket and relevant decisions, then check what the current code already does. Use the user's requested outcome as the stopping point.
 
-Use /tdd where possible, at pre-agreed seams.
+Choose an existing public interface that exposes the result. Work through the affected layers together. When behaviour is missing or broken, start with a failing example where practical. Run focused checks while editing and fix failures you introduce. If the first approach stalls, try another within scope.
 
-Run typechecking regularly, single test files regularly, and the full test suite once at the end.
+Inspect the completed diff for regressions and follow the project's verification and review requirements. Verify the integrated result with the relevant suite and exercise a changed user interaction when possible. Distinguish observed behaviour from assumptions and untested paths.
 
-Once done, use /code-review to review the work.
-
-Commit your work to the current branch.
+Resolve reversible technical choices yourself. Ask before changing the intended behaviour or taking an action outside the authorization. Finish other in-scope work while blocked. Follow the user's commit and publication instructions.

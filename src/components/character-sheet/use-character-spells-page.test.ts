@@ -234,6 +234,8 @@ function controller(classId: 'wizard' | 'cleric' = 'wizard') {
   const snapshot = buildSheet({ levels: [{ id: 'caster', classId, hp: 8 }] });
   return {
     sheet: completeSheet(snapshot),
+    catalogSnapshot: snapshot,
+    savePlay: vi.fn(),
     spells: {
       statusForSpell: vi.fn(),
       statusForEntry: vi.fn(),

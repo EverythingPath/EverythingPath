@@ -25,17 +25,17 @@ export function entryLabel(definition: {
 }
 
 const reasonPhrases: Record<UnverifiedReason, string> = {
-  'no verification projection': 'No verification evidence in this release',
-  'verification projection stale': 'Verification evidence out of date',
-  'outside the launch inventory': 'Not in the launch inventory',
+  'no verification projection': 'No checks available for this version',
+  'verification projection stale': 'Checks need updating',
+  'outside the launch inventory': 'Outside the set of checked options',
   'structure not verified': 'Structure not yet verified',
   'definition differs from the verified one':
     'Differs from the verified definition',
-  'retained without its imported entry': 'Kept without its imported entry',
-  'unproven mechanism': 'Mechanics not yet proven',
-  'no curation record': 'No curation record',
-  'unresolved curation mechanics': 'Curation mechanics unresolved',
-  'curation record not reviewed': 'Curation not yet reviewed',
+  'retained without its imported entry': 'Original entry no longer available',
+  'unproven mechanism': 'Check the calculated effects against your rules',
+  'no curation record': 'No rules review on file',
+  'unresolved curation mechanics': 'Some effects still need review',
+  'curation record not reviewed': 'Rules review pending',
 };
 const phraseFor = new Map<string, string>(Object.entries(reasonPhrases));
 const genericPhrase = 'Not yet verified';
@@ -54,7 +54,7 @@ export function describeUnverifiedReasons(
   return phrases.length === 0 ? [genericPhrase] : [...new Set(phrases)];
 }
 
-/** The reasons as one description: "No curation record. Not in …". */
+/** The reasons as one description: "No rules review on file. Not in …". */
 export function describeUnverified(reasons: readonly UnverifiedReason[]) {
   return describeUnverifiedReasons(reasons)
     .map((phrase) => `${phrase}.`)

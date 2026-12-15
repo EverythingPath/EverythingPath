@@ -18,8 +18,10 @@ import { action, SaveFeedback } from './sheet-parts';
  */
 export function CatalogSelectionControl({
   definition,
+  alreadyAdded,
   catalog,
 }: {
+  alreadyAdded?: boolean;
   definition: CatalogDefinition;
   catalog: SheetCatalog;
 }) {
@@ -54,7 +56,8 @@ export function CatalogSelectionControl({
         }}
       >
         <Plus aria-hidden className="size-4" />
-        Add to sheet <span className="sr-only">{definition.name}</span>
+        {alreadyAdded ? 'Add another copy' : 'Add to sheet'}{' '}
+        <span className="sr-only">{definition.name}</span>
       </Button>
       <SaveFeedback
         status={status}

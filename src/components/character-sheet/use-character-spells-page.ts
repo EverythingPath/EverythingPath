@@ -1,5 +1,6 @@
 'use client';
 
+import { playResources, spellPreparations } from './play-resources';
 import { characterScopeKey, type CharacterScope } from './character-scope';
 import type { SpellsPageController } from './character-spells-page-types';
 import { useCharacterSpellBrowser } from './use-character-spell-browser';
@@ -56,6 +57,14 @@ export function useCharacterSpellsPage(
   return {
     spellcastings,
     ...selection,
+    preparations:
+      controller.catalogSnapshot && isComplete && selected
+        ? spellPreparations(
+            playResources(controller.catalogSnapshot),
+            selected.classEntryId,
+            controller.savePlay,
+          )
+        : null,
     query: route.query,
     searching: browser.searching,
     school: browser.school,

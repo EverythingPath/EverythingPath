@@ -7,11 +7,11 @@ import { FailedLoadCard } from '~/components/campaign-shell/failed-load';
 import { GuardedLink } from '~/components/campaign-shell/navigation-guard';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { campaignPath } from '~/lib/campaign-routes';
+import { useWeeklyDraftWorkspace } from './use-weekly-draft-workspace';
 import {
-  useWeeklyDraftWorkspace,
   useWorkspaceController,
   type WorkspaceController,
-} from './use-weekly-draft-workspace';
+} from './workspace-controller';
 import { SummaryView } from './summary-view';
 import { readConfirmControl } from './confirm-control';
 import { PersistentView } from './persistent-view';

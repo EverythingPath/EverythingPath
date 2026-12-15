@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { openSheetArea, openSheetMenuItem } from './support/case-sheet';
 import { test } from './support/fixtures';
 
 // Character moves (#316, #703, #711): the owner takes a Character out of its
@@ -89,7 +90,9 @@ test('an owner moves a Character and its familiar out of a campaign and back as 
     await expect(
       member.getByRole('heading', { level: 1, name: characterName }),
     ).toBeVisible();
+    await openSheetArea(member, 'Character');
     await expect(findScore(member)).toBeVisible();
+    await openSheetMenuItem(member, /Campaign & ownership/);
     for (const name of ['Move to campaign', 'Leave campaign'])
       await expect(
         member.getByRole('button', { name, exact: true }),
@@ -102,6 +105,7 @@ test('an owner moves a Character and its familiar out of a campaign and back as 
       owner.getByRole('heading', { level: 1, name: characterName }),
     ).toBeVisible();
     sheetPath = new URL(owner.url()).pathname;
+    await openSheetArea(owner, 'Character');
     await findScore(owner).fill('14');
     await owner
       .getByRole('main')
@@ -113,6 +117,7 @@ test('an owner moves a Character and its familiar out of a campaign and back as 
   });
 
   await test.step('leaving names the familiar that leaves with it, and nothing moves until the move completes', async () => {
+    await openSheetMenuItem(owner, /Campaign & ownership/);
     await owner
       .getByRole('button', { name: 'Leave campaign', exact: true })
       .click();
@@ -160,6 +165,7 @@ test('an owner moves a Character and its familiar out of a campaign and back as 
 
   await test.step('adding it back to the campaign brings the familiar too, with the sheet unchanged', async () => {
     await owner.goto(sheetPath);
+    await openSheetMenuItem(owner, /Campaign & ownership/);
     await owner
       .getByRole('button', { name: 'Add to campaign', exact: true })
       .click();
@@ -189,10 +195,11 @@ test('an owner moves a Character and its familiar out of a campaign and back as 
     });
     await expect(findLink({ page: member, name: characterName })).toBeVisible();
     await expect(findLink({ page: member, name: familiarName })).toBeVisible();
-    await expect(findScore(owner)).toHaveValue('14');
     await expect(
       owner.getByRole('button', { name: 'Leave campaign', exact: true }),
     ).toBeVisible();
+    await openSheetArea(owner, 'Character');
+    await expect(findScore(owner)).toHaveValue('14');
   });
 
   await test.step('the familiar alone would leave without the Character it belongs to', async () => {
@@ -201,6 +208,7 @@ test('an owner moves a Character and its familiar out of a campaign and back as 
     await expect(
       owner.getByRole('heading', { level: 1, name: familiarName }),
     ).toBeVisible();
+    await openSheetMenuItem(owner, /Campaign & ownership/);
     await owner
       .getByRole('button', { name: 'Leave campaign', exact: true })
       .click();

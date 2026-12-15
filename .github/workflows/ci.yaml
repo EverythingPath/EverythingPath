@@ -22,11 +22,26 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Check artifact budgets
+        run: node scripts/check-artifacts.mjs --ci
+
+      - name: Test artifact guard
+        run: |
+          mkdir -p "$RUNNER_TEMP/everythingpath-artifacts"
+          TMPDIR="$RUNNER_TEMP/everythingpath-artifacts" node --test scripts/check-artifacts.test.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Verify committed Convex generated files
         run: pnpm check:convex-generated
+
+      - name: Verify the calculator and migration boundary
+        run: |
+          pnpm -s packages:check
+          pnpm -s catalog:pin
+          pnpm -s check:initial-migration-writers
+          pnpm -s test:workflow
 
       - name: Typecheck
         run: pnpm typecheck
@@ -35,12 +50,21 @@ jobs:
         run: pnpm lint
 
       - name: Install Chromium for geometry support tests
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
+      # On PRs and main the catalog check runs the same complete suite and
+      # consumes its fresh JSON report. Keep full coverage on other pushes.
       - name: Test
-        run: pnpm test && pnpm test:build
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: pnpm test
+
+      - name: Test the deployment boundary
+        run: pnpm test:build
 
       - name: Build web application without backend credentials
-        run: pnpm build && pnpm build:web
+        run: |
+          pnpm build
+          test -s public/build-identity.json
         env:
           NEXT_PUBLIC_CONVEX_URL: https://e2e-build-placeholder.convex.cloud

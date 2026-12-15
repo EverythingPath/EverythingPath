@@ -7,12 +7,14 @@ import type { CatalogDetachTarget } from './use-character-sheet-catalog';
 export function RowCatalogDefinition({
   rowId,
   target,
+  compact,
   hasRowEditor,
   className,
 }: {
   rowId: string;
   target?: CatalogDetachTarget;
   hasRowEditor?: boolean;
+  compact?: boolean;
   className?: string;
 }) {
   const row = useRowDefinition(rowId);
@@ -22,6 +24,7 @@ export function RowCatalogDefinition({
       definition={row.definition}
       catalog={row.catalog}
       target={target ?? row.target}
+      compact={compact}
       hasRowEditor={hasRowEditor}
       className={className}
     />
