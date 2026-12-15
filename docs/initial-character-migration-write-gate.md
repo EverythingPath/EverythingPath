@@ -290,6 +290,7 @@ The inventory contains 195 registrations, including the race, equipment, profici
 | `convex/characterSheet.ts:editBaseScores` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/characterSheet.ts:editClassLevel` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/characterSheet.ts:editCreationSettings` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
+| `convex/characterSheet.ts:editDetails` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/characterSheet.ts:editEquipment` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/characterSheet.ts:editGrantState` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/characterSheet.ts:editPersonalAdjustment` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |

@@ -252,7 +252,7 @@ test('the summary keeps Actual and Effective Hit Dice and progression level apar
   const summary = screen.getByText('Hit Dice', {
     selector: 'dt',
   }).parentElement!;
-  expect(within(summary).getByText('1')).toBeVisible();
+  expect(within(summary).getByText('1 HD')).toBeVisible();
   expect(
     within(
       familiar().getByRole('list', { name: 'Special abilities' }),
@@ -382,7 +382,7 @@ test('missing creature and master values read Unresolved in the summary and the 
   const summary = screen.getByText('Hit Dice', {
     selector: 'dt',
   }).parentElement!;
-  expect(within(summary).getByText('Unresolved')).toBeVisible();
+  expect(within(summary).getByText('Unresolved HD')).toBeVisible();
   expect(statistic('Actual Hit Dice').getByText('Unresolved')).toBeVisible();
   expect(
     screen.getByRole('button', { name: 'Touch AC Unresolved, breakdown' }),
