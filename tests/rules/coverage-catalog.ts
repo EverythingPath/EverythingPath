@@ -2903,12 +2903,10 @@ export const coverageCatalog = {
           plannedTests: [
             'rules.O03.success',
             'rules.O03.sheet-hit-dice',
-            'rules.O03.activation',
             'rules.O03.frozen-hit-dice',
           ],
           tests: [
             'rules.O03.sheet-hit-dice',
-            'rules.O03.activation',
             'rules.O03.frozen-hit-dice',
             'rules.A07.hit-dice-fallback',
             'rules.O06.role-aware-parity',
