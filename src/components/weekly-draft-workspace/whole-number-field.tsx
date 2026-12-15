@@ -96,6 +96,8 @@ export function WholeNumberField({
                   const entered = event.target.value;
                   const parsed = schema.safeParse(entered);
                   if (!parsed.success) {
+                    // Safe cast: parsed.success is false here, and a failed zod parse
+                    // always lists the issue that failed it.
                     const message = parsed.error.issues[0]!.message;
                     rejected.current = message;
                     form.setError('value', { message });

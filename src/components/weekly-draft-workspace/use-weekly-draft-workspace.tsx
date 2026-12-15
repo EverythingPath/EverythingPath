@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import type { WorkspaceGateway } from './gateway';
 import { createWorkspace } from './store';
 import type { WeeklyDraftWorkspace } from './types';
@@ -34,6 +35,11 @@ export function WeeklyDraftWorkspaceProvider({
 }) {
   const store = useMemo(() => createWorkspace(gateway), [gateway]);
   useEffect(() => store.start(), [store]);
+  const { rulesetVersion } = useInitialMigrationMaintenance();
+  useEffect(
+    () => store.setRulesetVersion(rulesetVersion),
+    [store, rulesetVersion],
+  );
   const snapshot = useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,

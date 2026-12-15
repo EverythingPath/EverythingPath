@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useStableByKey } from '~/components/use-stable-by-key';
 import {
   useForm,
   type FieldValues,
@@ -60,7 +61,8 @@ export function focusLocalForm(id: string) {
 /**
  * Registers a form with the guard while it has a message and keeps its raw
  * input there. Unmounting (leaving the phase that shows it) keeps both; only
- * a clean form, Save, Cancel or removal withdraws them.
+ * a clean form, Save, Cancel or removal withdraws them. The returned
+ * `release` withdraws them at once.
  */
 export function useGuardRegistration<Values extends FieldValues>(
   guard: LocalFormGuard | undefined,
@@ -71,8 +73,16 @@ export function useGuardRegistration<Values extends FieldValues>(
   where: Omit<LocalFormRegistration, 'message'> = {},
 ) {
   const { phase, basis } = where;
+  // The Scheduler can yield between a commit and its passive effects, so a
+  // registration from a render before `release` may still be pending; it
+  // must not register the released form again. The next commit clears the
+  // mark in its layout effect, before its own registration runs.
+  const isReleased = useRef(false);
+  useLayoutEffect(() => {
+    isReleased.current = false;
+  });
   useEffect(() => {
-    if (isRestoring || !guard) return;
+    if (isRestoring || !guard || isReleased.current) return;
     if (message === null) {
       guard.set(formId, null);
       return;
@@ -90,6 +100,10 @@ export function useGuardRegistration<Values extends FieldValues>(
     const subscription = form.watch((values) => guard.keep(formId, values));
     return () => subscription.unsubscribe();
   }, [guard, formId, form]);
+  return () => {
+    isReleased.current = true;
+    guard?.set(formId, null);
+  };
 }
 
 /**
@@ -263,10 +277,11 @@ export function useAdjustmentForm({
 }) {
   const isNew = accepted === null;
   const acceptedKey = accepted ? JSON.stringify(accepted) : null;
+  // The accepted adjustment is a fresh copy on every publication.
+  const stableAccepted = useStableByKey(accepted, acceptedKey);
   const acceptedValues = useMemo(
-    () => (accepted ? adjustmentFormValues(accepted) : null),
-    // The accepted adjustment is a fresh copy on every publication.
-    [acceptedKey],
+    () => (stableAccepted ? adjustmentFormValues(stableAccepted) : null),
+    [stableAccepted],
   );
   const [initial] = useState(
     () => acceptedValues ?? initialValues ?? adjustmentFormValues({ kind }),
@@ -318,8 +333,13 @@ export function useAdjustmentForm({
     isDirty,
     Object.keys(errors),
   );
-  useGuardRegistration(guard, formId, message, form, isRestoring);
-  const release = () => guard?.set(formId, null);
+  const release = useGuardRegistration(
+    guard,
+    formId,
+    message,
+    form,
+    isRestoring,
+  );
 
   const submit = form.handleSubmit(async (adjustment) => {
     const next = isNew
@@ -512,7 +532,7 @@ export function useExceptionReasonForm({
     form.reset({ reason: note.reason }),
   );
   const label = `${subject} · ${note.rule}`;
-  useGuardRegistration(
+  const release = useGuardRegistration(
     guard,
     formId,
     !isDirty
@@ -523,7 +543,6 @@ export function useExceptionReasonForm({
     form,
     isRestoring,
   );
-  const release = () => guard?.set(formId, null);
   const submit = form.handleSubmit(async ({ reason }) => {
     const submitted = form.getValues();
     const isAccepted = await acceptedState.save(
@@ -568,4 +587,3 @@ export function useExceptionReasonForm({
     hasRemoteChange: acceptedState.hasRemoteChange,
   };
 }
-export type ExceptionReasonForm = ReturnType<typeof useExceptionReasonForm>;

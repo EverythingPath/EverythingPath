@@ -6,7 +6,8 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { Children, isValidElement, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import type { MigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { CampaignShell } from './campaign-shell';
 import { PhoneStatusStrip } from './shell-slots';
 import { useCampaign } from './campaign-context';
@@ -19,7 +20,7 @@ import {
 const auth = vi.fn();
 const organization = vi.fn();
 const convexAuth = vi.fn();
-const cutover = vi.fn();
+const maintenance = vi.fn<() => MigrationMaintenance>();
 const campaigns = vi.fn();
 const pathname = vi.fn();
 const push = vi.fn();
@@ -32,123 +33,110 @@ const signOut = vi.fn();
 let avatarPending = false;
 let clerkStatus: 'loading' | 'ready' | 'degraded' | 'error' = 'ready';
 
-vi.mock('@clerk/nextjs', () => ({
-  useAuth: () => auth(),
-  useOrganization: () => organization(),
-  useClerk: () => ({
-    status: clerkStatus,
-    openCreateOrganization,
-    openOrganizationProfile,
-    openUserProfile,
-    signOut,
-  }),
-  useUser: () => ({
-    isLoaded: true,
-    user: {
-      fullName: 'Andreas',
-      primaryEmailAddress: { emailAddress: 'andreas@example.com' },
-    },
-  }),
-  useOrganizationList: () => ({
-    isLoaded: true,
-    setActive,
-    userMemberships: {
-      data: [
-        { organization: { id: 'org', name: 'Thursday table' } },
-        { organization: { id: 'other', name: 'Other table' } },
-      ],
-      hasNextPage: false,
-      isFetching: false,
-      fetchNext: vi.fn(),
-    },
-  }),
-  SignInButton: ({ children }: { children: ReactNode }) => <>{children}</>,
-  // Clerk shows `fallback` until it has rendered the avatar button.
-  UserButton: ({ fallback }: { fallback?: ReactNode }) =>
-    avatarPending ? fallback : <button>Account</button>,
-}));
-const convex = {};
-vi.mock('convex/react', () => ({
-  useConvex: () => convex,
-  useConvexAuth: () => convexAuth(),
-  useQuery: () => cutover(),
-  Authenticated: ({ children }: { children: ReactNode }) =>
-    convexAuth().isAuthenticated ? children : null,
-  Unauthenticated: ({ children }: { children: ReactNode }) =>
-    !convexAuth().isLoading && !convexAuth().isAuthenticated ? children : null,
-  AuthLoading: ({ children }: { children: ReactNode }) =>
-    convexAuth().isLoading ? children : null,
+vi.mock('./use-campaign-shell-navigation', async () => {
+  const { buildAppNavigation } = await import('~/lib/app-navigation');
+  return {
+    useCampaignShellNavigation: ({
+      campaign,
+      campaigns,
+      organizationId,
+      week,
+    }: {
+      campaign?: { _id: string; name: string };
+      campaigns: { _id: string; name: string }[];
+      organizationId?: string;
+      week?: number;
+    }) =>
+      buildAppNavigation({
+        pathname: pathname(),
+        organizationId,
+        week,
+        campaign: campaign
+          ? { id: campaign._id, name: campaign.name, hasMilitia: true }
+          : undefined,
+        campaigns: campaigns.map((item) => ({
+          id: item._id,
+          name: item.name,
+          hasMilitia: true,
+        })),
+      }),
+  };
+});
+
+vi.mock('@clerk/nextjs', async () => {
+  const { clerkModule, organizationList, thursdayTable } =
+    await import('./shell-test-helpers');
+  return clerkModule({
+    auth: () => auth(),
+    organization: () => organization(),
+    clerk: () => ({
+      status: clerkStatus,
+      openCreateOrganization,
+      openOrganizationProfile,
+      openUserProfile,
+      signOut,
+    }),
+    user: () => ({
+      isLoaded: true,
+      user: {
+        fullName: 'Andreas',
+        primaryEmailAddress: { emailAddress: 'andreas@example.com' },
+      },
+    }),
+    organizations: () =>
+      organizationList({
+        organizations: [thursdayTable, { id: 'other', name: 'Other table' }],
+        setActive,
+      }),
+    // Clerk shows `fallback` until it has rendered the avatar button.
+    UserButton: ({ fallback }) =>
+      avatarPending ? fallback : <button>Account</button>,
+  });
+});
+vi.mock('convex/react', async () =>
+  (await import('./shell-test-helpers')).convexReactModule(() => convexAuth()),
+);
+vi.mock('~/components/use-initial-migration-maintenance', () => ({
+  useInitialMigrationMaintenance: () => maintenance(),
 }));
 vi.mock('~/components/weekly-draft-workspace/gateway', () => ({
   createConvexWorkspaceGateway: (...args: unknown[]) => gateway(...args),
 }));
 vi.mock('~/lib/sharedQueries', () => ({
-  campaignQuery: (...args: unknown[]) => campaigns(...args),
+  useCampaignQuery: (...args: unknown[]) => campaigns(...args),
 }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push, replace: vi.fn() }),
-  usePathname: () => pathname(),
+// Whether an id outside the list is a deleted campaign (#710).
+const deletedCampaign = vi.fn();
+vi.mock('./use-deleted-campaign', () => ({
+  useDeletedCampaign: (campaignId: string) => deletedCampaign(campaignId),
 }));
-vi.mock('next/link', () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: React.ComponentProps<'a'> & { href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
+// The finished weeks themselves are covered by historical-week/screen.test.
+vi.mock('~/components/historical-week/screen', () => ({
+  CanonicalHistoryScreen: ({
+    campaign,
+    deleted,
+  }: {
+    campaign: string;
+    deleted?: boolean;
+  }) => (
+    <p>
+      Finished weeks of {campaign}
+      {deleted ? ' (read-only)' : ''}
+    </p>
   ),
 }));
-// A native select that keeps the trigger's accessible name and its items.
-vi.mock('~/components/ui/select', () => {
-  const SelectTrigger = () => null;
-  return {
-    Select: ({
-      value,
-      onValueChange,
-      disabled,
-      children,
-    }: {
-      value?: string;
-      onValueChange?: (value: string) => void;
-      disabled?: boolean;
-      children: ReactNode;
-    }) => {
-      const trigger = Children.toArray(children).find(
-        (child) => isValidElement(child) && child.type === SelectTrigger,
-      );
-      const { 'aria-label': label, title } = isValidElement<{
-        'aria-label'?: string;
-        title?: string;
-      }>(trigger)
-        ? trigger.props
-        : {};
-      return (
-        <select
-          aria-label={label}
-          title={title}
-          value={value}
-          disabled={disabled}
-          onChange={(event) => onValueChange?.(event.target.value)}
-        >
-          {children}
-        </select>
-      );
-    },
-    SelectTrigger,
-    SelectValue: () => null,
-    SelectSeparator: () => null,
-    SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
-    SelectItem: ({
-      value,
-      children,
-    }: {
-      value: string;
-      children: ReactNode;
-    }) => <option value={value}>{children}</option>,
-  };
-});
+vi.mock('next/navigation', async () =>
+  (await import('./shell-test-helpers')).navigationModule({
+    push: (href) => push(href),
+    pathname: () => pathname(),
+  }),
+);
+vi.mock('next/link', async () =>
+  (await import('./shell-test-helpers')).linkModule(),
+);
+vi.mock('~/components/ui/select', async () =>
+  (await import('./shell-test-helpers')).selectModule(),
+);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -164,13 +152,14 @@ function member() {
     organization: { id: 'org', name: 'Thursday table' },
   });
   convexAuth.mockReturnValue({ isLoading: false, isAuthenticated: true });
-  cutover.mockReturnValue('canonical');
+  maintenance.mockReturnValue({ kind: 'ready', readOnly: false, message: '' });
   campaigns.mockReturnValue({
     data: { state: 'ready', campaigns: [alpha, beta] },
     refetch: vi.fn(),
   });
   pathname.mockReturnValue('/campaigns/alpha/militia');
   setActive.mockResolvedValue(undefined);
+  deletedCampaign.mockReturnValue({ kind: 'none' });
   clerkStatus = 'ready';
 }
 beforeEach(member);
@@ -265,26 +254,36 @@ test('an id outside the active organization is unavailable and never falls back 
     }),
   ).toBeVisible();
   expect(screen.queryByText(/Page for/)).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole('combobox', { name: 'Active campaign' }),
-  ).not.toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Where you are' })).toHaveValue(
+    '__campaigns',
+  );
   expect(
     screen.queryByRole('link', { name: 'Militia' }),
   ).not.toBeInTheDocument();
+  // The organization then refuses the member altogether (deleted, or no
+  // longer theirs): no campaign, no recovery.
   campaigns.mockReturnValue({ data: { state: 'no_access' }, refetch: vi.fn() });
   view.rerender(shell('alpha'));
+  expect(
+    screen.getByRole('heading', {
+      name: 'This organization is no longer available.',
+    }),
+  ).toBeVisible();
+  expect(screen.queryByText(/Page for/)).not.toBeInTheDocument();
+  // Without access seen first, the campaign is just unavailable.
+  view.unmount();
+  render(shell('alpha'));
   expect(
     screen.getByRole('heading', {
       name: "This campaign isn't available in Thursday table.",
     }),
   ).toBeVisible();
-  expect(screen.queryByText(/Page for/)).not.toBeInTheDocument();
 });
 
 test('a member campaign renders its page with the switcher, section links and the active section', () => {
   render(shell('alpha'));
   expect(screen.getByText('Page for Alpha')).toBeVisible();
-  const switcher = screen.getByRole('combobox', { name: 'Active campaign' });
+  const switcher = screen.getByRole('combobox', { name: 'Where you are' });
   expect(switcher).toHaveValue('alpha');
   // A truncated name stays readable in full.
   expect(switcher).toHaveAttribute('title', 'Alpha');
@@ -296,9 +295,11 @@ test('a member campaign renders its page with the switcher, section links and th
     Array.from(switcher.querySelectorAll('option')).map(
       (option) => option.textContent,
     ),
-  ).toEqual(['Alpha', 'Beta', 'All campaigns…']);
-  const militia = screen.getAllByRole('link', { name: 'Militia' });
-  expect(militia).toHaveLength(2);
+  ).toEqual(['Campaigns', 'Characters', 'Alpha', 'Beta']);
+  const militia = screen
+    .getAllByRole('link', { name: 'Militia' })
+    .filter((link) => link.getAttribute('href') === '/campaigns/alpha/militia');
+  expect(militia).toHaveLength(3);
   for (const link of militia) {
     expect(link).toHaveAttribute('href', '/campaigns/alpha/militia');
     expect(link).toHaveAttribute('aria-current', 'page');
@@ -317,7 +318,7 @@ test('a member campaign renders its page with the switcher, section links and th
   expect(gateway).not.toHaveBeenCalled();
   fireEvent.change(switcher, { target: { value: 'beta' } });
   expect(push).toHaveBeenLastCalledWith('/campaigns/beta');
-  fireEvent.change(switcher, { target: { value: '__all' } });
+  fireEvent.change(switcher, { target: { value: '__campaigns' } });
   expect(push).toHaveBeenLastCalledWith('/campaigns');
 });
 
@@ -360,15 +361,56 @@ test('a session that could not start shows one failure with a page reload as its
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-test('maintenance shows a non-blocking banner while the page stays readable', () => {
-  cutover.mockReturnValue('paused');
+test('maintenance shows the notice once while the page and its navigation stay usable', () => {
+  maintenance.mockReturnValue({
+    kind: 'maintenance',
+    readOnly: true,
+    message: 'Editing is paused for maintenance.',
+  });
   render(shell('alpha'));
   expect(
+    screen.getAllByText('Editing is paused for maintenance.'),
+  ).toHaveLength(1);
+  expect(screen.getByText('Page for Alpha')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Reload page' }),
+  ).not.toBeInTheDocument();
+  for (const link of screen.getAllByRole('link', { name: 'Finished weeks' }))
+    expect(link).toHaveAttribute('href', '/campaigns/alpha/history');
+  expect(screen.getByRole('combobox', { name: 'Where you are' })).toBeEnabled();
+});
+
+test('while editing availability is checked the page loads and navigation works; a reload notice offers Reload page', () => {
+  maintenance.mockReturnValue({
+    kind: 'loading',
+    readOnly: true,
+    message: 'Checking whether editing is available.',
+  });
+  const view = render(shell('alpha'));
+  expect(
+    screen.getByText('Checking whether editing is available.'),
+  ).toBeVisible();
+  expect(screen.getByText('Page for Alpha')).toBeVisible();
+  const switcher = screen.getByRole('combobox', { name: 'Where you are' });
+  fireEvent.change(switcher, { target: { value: 'beta' } });
+  expect(push).toHaveBeenLastCalledWith('/campaigns/beta');
+  const reload = vi.fn();
+  vi.stubGlobal('location', { ...window.location, reload });
+  maintenance.mockReturnValue({
+    kind: 'reload_required',
+    readOnly: true,
+    message:
+      'Reload this page before saving. Unsaved changes will be discarded.',
+  });
+  view.rerender(shell('alpha'));
+  expect(
     screen.getByText(
-      'Campaign editing is paused for maintenance. Please try again shortly.',
+      'Reload this page before saving. Unsaved changes will be discarded.',
     ),
   ).toBeVisible();
   expect(screen.getByText('Page for Alpha')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
+  expect(reload).toHaveBeenCalledTimes(1);
 });
 
 test('switching organization drops the old campaign before the new list resolves', () => {
@@ -720,12 +762,75 @@ test('the week page can fill the phone status strip above the bottom bar; the to
   expect(bar).not.toBeNull();
   // The strip host sits directly before the phone tabs, inside the sticky bar.
   const tabs = bar!.parentElement!.querySelector('nav');
-  expect(tabs).toHaveAccessibleName('Campaign sections');
+  expect(tabs).toHaveAccessibleName('Areas');
   expect(bar!.nextElementSibling).toBe(tabs);
   // The top-bar save status was removed (2026-09-28, amending #137).
   expect(
     document.querySelector('[data-shell-slot="top-bar-status"]'),
   ).toBeNull();
+});
+
+function legalLink() {
+  return within(screen.getByRole('contentinfo')).getByRole('link', {
+    name: 'Legal notices',
+  });
+}
+
+test('the legal notices link closes the frame in every access state', () => {
+  const view = render(shell('alpha'));
+  expect(legalLink()).toHaveAttribute('href', '/legal');
+  auth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+  convexAuth.mockReturnValue({ isLoading: false, isAuthenticated: false });
+  campaigns.mockReturnValue({});
+  view.rerender(shell('alpha'));
+  expect(
+    screen.getByRole('heading', { name: 'Sign in to open this campaign.' }),
+  ).toBeVisible();
+  expect(legalLink()).toHaveAttribute('href', '/legal');
+});
+
+test('on the bounded Week the legal link sits inside the frame above the phone bar, which keeps its strip and tabs', () => {
+  pathname.mockReturnValue('/campaigns/alpha/week');
+  render(shell('alpha', <StripPage />));
+  const frame = document.querySelector('[data-shell-frame="bounded"]');
+  expect(frame).not.toBeNull();
+  const footer = screen.getByRole('contentinfo');
+  expect(frame).toContainElement(footer);
+  expect(footer).toContainElement(legalLink());
+  // The week host (the editor's scroll area) precedes the footer; the phone
+  // bar with its strip host and tabs follows it unchanged.
+  const host = document.querySelector('[data-week-host]');
+  expect(frame).toContainElement(host as HTMLElement);
+  expect(host!.compareDocumentPosition(footer)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  const strip = screen.getByText('Training 3 → 4');
+  const bar = strip.closest(
+    '[data-shell-slot="phone-status-strip"]',
+  )!.parentElement!;
+  expect(footer.nextElementSibling).toBe(bar);
+  expect(within(bar).getByRole('navigation')).toHaveAccessibleName('Areas');
+  expect(within(bar).getAllByRole('link')).toHaveLength(3);
+});
+
+test('pending editor work turns the legal link into the same departure decision', async () => {
+  const fixture = onWeekWithFixture();
+  render(shell('alpha', <Editor />));
+  const release = fixture.hold();
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit week 4' }));
+  fireEvent.click(legalLink());
+  expect(
+    screen.getByRole('dialog', { name: 'Changes are still saving' }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
+  expect(push).not.toHaveBeenCalled();
+  fireEvent.click(legalLink());
+  fireEvent.click(screen.getByRole('button', { name: 'Leave anyway' }));
+  expect(push).toHaveBeenLastCalledWith('/legal');
+  release();
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+  );
 });
 
 test('only the week route gets the bounded desktop host; other sections keep document scrolling', () => {
@@ -737,19 +842,40 @@ test('only the week route gets the bounded desktop host; other sections keep doc
   expect(document.querySelector('[data-week-host]')).toBeNull();
 });
 
+test('the bounded Week desktop rail starts collapsed and other militia pages start expanded', () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  pathname.mockReturnValue('/campaigns/alpha/week');
+  const view = render(shell('alpha'));
+  const toggle = screen.getByRole('button', { name: 'Militia navigation' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  for (const section of ['history', 'militia', 'officers', 'setup']) {
+    pathname.mockReturnValue(`/campaigns/alpha/${section}`);
+    view.rerender(shell('alpha'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  }
+  pathname.mockReturnValue('/campaigns/alpha/week');
+  view.rerender(shell('alpha'));
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('the phone bottom bar reserves its measured height as document scroll padding, follows resizes, and clears it once hidden or gone', () => {
   // jsdom has no ResizeObserver and no layout: stand in for both so the
   // bar can report a height, grow with its strip and collapse to hidden.
-  const observed: { target: Element; notify: () => void }[] = [];
+  const observed = new Map<Element, () => void>();
   vi.stubGlobal(
     'ResizeObserver',
     class {
       constructor(private readonly callback: () => void) {}
       observe(target: Element) {
-        observed.push({ target, notify: this.callback });
+        observed.set(target, this.callback);
       }
       disconnect() {
-        observed.length = 0;
+        for (const [target, notify] of observed)
+          if (notify === this.callback) observed.delete(target);
       }
     },
   );
@@ -759,10 +885,11 @@ test('the phone bottom bar reserves its measured height as document scroll paddi
     '[data-shell-slot="phone-status-strip"]',
   )!.parentElement!;
   Object.defineProperty(bar, 'offsetHeight', { get: () => height });
-  expect(observed.map((entry) => entry.target)).toEqual([bar]);
+  const notifyBar = observed.get(bar);
+  expect(notifyBar).toBeDefined();
   const resize = (to: number) => {
     height = to;
-    for (const entry of observed) entry.notify();
+    notifyBar?.();
   };
   const root = document.documentElement.style;
   resize(49);
@@ -775,7 +902,7 @@ test('the phone bottom bar reserves its measured height as document scroll paddi
   expect(root.scrollPaddingBottom).toBe('65px');
   view.unmount();
   expect(root.scrollPaddingBottom).toBe('');
-  expect(observed).toHaveLength(0);
+  expect(observed.size).toBe(0);
 });
 
 test('organization creation and management stay reachable through Clerk, and creation is offered without an organization', () => {
@@ -839,4 +966,72 @@ test('opening Clerk organization flows waits for the departure decision while wo
   fireEvent.click(manage!);
   await waitFor(() => expect(openOrganizationProfile).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+// ---------- A deleted campaign keeps its finished weeks (#710) ----------
+
+const deletedGamma = (hasHistory: boolean) => ({
+  kind: 'deleted',
+  deletion: {
+    campaignId: 'gamma',
+    campaignName: 'Gamma',
+    state: 'deleted',
+    remaining: 0,
+    setAside: 0,
+    blockers: null,
+    deletedAt: Date.UTC(2026, 9, 5),
+    hasHistory,
+  },
+});
+
+test('an unavailable id stays unavailable while the deletion check runs', () => {
+  deletedCampaign.mockReturnValue({ kind: 'loading' });
+  render(shell('gamma'));
+  expect(screen.getByText('Loading campaign…')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /isn't available/ })).toBeNull();
+  expect(screen.queryByText(/Page for/)).not.toBeInTheDocument();
+});
+
+test('a deleted campaign’s history route reads its finished weeks read-only under Deleted campaign', () => {
+  deletedCampaign.mockReturnValue(deletedGamma(true));
+  pathname.mockReturnValue('/campaigns/gamma/history');
+  render(shell('gamma'));
+  expect(deletedCampaign).toHaveBeenCalledWith('gamma');
+  expect(screen.getByText('Deleted campaign')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Gamma' })).toBeVisible();
+  expect(screen.getByText(/^Deleted /)).toBeVisible();
+  expect(screen.getByText('Finished weeks of gamma (read-only)')).toBeVisible();
+  expect(
+    screen.getByRole('link', { name: 'Back to campaigns' }),
+  ).toHaveAttribute('href', '/campaigns');
+  // No rail or section links: nothing leads into the campaign. (The
+  // Characters link that stays is the independent Characters area.)
+  expect(
+    screen
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'))
+      .filter((href) => href?.startsWith('/campaigns/gamma')),
+  ).toEqual([]);
+  expect(screen.queryByRole('link', { name: 'Militia' })).toBeNull();
+  expect(screen.queryByText(/Page for/)).not.toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Where you are' })).toHaveValue(
+    '__campaigns',
+  );
+});
+
+test('a deleted campaign on another of its pages offers only its finished weeks and the way back', () => {
+  deletedCampaign.mockReturnValue(deletedGamma(true));
+  pathname.mockReturnValue('/campaigns/gamma/characters');
+  const view = render(shell('gamma'));
+  expect(screen.getByRole('heading', { name: 'Gamma' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Finished weeks' })).toHaveAttribute(
+    'href',
+    '/campaigns/gamma/history',
+  );
+  expect(screen.queryByText(/Finished weeks of gamma/)).toBeNull();
+  expect(screen.queryByText(/Page for/)).not.toBeInTheDocument();
+  deletedCampaign.mockReturnValue(deletedGamma(false));
+  view.rerender(shell('gamma'));
+  expect(screen.getByText('No finished weeks.')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Finished weeks' })).toBeNull();
 });

@@ -1,5 +1,4 @@
 'use client';
-import type { ReactNode } from 'react';
 import {
   FailedLoadCard,
   reloadPage,
@@ -8,26 +7,9 @@ import {
   OrganizationControl,
   SignIn,
 } from '~/components/campaign-shell/shell-frame';
-import { Card } from '~/components/ui/card';
+import { StateCard } from '~/components/campaign-shell/state-card';
 import { Skeleton } from '~/components/ui/skeleton';
 import type { HomeList } from './home-state';
-
-function StateCard({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="mx-auto w-full max-w-2xl p-4 md:p-6">
-      <Card className="gap-4 p-6">
-        <h1 className="text-xl [overflow-wrap:anywhere]">{title}</h1>
-        <div className="flex flex-wrap items-center gap-3">{children}</div>
-      </Card>
-    </main>
-  );
-}
 
 // Shaped like the ready screen: the index column with three rows and, from
 // tablet width, the pane beside it; the phone shows the single column.
@@ -88,9 +70,18 @@ export function CampaignHomeStatus({
           <OrganizationControl />
         </StateCard>
       );
+    // A member watching when access ends, as when the organization is
+    // deleted (#710), learns it is gone; no recovery, no request for access
+    // and no name are offered. Otherwise access was never theirs.
     case 'no_access':
       return (
-        <StateCard title="You don't have access to this organization's campaigns.">
+        <StateCard
+          title={
+            list.hadAccess
+              ? 'This organization is no longer available.'
+              : "You don't have access to this organization's campaigns."
+          }
+        >
           <OrganizationControl />
         </StateCard>
       );

@@ -2,6 +2,8 @@
 // Exceptions its decision needs.
 export function persistentMessage(key: string) {
   const messages: Record<string, string> = {
+    review:
+      'A character left the campaign. Choose this event’s decision again before continuing.',
     'buyoff-cooldown':
       'Another buyoff falls within the militia’s four-week waiting period. Record an exception or revise the decision.',
     treasury:
@@ -15,6 +17,7 @@ export function persistentMessage(key: string) {
     'roll-range':
       'The roll is outside its usual range. The recorded value is retained for the table.',
   };
+  // Safe cast: a split(':') result is never empty, so at(-1) finds a part.
   return (
     messages[key.split(':').at(-1)!] ??
     'Review this event’s decision with the table.'

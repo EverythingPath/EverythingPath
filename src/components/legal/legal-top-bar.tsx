@@ -1,4 +1,4 @@
-import { KeepLink, TopBarRow } from '~/components/campaign-shell/shell-frame';
+import { KeepLink, TopBarRow } from '~/components/campaign-shell/top-bar';
 
 // The shell's top bar without its Clerk-backed controls: the Keep link, the
 // crumb and the page title.

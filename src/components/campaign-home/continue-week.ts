@@ -31,10 +31,12 @@ export function continuePhase(phases: PhaseReadiness[]): Phase {
 export function continueTarget(
   draft: WeeklyDraft,
   source: WorkspaceSource,
+  rulesetVersion?: number,
 ): { week: number; phase: Phase } {
   const preview = projectWeeklyDraft({
     revision: draft,
     militiaSnapshot: source.snapshot,
+    rulesetVersion,
   });
   const { phases } = derivePhaseReadiness(draft, source, preview, {
     acceptedEventIds: acceptedEventIds(draft),

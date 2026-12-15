@@ -124,6 +124,7 @@ Multiple officers can fill the same role, but their bonuses do not stack (except
 
 - On successful Drill Militia Loyalty check, training gained increases by commandant Hit Dice.
 - Application departure (approved in [#112](https://github.com/AndreasUnunger/EverythingPath/issues/112#issuecomment-5836835106), Ruleset Version 8): a commandant's Hit Dice are the roster's explicit Hit Dice override, zero included, or else the character's level; Hit Dice are no longer required before the week. Weeks confirmed under earlier Ruleset Versions keep their recorded training.
+- Prepared application change ([#205](https://github.com/AndreasUnunger/EverythingPath/issues/205), [#312](https://github.com/AndreasUnunger/EverythingPath/issues/312), Ruleset Version 10): a commandant without an override uses Class Levels plus fixed racial Hit Dice from ordinary permanent Character Sheet facts. An explicit zero override still counts as zero. Frozen snapshots without racial facts use zero racial Hit Dice. Weekly Resolution uses version 10 exactly when the deployment is under sheet authority with an activation that records it (the initial Character Sheet cutover, #413); under legacy authority version 9 stays, and a week reviewed under 9 needs a fresh review. Old records retain their frozen facts and versions.
 
 ### Marshal
 

@@ -8,9 +8,14 @@ import { Skeleton } from '~/components/ui/skeleton';
 import { campaignPath } from '~/lib/campaign-routes';
 import { cn } from '~/lib/utils';
 import { CampaignHomePane } from './campaign-home-pane';
+import { DeletedCampaignsGroup } from './deleted-campaigns-group';
 import type { Organization } from './home-state';
+import { OrganizationDeletionBanner } from './organization-deletion-banner';
+import { useCampaignHomeDeletions } from './use-campaign-home-deletions';
 import { useCampaignWeek } from './use-campaign-week';
 import type { CampaignHomeSelection } from './use-campaign-home';
+
+const organizationDeletingReason = 'This organization is being deleted.';
 
 // Layout. One DOM order serves every width: index heading, rows, the pane,
 // more rows, the ghost row, the live region. The `<nav>` and `<ul>` are
@@ -104,113 +109,144 @@ export function CampaignHomeView({
   campaigns: Doc<'campaign'>[];
   home: CampaignHomeSelection;
 }) {
+  const {
+    organizationDeletion,
+    isAdmin,
+    isDeleting: deleting,
+    deleted,
+  } = useCampaignHomeDeletions(organization.id);
   const selectedIndex = campaigns.findIndex(
     (campaign) => campaign._id === home.selectedId,
   );
   const empty = campaigns.length === 0 && home.ghost === null;
-  // Heading, rows, ghost or empty row, live region.
+  // Heading, rows, ghost or empty row, deleted group, live region.
   const indexRows =
-    1 + campaigns.length + (home.ghost ? 1 : 0) + (empty ? 1 : 0) + 1;
+    1 +
+    campaigns.length +
+    (home.ghost ? 1 : 0) +
+    (empty ? 1 : 0) +
+    (deleted.rows.length ? 1 : 0) +
+    1;
   return (
-    <main
-      style={{ '--index-rows': indexRows } as CSSProperties}
-      className="mx-auto grid w-full max-w-[90rem] flex-1 grid-cols-1 content-start md:grid-cols-[20rem_minmax(0,1fr)] md:grid-rows-[repeat(var(--index-rows),auto)_minmax(0,1fr)] xl:grid-cols-[26rem_minmax(0,1fr)]"
-    >
-      <div
-        className={cn(
-          indexItem,
-          phoneDivider,
-          'flex items-center justify-between gap-3 px-4 py-2 md:py-3',
-        )}
+    <>
+      <OrganizationDeletionBanner
+        organizationDeletion={organizationDeletion}
+        isAdmin={isAdmin}
+      />
+      <main
+        // Safe cast: CSSProperties has no custom properties; --index-rows is a
+        // number React writes as is.
+        style={{ '--index-rows': indexRows } as CSSProperties}
+        className="mx-auto grid w-full max-w-[90rem] flex-1 grid-cols-1 content-start md:grid-cols-[20rem_minmax(0,1fr)] md:grid-rows-[repeat(var(--index-rows),auto)_minmax(0,1fr)] xl:grid-cols-[26rem_minmax(0,1fr)]"
       >
-        <h1 className="text-2xl md:text-lg">Campaigns</h1>
-        <Button
-          type="button"
-          variant="ghost"
-          aria-label="New campaign"
-          className="max-md:bg-background max-md:min-h-11 max-md:border md:size-9 md:px-0"
-          onClick={home.startCreate}
+        <div
+          className={cn(
+            indexItem,
+            phoneDivider,
+            'flex items-center justify-between gap-3 px-4 py-2 md:py-3',
+          )}
         >
-          <Plus />
-          <span className="md:hidden">New</span>
-        </Button>
-      </div>
-      <nav aria-label="Campaigns" className="contents">
-        <ul role="list" className="contents">
-          {campaigns.map((campaign, index) => (
-            <li
-              key={campaign._id}
-              className={cn(
-                indexItem,
-                phoneDivider,
-                selectedIndex >= 0 && index <= selectedIndex
-                  ? 'order-1'
-                  : 'order-3',
-              )}
-            >
-              <CampaignRow
-                campaign={campaign}
-                current={campaign._id === home.selectedId}
-                onChoose={home.choose}
-              />
-            </li>
-          ))}
-          {home.ghost && (
-            <li
-              aria-current="true"
-              className={cn(
-                indexItem,
-                phoneDivider,
-                row,
-                currentRow,
-                'max-md:order-1 md:order-4',
-              )}
-            >
-              {home.ghost.kind === 'new' ? (
-                <span className="block italic">New campaign</span>
-              ) : (
-                <>
-                  <span className="block [overflow-wrap:anywhere]">
-                    {home.ghost.name}
-                  </span>
-                  <span className="text-muted-foreground block text-sm">
-                    Opening…
-                  </span>
-                </>
-              )}
-            </li>
+          <h1 className="text-2xl md:text-lg">Campaigns</h1>
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label="New campaign"
+            title={deleting ? organizationDeletingReason : undefined}
+            disabled={deleting}
+            className="max-md:bg-background max-md:min-h-11 max-md:border md:size-9 md:px-0"
+            onClick={home.startCreate}
+          >
+            <Plus />
+            <span className="md:hidden">New</span>
+          </Button>
+        </div>
+        <nav aria-label="Campaigns" className="contents">
+          <ul role="list" className="contents">
+            {campaigns.map((campaign, index) => (
+              <li
+                key={campaign._id}
+                className={cn(
+                  indexItem,
+                  phoneDivider,
+                  selectedIndex >= 0 && index <= selectedIndex
+                    ? 'order-1'
+                    : 'order-3',
+                )}
+              >
+                <CampaignRow
+                  campaign={campaign}
+                  current={campaign._id === home.selectedId}
+                  onChoose={home.choose}
+                />
+              </li>
+            ))}
+            {home.ghost && (
+              <li
+                aria-current="true"
+                className={cn(
+                  indexItem,
+                  phoneDivider,
+                  row,
+                  currentRow,
+                  'max-md:order-1 md:order-4',
+                )}
+              >
+                {home.ghost.kind === 'new' ? (
+                  <span className="block italic">New campaign</span>
+                ) : (
+                  <>
+                    <span className="block [overflow-wrap:anywhere]">
+                      {home.ghost.name}
+                    </span>
+                    <span className="text-muted-foreground block text-sm">
+                      Opening…
+                    </span>
+                  </>
+                )}
+              </li>
+            )}
+            {empty && (
+              <li
+                className={cn(
+                  indexItem,
+                  'text-muted-foreground order-3 px-4 py-3',
+                )}
+              >
+                No campaigns yet
+              </li>
+            )}
+          </ul>
+        </nav>
+        {deleted.rows.length ? (
+          <DeletedCampaignsGroup
+            {...deleted}
+            className={cn(indexItem, phoneDivider, 'order-4')}
+          />
+        ) : null}
+        <div
+          className={cn(
+            phoneDivider,
+            // Spanning every row, the pane's left edge is the index divider.
+            'md:border-foreground/15 order-2 min-w-0 p-4 md:order-none md:col-start-2 md:[grid-row:1/-1] md:border-l md:p-6',
           )}
-          {empty && (
-            <li
-              className={cn(
-                indexItem,
-                'text-muted-foreground order-3 px-4 py-3',
-              )}
-            >
-              No campaigns yet
-            </li>
+        >
+          <CampaignHomePane
+            organization={organization}
+            home={home}
+            createBlockedReason={deleting ? organizationDeletingReason : null}
+          />
+        </div>
+        <p
+          role="status"
+          aria-live="polite"
+          className={cn(
+            indexItem,
+            'text-muted-foreground order-5 px-4 py-2 text-xs',
           )}
-        </ul>
-      </nav>
-      <div
-        className={cn(
-          phoneDivider,
-          // Spanning every row, the pane's left edge is the index divider.
-          'md:border-foreground/15 order-2 min-w-0 p-4 md:order-none md:col-start-2 md:[grid-row:1/-1] md:border-l md:p-6',
-        )}
-      >
-        <CampaignHomePane organization={organization} home={home} />
-      </div>
-      <p
-        role="status"
-        aria-live="polite"
-        className={cn(
-          indexItem,
-          'text-muted-foreground order-5 px-4 py-2 text-xs',
-        )}
-      >
-        {home.announcement}
-      </p>
-    </main>
+        >
+          {home.announcement}
+        </p>
+      </main>
+    </>
   );
 }

@@ -50,6 +50,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
   let sequence = 0;
   let active = false;
   let reviewed: AcceptedWeeklyPreview | null = null;
+  // The deployment's Ruleset Version for local previews (#413 F6c).
+  let rulesetVersion: number | undefined;
   // A failed save asks for a fresh review, which showing Review & confirm
   // gives. A rejected Confirmation asks for more: it holds until the player
   // presses Review updated week, wherever they went meanwhile.
@@ -136,6 +138,7 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
     const preview = projectWeeklyDraft({
       revision: draft,
       militiaSnapshot: previous.snapshot,
+      rulesetVersion,
     });
     const { views, phases } = derivePhaseReadiness(draft, previous, preview);
     retained = {
@@ -154,6 +157,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
     if (retained)
       publish({
         ...retained.state,
+        // Safe cast: retainAccepted builds these views with derivePhaseReadiness,
+        // which has one view for every Phase.
         phaseView: retained.views.find((view) => view.phase === phase)!,
         navigation: phaseNavigation(phase, retained.state.phases),
         editingDisabled: true,
@@ -224,6 +229,7 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
     const preview = projectWeeklyDraft({
       revision: forecast,
       militiaSnapshot: source.snapshot,
+      rulesetVersion,
     });
     const matching =
       reviewed?.reviewed.sourceKey === preview.sourceKey &&
@@ -284,6 +290,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
       status: 'ready',
       setupNotes: source.setupNotes,
       week: accepted.week,
+      // Safe cast: derivePhaseReadiness returns a view for every Phase, so the
+      // current phase is always found.
       phaseView: views.find((view) => view.phase === phase)!,
       phases,
       referenceFacts: referenceFacts(source, forecast, preview, views),
@@ -294,6 +302,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
         reviewRequired: isReviewRequired,
         forecastPending,
         pendingWork: getPendingWork(),
+        // Safe cast: phases maps readiness.phases, which has an entry for every
+        // phase in phaseOrder, including 'summary'.
         decisions: phases.find((item) => item.phase === 'summary')!.requirements
           .length,
         localForms: local.length,
@@ -336,6 +346,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
   // failure of the player's own work: the next rebuild recomputes the missing
   // positions from the refreshed observation and tries again within bounds.
   async function prepare(owner: Persistence, edits: WeeklyDraftEdit[]) {
+    // Safe cast: rebuild, the only caller, returns early when source is null
+    // and nothing between that check and its prepare call clears source.
     const operation = { draftId: source!.key.draftId };
     operations.add(operation);
     preparing = true;
@@ -402,6 +414,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
       owner.getSnapshot().confirming
     )
       return 'failed';
+    // Safe cast: the `!owner` guard above proves persistence is set, and
+    // source is only null when persistence is null too.
     const operation = { draftId: source!.key.draftId };
     operations.add(operation);
     const item = { id: ++sequence, edit: structuredClone(edit) };
@@ -456,6 +470,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
       !state.canConfirm
     )
       return 'failed';
+    // Safe cast: confirm only gets here past the `!owner` check, and every
+    // path that clears source also clears persistence.
     const operation = { draftId: source!.key.draftId };
     operations.add(operation);
     confirming = true;
@@ -502,6 +518,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
     const sameScope =
       source?.key.campaignId === next.key.campaignId &&
       source.key.militiaId === next.key.militiaId;
+    // Safe cast: sameScope is only true when source?.key.campaignId equalled
+    // next's campaign id, so source is set.
     if (sameScope && next.sourceRevision < source!.sourceRevision) return;
     if (!sameScope || source?.key.draftId !== next.key.draftId) {
       replacePersistence(next, sameScope);
@@ -511,6 +529,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
   function replacePersistence(next: WorkspaceSource, sameScope: boolean) {
     if (sameScope && state.status === 'ready') {
       retainAccepted();
+      // Safe cast: receive passes sameScope true only after matching source's
+      // key against next, so source is set.
       handoff ??= { week: state.week, draftId: source!.key.draftId };
     } else {
       clearPresentation();
@@ -534,6 +554,8 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
     confirmationRejected = false;
     previewRequest = '';
     previewGeneration++;
+    // Safe cast: replacePersistence runs only from receive, which start
+    // subscribes only when gateway is non-null.
     const owner = createDraftPersistence(gateway!.transport(next));
     persistence = owner;
     stopPersistence = owner.subscribe(rebuild);
@@ -563,6 +585,13 @@ export function createWorkspace(gateway: WorkspaceGateway | null) {
     subscribe(this: void, listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    /** Recomputes local previews when the deployment's version is known. */
+    setRulesetVersion(next: number | undefined) {
+      if (next === rulesetVersion) return;
+      rulesetVersion = next;
+      retained = null;
+      rebuild();
     },
     start() {
       active = true;

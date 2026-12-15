@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { expect, type Page } from '@playwright/test';
+import { measureControlBoxes } from './control-geometry';
 import { fixtureCall, savePrivate, type Run } from './process';
 import type { FixtureScope } from '../fixtures/catalog';
 import { campaignPath } from '../../src/lib/campaign-routes';
@@ -202,14 +203,14 @@ export async function exerciseMilitiaSetup(
           join(run.artifactDirectory, `canonical-setup-${layout}.png`),
           await gm.screenshot({ fullPage: true }),
         );
-        for (const control of await gm
-          .locator('main button, main input')
-          .all()) {
-          const box = await control.boundingBox();
+        // Every control with a box, hidden or not, as boundingBox() gives it.
+        for (const control of await measureControlBoxes(
+          gm.locator('main button, main input'),
+          layout,
+        )) {
+          const box = control.bounds;
           if (!box) continue;
-          const label =
-            (await control.getAttribute('name')) ??
-            (await control.textContent());
+          const label = control.name ?? control.text;
           expect(box.x, `${layout}: ${label}`).toBeGreaterThanOrEqual(0);
           expect(box.x + box.width, `${layout}: ${label}`).toBeLessThanOrEqual(
             width,

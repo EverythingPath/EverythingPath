@@ -193,6 +193,8 @@ export function planHeaderSave(state: HeaderEditor, saved: Values): SavePlan {
   if (!parsed.success) {
     const errors: Partial<Record<Field, string>> = {};
     for (const issue of parsed.error.issues) {
+      // Safe cast: the schema is an object of these fields, so each issue's
+      // first path segment names one.
       const field = issue.path[0] as Field;
       errors[field] ??= issue.message;
     }

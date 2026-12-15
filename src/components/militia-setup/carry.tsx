@@ -75,6 +75,8 @@ export function SetupQueuedEffects() {
       }
     >
       {queues.fields.map((row, i) => {
+        // Safe cast: queues.fields mirrors the watched queuedEffects array of
+        // the same form, so it has row i.
         const effect = values.state.context.queuedEffects[i]!.effect;
         return (
           <SetupEntry

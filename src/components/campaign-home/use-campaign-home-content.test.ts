@@ -1,23 +1,29 @@
 import { renderHook } from '@testing-library/react';
+import type { FunctionReference } from 'convex/server';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Id } from '@convex/_generated/dataModel';
 import { workspaceSourceSchema } from '~/lib/weekly-workspace-source';
 import { roll, upkeepFixture } from '../../../tests/rules/upkeep-fixture';
 import { useCampaignHomeContent } from './use-campaign-home-content';
+import { convexNames } from '../../../tests/convex-names';
+import { api } from '@convex/_generated/api';
 
 type Read = { data?: unknown; error?: unknown; refetch: () => unknown };
 const reads = new Map<string, Read>();
 const calls: [string, unknown][] = [];
 const refetch = vi.fn();
 
-vi.mock('@convex/_generated/api', () => ({
-  api: {
-    canonicalDraftPersistence: { workspace: 'workspace', observe: 'observe' },
-    canonicalHistory: { list: 'list', read: 'read' },
-  },
-}));
+const nameOf = convexNames({
+  workspace: api.canonicalDraftPersistence.workspace,
+  observe: api.canonicalDraftPersistence.observe,
+  list: api.canonicalHistory.list,
+  read: api.canonicalHistory.read,
+});
 vi.mock('@convex-dev/react-query', () => ({
-  convexQuery: (query: string, args: unknown) => ({ query, args }),
+  convexQuery: (query: FunctionReference<'query'>, args: unknown) => ({
+    query: nameOf(query),
+    args,
+  }),
 }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ query, args }: { query: string; args: unknown }) => {

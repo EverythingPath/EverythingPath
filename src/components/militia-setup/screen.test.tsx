@@ -18,6 +18,9 @@ import {
 } from '~/lib/setup-envelope';
 import type { SetupCharacter } from './roster';
 import { MilitiaSetupScreen } from './screen';
+import { convexNames } from '../../../tests/convex-names';
+import type { FunctionReference } from 'convex/server';
+import { api } from '@convex/_generated/api';
 
 type Options = {
   name: string;
@@ -34,32 +37,40 @@ const backend = vi.hoisted(() => ({
   createCharacter: (() => undefined) as (args: unknown) => unknown,
   router: { push: (href: string) => href, replace: (href: string) => href },
 }));
-vi.mock('@convex/_generated/api', () => ({
-  api: {
-    canonicalSetup: { options: 'options', initialize: 'initialize' },
-    canonicalDraftPersistence: { workspace: 'workspace' },
-    character: {
-      createCharacter: 'createCharacter',
-      listByCampaign: 'records',
-    },
-  },
+const nameOf = convexNames({
+  options: api.canonicalSetup.options,
+  initialize: api.canonicalSetup.initialize,
+  workspace: api.canonicalDraftPersistence.workspace,
+  createCharacter: api.character.createCharacter,
+  records: api.character.listByCampaign,
+});
+vi.mock('~/components/use-initial-migration-maintenance', () => ({
+  useInitialMigrationMaintenance: () => ({
+    kind: 'ready',
+    readOnly: false,
+    message: '',
+  }),
 }));
 vi.mock('convex/react', () => ({
-  useQuery: (ref: string, args: unknown) =>
-    args === 'skip'
-      ? undefined
-      : ref === 'options'
-        ? backend.options
-        : ref === 'records'
-          ? backend.records === 'loading'
-            ? undefined
-            : (backend.records ?? recordsOf(backend.options))
-          : backend.workspace,
-  useMutation: (ref: string) =>
-    ref === 'initialize'
+  useMutation: (mutation: FunctionReference<'mutation'>) => {
+    return nameOf(mutation) === 'initialize'
       ? (args: unknown) => backend.initialize(args)
-      : (args: unknown) => backend.createCharacter(args),
+      : (args: unknown) => backend.createCharacter(args);
+  },
 }));
+vi.mock('@tanstack/react-query', async () => {
+  const { queryDataMock } = await import('../../../tests/query-data');
+  return queryDataMock((query) => {
+    const ref = nameOf(query);
+    return ref === 'options'
+      ? backend.options
+      : ref === 'records'
+        ? backend.records === 'loading'
+          ? undefined
+          : (backend.records ?? recordsOf(backend.options))
+        : backend.workspace;
+  });
+});
 vi.mock('next/navigation', () => ({ useRouter: () => backend.router }));
 function recordsOf(options: unknown) {
   return (options as Options | undefined)?.characters.map((character) => ({
@@ -540,6 +551,47 @@ test('[setup.race.unacknowledged-other] when another player won instead, the res
   expect(initialize).toHaveBeenLastCalledWith(sent);
   expect(push).not.toHaveBeenCalled();
   expect(stored()).toEqual({ kind: 'fresh' });
+});
+
+test('a recovering start stays disabled and sends once through repeated observations', async () => {
+  const sent = await reloadDuringStart();
+  const recovered = deferred<typeof key>();
+  initialize.mockReturnValueOnce(recovered.promise);
+  const { rerender } = render(screenFor());
+  setOptions({ name: 'Ironfang', started: true, characters: [] });
+  rerender(screenFor());
+  const starting = screen.getByRole('button', { name: 'Starting militia…' });
+  expect(starting).toBeDisabled();
+  expect(initialize).toHaveBeenCalledTimes(2);
+  expect(initialize).toHaveBeenLastCalledWith(sent);
+
+  fireEvent.click(starting);
+  // A refresh of the live options must not resend the same recovery.
+  setOptions({ name: 'Ironfang', started: true, characters: [] });
+  rerender(screenFor());
+  expect(initialize).toHaveBeenCalledTimes(2);
+  expect(replace).not.toHaveBeenCalled();
+  expect(push).not.toHaveBeenCalled();
+  await act(async () => recovered.resolve(key));
+  expect(push).toHaveBeenCalledExactlyOnceWith(
+    '/campaigns/campaign_a/week?phase=event',
+  );
+});
+
+test('leaving during reload recovery never navigates the next campaign', async () => {
+  await reloadDuringStart();
+  const recovered = deferred<typeof key>();
+  initialize.mockReturnValueOnce(recovered.promise);
+  const { rerender } = render(screenFor());
+  setOptions({ name: 'Ironfang', started: true, characters: [] });
+  rerender(screenFor());
+  expect(initialize).toHaveBeenCalledTimes(2);
+  setOptions({ name: 'Other campaign', started: false, characters: [] });
+  rerender(screenFor({ campaignId: 'campaign_b' as Id<'campaign'> }));
+  await act(async () => recovered.resolve(key));
+  expect(push).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
+  expect(textbox('Rank')).toHaveValue('1');
 });
 
 test('[setup.start.changed-source] a changed retry after an unacknowledged start keeps the identity, and its refusal follows the accepted week', async () => {

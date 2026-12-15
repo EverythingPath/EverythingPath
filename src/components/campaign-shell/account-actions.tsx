@@ -50,7 +50,8 @@ export function AccountActions() {
         'Sign-out could not be completed. You are still signed in.',
     });
   return (
-    <div className="flex flex-col gap-2">
+    // Failure screenshots mask this block: the name can be an email.
+    <div data-account-surface className="flex flex-col gap-2">
       {name && <p className="truncate text-sm">{name}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" onClick={manage}>

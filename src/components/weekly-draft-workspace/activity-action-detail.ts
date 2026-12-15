@@ -39,7 +39,8 @@ export type PeopleTeamActionId = (typeof PEOPLE_TEAM_ACTIONS)[number];
 export function isPeopleTeamChoice(
   choice: StagedActionChoice,
 ): choice is Choice<PeopleTeamActionId> {
-  return (PEOPLE_TEAM_ACTIONS as readonly string[]).includes(choice.actionId);
+  const actions: readonly string[] = PEOPLE_TEAM_ACTIONS;
+  return actions.includes(choice.actionId);
 }
 
 export type DetailOption = {

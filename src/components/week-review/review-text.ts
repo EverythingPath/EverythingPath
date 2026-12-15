@@ -34,7 +34,7 @@ export function words(value: string) {
     .replace(/[_-]+/g, ' ')
     .trim()
     .toLowerCase();
-  return spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : value;
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : value;
 }
 export function count(value: number, singular: string, plural: string) {
   return `${value} ${value === 1 ? singular : plural}`;
@@ -143,9 +143,11 @@ export function describeValue(
     return value.length
       ? value.map((entry) => describeValue(entry, names, field)).join(', ')
       : 'None';
+  // Safe cast: value is a non-null, non-array object by now.
   const entries = Object.entries(value as Record<string, unknown>).filter(
     ([key, entry]) => !identityFields.has(key) && entry !== undefined,
   );
+  // Safe cast: value is a non-null object; kind is type-checked before use.
   const kind = (value as { kind?: unknown }).kind;
   const parts = entries.map(
     ([key, entry]) => `${fieldLabel(key)}: ${describeValue(entry, names, key)}`,

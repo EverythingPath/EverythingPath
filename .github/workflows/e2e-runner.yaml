@@ -7,6 +7,14 @@ on:
         description: Browser suite (mandatory or nightly)
         type: string
         default: mandatory
+      budget_seconds:
+        description: Setup and execution budget from the job's start (e2e/README.md "Trusted CI configuration")
+        type: number
+        default: 1050
+      timeout_minutes:
+        description: The job's limit, the budget plus 2.5 minutes for teardown and evidence
+        type: number
+        default: 20
       force_failure:
         description: Exercise failure evidence and the diagnostic retry
         type: boolean
@@ -23,22 +31,26 @@ jobs:
   browser:
     environment: e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     # Chromium, WebKit, Firefox and their OS dependencies come preinstalled, as
     # in the verified local container. The tag must match @playwright/test in
     # pnpm-lock.yaml. No secret is passed to the container definition; only the
     # journey step below receives the environment credentials.
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
-      options: --user 1001 --ipc host
+      # Reap orphaned Next.js workers so the harness can verify that the
+      # build process group is empty before it starts the browsers.
+      options: --init --user 1001 --ipc host
     defaults:
       run:
         shell: bash
     outputs:
       required_result: ${{ steps.journey.outputs.required_result }}
     steps:
-      - name: Start 17.5-minute setup and execution budget
-        run: echo "E2E_DEADLINE=$(( $(date +%s) + 1050 ))" >> "$GITHUB_ENV"
+      - name: Start the suite's setup and execution budget
+        run: echo "E2E_DEADLINE=$(( $(date +%s) + BUDGET_SECONDS ))" >> "$GITHUB_ENV"
+        env:
+          BUDGET_SECONDS: ${{ inputs.budget_seconds }}
       - uses: actions/checkout@v4
         timeout-minutes: 1
         with:
@@ -71,9 +83,10 @@ jobs:
         run: |
           remaining=$(( E2E_DEADLINE - $(date +%s) ))
           [ "$remaining" -gt 0 ] || exit 1
-          args=()
-          if [ "$SUITE" = nightly ]; then args+=(--nightly); fi
-          timeout --signal=INT --kill-after=5s "${remaining}s" pnpm test:e2e --resources e2e/resources.ci.json "${args[@]}"
+          args=(--suite "$SUITE")
+          # The runner ends at E2E_DEADLINE less 30 s, so its report and
+          # final checkpoint are written before this interrupt.
+          timeout --signal=INT --kill-after=5s "${remaining}s" pnpm test:e2e --resources e2e/resources.ci.json --outer-deadline-epoch "$E2E_DEADLINE" "${args[@]}"
         env:
           SUITE: ${{ inputs.suite }}
           E2E_TRUSTED_EXECUTION: 'true'

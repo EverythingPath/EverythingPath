@@ -27,6 +27,9 @@ export function summaryView(
     ...activity.slots.flatMap((slot, index) =>
       slot.exceptions.map((item) => ({
         ...item,
+        // Safe cast: activity-facts builds exceptions from the choice's
+        // requirements and rulesExceptions, both empty for a slot without a
+        // choice, so this callback only runs for chosen slots.
         subjectId: slot.choice!.choiceId,
         name: `Activity ${index + 1}: ${activity.actions.find((action) => action.actionId === slot.choice?.actionId)?.name ?? 'Choice'}`,
       })),

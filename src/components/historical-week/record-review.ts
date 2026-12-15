@@ -38,6 +38,7 @@ import {
   type ReviewNames,
 } from '~/components/week-review/review-text';
 import type { CanonicalResolutionRecord } from '~/lib/canonical-resolution-record';
+import { COMPUTED_HIT_DICE_RULESET_VERSION } from '~/lib/ruleset-versions';
 import type { RawRoll } from '~/lib/weekly-draft-facts';
 import { activityLabel } from '../weekly-draft-workspace/activity-labels';
 import { summaryMessage } from '../weekly-draft-workspace/summary-messages';
@@ -444,6 +445,7 @@ function phaseItems(review: Review, outcomes: Outcomes): ItemsByPhase {
     event: eventItems(review, isGuaranteed),
     persistent: persistentItems(review),
   };
+  // Safe cast: built from every phase in phaseOrder.
   const items = Object.fromEntries(
     phaseOrder.map((phase) => [
       phase,
@@ -641,6 +643,8 @@ function sectionChips(phase: ReviewPhase, review: Review) {
   try {
     return phaseChips(
       phase,
+      // Safe cast: stored plan entries keep the PlanChange shapes they were
+      // recorded with; phaseChips is guarded by the try.
       plan as readonly PlanChange[],
       phase === 'event' ? review.week.sabotage : [],
     );
@@ -733,6 +737,8 @@ export function recordWeekReview(
         final: week.final,
         names,
         unrecorded: 'Not recorded',
+        includeRacialHitDice:
+          record.rulesetVersion >= COMPUTED_HIT_DICE_RULESET_VERSION,
       }),
     },
   };

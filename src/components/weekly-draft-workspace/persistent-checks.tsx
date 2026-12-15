@@ -31,6 +31,7 @@ import { WholeNumberField } from './whole-number-field';
 
 type Event = PersistentView['events'][number];
 
+// Safe cast: rivalrySkillLabels is keyed by RivalrySkill.
 const skills = Object.entries(rivalrySkillLabels) as [RivalrySkill, string][];
 
 // A refused field edit, until the next accepted one.
@@ -153,6 +154,7 @@ export function RivalryCheckInputs({
             value={actions.skill ?? ''}
             disabled={disabled}
             onValueChange={(skill) =>
+              // Safe cast: the options are the RivalrySkill keys of skills.
               void actions.setSkill(skill as RivalrySkill)
             }
           >

@@ -7,7 +7,6 @@ import {
   within,
 } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
-import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Id } from '@convex/_generated/dataModel';
 import { acceptedCampaignSetup } from '../../../tests/rules/accepted-campaign';
@@ -15,6 +14,8 @@ import type { CanonicalWeekState } from '~/lib/canonical-weekly-source';
 import { MilitiaSection } from '~/components/campaign-sections/militia-section';
 import { stableControl } from '../../../tests/stable-control';
 import { REASON_LABEL } from './correction-copy';
+import { convexNames } from '../../../tests/convex-names';
+import { api } from '@convex/_generated/api';
 
 type Call = {
   args: Record<string, unknown>;
@@ -24,22 +25,31 @@ type Call = {
 let calls: Call[] = [];
 let queries: Record<string, unknown> = {};
 
-vi.mock('@convex/_generated/api', () => ({
-  api: {
-    canonicalDraftPersistence: { workspace: 'workspace', observe: 'observe' },
-    canonicalLedger: { read: 'read', save: 'save' },
-  },
+const nameOf = convexNames({
+  workspace: api.canonicalDraftPersistence.workspace,
+  observe: api.canonicalDraftPersistence.observe,
+  read: api.canonicalLedger.read,
+  save: api.canonicalLedger.save,
+});
+vi.mock('~/components/use-initial-migration-maintenance', () => ({
+  useInitialMigrationMaintenance: () => ({
+    kind: 'ready',
+    readOnly: false,
+    message: '',
+  }),
 }));
 vi.mock('convex/react', () => ({
-  useQuery: (name: string, args: unknown) =>
-    args === 'skip' ? undefined : queries[name],
   useMutation: () => (args: Record<string, unknown>) =>
     new Promise((resolve, reject) => {
       calls.push({ args, resolve, reject });
     }),
 }));
+vi.mock('@tanstack/react-query', async () => {
+  const { queryDataMock } = await import('../../../tests/query-data');
+  return queryDataMock((name) => queries[nameOf(name)]);
+});
 vi.mock('~/lib/sharedQueries', () => ({
-  characterLedgerQuery: () => ({
+  useCharacterLedgerQuery: () => ({
     data: [
       {
         _id: 'officer',
@@ -56,15 +66,7 @@ vi.mock('~/lib/sharedQueries', () => ({
   }),
 }));
 vi.mock('~/components/campaign-shell/navigation-guard', () => ({
-  GuardedLink: ({
-    href,
-    children,
-    ...props
-  }: ComponentProps<'a'> & { href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+  GuardedLink: 'a',
 }));
 
 const campaignId = 'campaign' as Id<'campaign'>;

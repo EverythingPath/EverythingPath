@@ -34,8 +34,12 @@ function newId() {
 
 function readMarker(state: unknown): Marker | null {
   if (!state || typeof state !== 'object') return null;
+  // Safe cast: state is a non-null object (checked above); a missing key reads
+  // undefined.
   const marker = (state as Record<string, unknown>)[KEY];
   if (!marker || typeof marker !== 'object') return null;
+  // Safe cast: marker is a non-null object (checked above); both fields are
+  // type-checked below.
   const { id, position } = marker as Record<string, unknown>;
   return typeof id === 'string' && typeof position === 'number'
     ? { id, position }
@@ -44,6 +48,8 @@ function readMarker(state: unknown): Marker | null {
 
 function stamp(data: unknown, marker: Marker): Record<string, unknown> {
   const base =
+    // Safe cast: data is a non-null object here; only its own fields are
+    // spread.
     data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
   return { ...base, [KEY]: marker };
 }
@@ -57,7 +63,9 @@ export function registerTraversalGuard(next: TraversalGuard): () => void {
 
 export function installBrowserHistory(): void {
   if (typeof window === 'undefined') return;
-  const globalFlags = window as unknown as Record<string, unknown>;
+  const windowObject: unknown = window;
+  // Safe cast: a single install flag on window, read and written only here.
+  const globalFlags = windowObject as Record<string, unknown>;
   if (globalFlags[INSTALLED]) return;
   globalFlags[INSTALLED] = true;
   const history = window.history;

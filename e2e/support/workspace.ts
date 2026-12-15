@@ -1,8 +1,10 @@
-import { copyFile, cp, mkdir, readdir, readFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFile, cp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { HarnessFailure } from './diagnostics';
 import { listSourceFiles } from './source-files';
+import { isTopLevelSpec } from './source-evidence';
 
 export async function copyBuildWorkspace(
   sourceRoot: string,
@@ -47,4 +49,36 @@ export async function checkGeneratedBindings(
       )
     )
       refuse(file);
+}
+
+async function hashSpecs(root: string) {
+  const names = (await readdir(join(root, 'e2e')))
+    .filter((name) => isTopLevelSpec(`e2e/${name}`))
+    .sort();
+  const hash = createHash('sha256');
+  for (const name of names)
+    hash.update(`${name}\0`).update(await readFile(join(root, 'e2e', name)));
+  return hash.digest('hex');
+}
+
+/**
+ * Makes a reused workspace's top-level specs exactly the checkout's (#754):
+ * a spec no longer in the source (deleted or renamed) is removed, and every
+ * source spec is copied. Nothing else changes, because the reuse fingerprint
+ * matched everything else.
+ */
+export async function refreshSpecFiles(sourceRoot: string, workspace: string) {
+  // The index keeps tracked files deleted from the working tree.
+  const sourceSpecs = listSourceFiles(sourceRoot).filter(
+    (file) => isTopLevelSpec(file) && existsSync(join(sourceRoot, file)),
+  );
+  for (const name of await readdir(join(workspace, 'e2e'))) {
+    const file = `e2e/${name}`;
+    if (isTopLevelSpec(file) && !sourceSpecs.includes(file))
+      await rm(join(workspace, file), { force: true });
+  }
+  for (const file of sourceSpecs)
+    await copyFile(join(sourceRoot, file), join(workspace, file));
+  if ((await hashSpecs(sourceRoot)) !== (await hashSpecs(workspace)))
+    throw new HarnessFailure({ kind: 'source-changed' });
 }

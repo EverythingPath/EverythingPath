@@ -257,6 +257,3 @@ export function historyPath(
   const query = params.toString();
   return `${campaignPath(campaignId, 'history')}${query ? `?${query}` : ''}`;
 }
-
-// Compatibility for the campaign layout until the route migration.
-export const decodeCampaignId = decodeRouteSegment;

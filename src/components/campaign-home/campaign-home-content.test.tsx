@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentProps } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Doc } from '@convex/_generated/dataModel';
 import { CampaignHomeContent } from './campaign-home-content';
@@ -9,16 +8,18 @@ const content = vi.fn<() => CampaignHomeContentState>();
 vi.mock('./use-campaign-home-content', () => ({
   useCampaignHomeContent: () => content(),
 }));
+// No deletion was requested; campaign-deletion.test.tsx covers the rest.
+vi.mock('./use-campaign-deletion', () => ({
+  useCampaignDeletion: () => ({
+    deletion: null,
+    status: { kind: 'idle' },
+    submit: () => Promise.resolve(false),
+    isUnderWay: false,
+    isDeleted: false,
+  }),
+}));
 vi.mock('~/components/campaign-shell/navigation-guard', () => ({
-  GuardedLink: ({
-    href,
-    children,
-    ...props
-  }: ComponentProps<'a'> & { href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+  GuardedLink: 'a',
 }));
 
 const campaign = {
@@ -92,7 +93,7 @@ test('a militia failure retries locally and keeps Characters & officers', () => 
   show({ kind: 'failed', retry });
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(retry).toHaveBeenCalledTimes(1);
-  expect(hrefs()).toEqual(['/campaigns/ironfang/characters']);
+  expect(hrefs()).toEqual(['/campaigns/ironfang/officers']);
 });
 
 test('the militia home links each destination once, keeping the campaign', () => {
@@ -109,7 +110,7 @@ test('the militia home links each destination once, keeping the campaign', () =>
     '/campaigns/ironfang/history?week=13',
     '/campaigns/ironfang/history?week=11',
     '/campaigns/ironfang/history',
-    '/campaigns/ironfang/characters',
+    '/campaigns/ironfang/officers',
   ]);
   expect(screen.queryByText(/next up|continues at/i)).toBeNull();
 });

@@ -12,6 +12,7 @@ import {
 } from '~/lib/weekly-workspace-source';
 import type { Phase } from '~/components/weekly-draft-workspace/types';
 import type { FinishedWeekListing } from '~/components/historical-week/finished-week-index';
+import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { continueTarget } from './continue-week';
 import { militiaSummaryParts } from './militia-summary';
 import {
@@ -66,7 +67,10 @@ export function homeMilitia(workspace: Read<unknown>): HomeMilitia {
 export function continueWeekTarget(
   source: WorkspaceSource,
   observation: Read<{ status: string; draftId: string; draft: unknown }>,
-  retry: () => void,
+  {
+    retry,
+    rulesetVersion,
+  }: { retry: () => void; rulesetVersion: number | undefined },
 ): ContinueWeek {
   const week = source.week;
   if (observation.error) return { kind: 'failed', week, retry };
@@ -75,7 +79,7 @@ export function continueWeekTarget(
     return { kind: 'loading', week };
   const draft = weeklyDraftSchema.safeParse(observed.draft);
   if (!draft.success) return { kind: 'failed', week, retry };
-  const target = continueTarget(draft.data, source);
+  const target = continueTarget(draft.data, source, rulesetVersion);
   return {
     kind: 'ready',
     ...target,
@@ -123,6 +127,7 @@ export function useCampaignHomeContent(
     ),
   );
   const { refetch: refetchObservation } = observation;
+  const { rulesetVersion } = useInitialMigrationMaintenance();
   const continueWeek = useMemo(
     () =>
       source === null
@@ -130,9 +135,15 @@ export function useCampaignHomeContent(
         : continueWeekTarget(
             source,
             { data: observation.data, error: observation.error },
-            () => void refetchObservation(),
+            { retry: () => void refetchObservation(), rulesetVersion },
           ),
-    [source, observation.data, observation.error, refetchObservation],
+    [
+      source,
+      observation.data,
+      observation.error,
+      refetchObservation,
+      rulesetVersion,
+    ],
   );
   if (militia.kind === 'loading') return { kind: 'loading' };
   if (militia.kind === 'failed')

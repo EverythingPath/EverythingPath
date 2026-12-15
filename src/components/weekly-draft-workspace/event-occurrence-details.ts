@@ -72,9 +72,12 @@ export function withEventDetails(
 ): Occurrence | null {
   const { kept } = splitOffered(occurrence, schema);
   if (value === undefined)
+    // Safe cast: kept is the occurrence without its offered details, which are
+    // optional.
     return { ...kept, eventId: occurrence.eventId } as Occurrence;
   const parsed = schema.safeParse(value);
   if (!parsed.success) return null;
+  // Safe cast: schema validated these details for the occurrence's own event.
   return {
     ...kept,
     ...parsed.data,

@@ -92,6 +92,7 @@ function collectEntities(record: CanonicalResolutionRecord) {
 function entityLabels(record: CanonicalResolutionRecord) {
   const labels = new Map<string, string>();
   const entities = collectEntities(record);
+  // Safe cast: collectEntities returns a record keyed by every Kind.
   for (const kind of Object.keys(entities) as Kind[]) {
     let number = 0;
     for (const [id, name] of entities[kind])

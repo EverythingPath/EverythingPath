@@ -117,6 +117,7 @@ type MilitiaValue = keyof typeof militiaValues;
 
 function militiaFacts(snapshot: Snapshot): Fact[] {
   return [
+    // Safe cast: militiaValues is keyed by exactly the MilitiaValue fields.
     ...(Object.keys(militiaValues) as MilitiaValue[]).map((field) => {
       const spec = militiaValues[field];
       const value = snapshot[field];
@@ -212,14 +213,18 @@ function settlementFacts(snapshot: Snapshot, names: ReviewNames): Fact[] {
   });
 }
 
-function rosterFacts(snapshot: Snapshot, names: ReviewNames): Fact[] {
+function rosterFacts(
+  snapshot: Snapshot,
+  names: ReviewNames,
+  includeRacialHitDice: boolean,
+): Fact[] {
   const people = snapshot.roster.people.map((person) =>
     fact(
       `person:${person.characterId}`,
       'Roster',
       names.character(person.characterId),
       omit(person, 'characterId'),
-      `${personKinds[person.kind]} · ${hitDiceText(snapshot, person)}`,
+      `${personKinds[person.kind]} · ${hitDiceText(snapshot, person, includeRacialHitDice)}`,
       'Not on roster',
     ),
   );
@@ -236,16 +241,21 @@ function rosterFacts(snapshot: Snapshot, names: ReviewNames): Fact[] {
 }
 
 // The effective Hit Dice the rules use (`getEffectiveHitDice`, which this
-// renderer may not import): the override, or else the level of the character
-// in this same state.
+// renderer may not import), according to the preview or record's rules.
 function hitDiceText(
   snapshot: Snapshot,
   person: Snapshot['roster']['people'][number],
+  includeRacialHitDice: boolean,
 ) {
   const character = snapshot.characters.find(
     (entry) => entry.characterId === person.characterId,
   );
-  const hitDice = person.hitDice ?? character?.level ?? null;
+  const hitDice =
+    person.hitDice ??
+    (character
+      ? character.level +
+        (includeRacialHitDice ? (character.racialHitDice ?? 0) : 0)
+      : null);
   return hitDice === null ? 'Hit Dice not set' : `${hitDice} Hit Dice`;
 }
 
@@ -460,7 +470,11 @@ function carriedForwardFacts(context: Context, names: ReviewNames): Fact[] {
 }
 
 /** Every comparable fact of one state, in Result row order. */
-function stateFacts(state: ComparedState, names: ReviewNames): Fact[] {
+function stateFacts(
+  state: ComparedState,
+  names: ReviewNames,
+  includeRacialHitDice: boolean,
+): Fact[] {
   const snapshot = state.militiaSnapshot;
   const context = state.context;
   return [
@@ -469,7 +483,7 @@ function stateFacts(state: ComparedState, names: ReviewNames): Fact[] {
           ...militiaFacts(snapshot),
           ...teamFacts(snapshot, names),
           ...settlementFacts(snapshot, names),
-          ...rosterFacts(snapshot, names),
+          ...rosterFacts(snapshot, names, includeRacialHitDice),
           ...bonusFacts(snapshot, names),
           ...economyFacts(snapshot, names),
           ...conditionAndBenefitFacts(snapshot, names),
@@ -552,6 +566,7 @@ function compareFact(
   columns: [Column, Column, Column],
   unrecorded?: string,
 ): ResultRow {
+  // Safe cast: mapping the three columns yields exactly three cells.
   const [now, baseline, final] = columns.map((column) =>
     cell(column, row, unrecorded),
   ) as [ResultCell, ResultCell, ResultCell];
@@ -578,6 +593,7 @@ export function compareWeekStates({
   final,
   names,
   unrecorded,
+  includeRacialHitDice = false,
 }: {
   now: ComparedState | null;
   baseline: ComparedState | null;
@@ -585,13 +601,18 @@ export function compareWeekStates({
   names: ReviewNames;
   /** Text of an unknown value; a frozen record says it was not recorded. */
   unrecorded?: string;
+  includeRacialHitDice?: boolean;
 }): ResultRow[] {
+  // Safe cast: mapping the three states yields exactly three columns.
   const columns = [now, baseline, final].map((state) =>
     state
       ? {
           state,
           facts: new Map(
-            stateFacts(state, names).map((fact) => [fact.key, fact]),
+            stateFacts(state, names, includeRacialHitDice).map((fact) => [
+              fact.key,
+              fact,
+            ]),
           ),
         }
       : null,
