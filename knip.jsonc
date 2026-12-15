@@ -1,0 +1,44 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "project": [
+    "*.{js,mjs,ts,tsx}",
+    "src/**/*.{js,ts,tsx,css}",
+    "convex/**/*.{js,ts}",
+    "scripts/**/*.{mjs,ts}",
+    "tests/**/*.ts",
+    "e2e/**/*.ts",
+  ],
+  "ignoreExportsUsedInFile": true,
+  // The config requires a provisioned preview. These are its runner entry points.
+  "playwright": {
+    "config": [],
+    "entry": [
+      "e2e/**/*.spec.ts",
+      "e2e/auth.setup.ts",
+      "e2e/start-server.ts",
+      "e2e/support/reporter.ts",
+    ],
+  },
+  "entry": [
+    // External consumers in everythingpath-catalog import these app modules
+    // directly. Its pinned checkout typechecks the imports and runs the
+    // source-backed proof and integration tests against these same files.
+    "scripts/catalog/racial-trait-rules.ts",
+    "src/lib/catalog/{admission-schema,imported-entry-schema,retained-use-policy}.ts",
+    "src/lib/character-sheet-{formulas,prerequisites}.ts",
+    "src/components/character-sheet/{acrobat,class-version}-test-fixture.ts",
+    "tests/catalog/convex-value-bounds.ts",
+    "tests/{situational-sheet,plain-modifiers-proof-words,source-body-proof-words}.ts",
+    "scripts/local-convex/codegen.ts",
+    "playwright.config.ts",
+    "e2e/bind-preview.ts",
+    "e2e/qualify-release.ts",
+    "e2e/support/testing/runner-probe.ts",
+    "e2e/support/testing/command-probe.ts",
+    "e2e/finalize-evidence.ts",
+  ],
+  "ignoreIssues": {
+    // The current version deliberately aliases the latest named rules milestone.
+    "src/lib/ruleset-versions.ts": ["duplicates"],
+  },
+}

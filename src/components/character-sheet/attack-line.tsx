@@ -210,6 +210,7 @@ export function AttackLine({
   sequence,
   count,
   isHandShown = line.hand === 'off',
+  showWeapon = true,
 }: {
   line: Line;
   routineName: string;
@@ -217,6 +218,7 @@ export function AttackLine({
   count: number;
   /** Names the hand (and end) the attack is made with: two-weapon sequences. */
   isHandShown?: boolean;
+  showWeapon?: boolean;
 }) {
   const label = line.roleLabel ?? (isHandShown ? line.positionLabel : null);
   const which =
@@ -248,7 +250,7 @@ export function AttackLine({
   );
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5 text-sm">
-      {line.position === null ? null : (
+      {line.position === null || count === 1 ? null : (
         <span
           aria-hidden
           className="text-muted-foreground w-3 shrink-0 text-right font-mono text-xs"
@@ -256,10 +258,12 @@ export function AttackLine({
           {line.position}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 basis-24 flex-wrap items-center gap-x-1.5 leading-tight">
-        <span className="min-w-0 [overflow-wrap:anywhere]">
-          {line.weaponName}
-        </span>
+      <span className="flex min-w-0 flex-1 basis-24 flex-wrap items-center gap-x-1.5 leading-tight empty:hidden">
+        {showWeapon && (
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {line.weaponName}
+          </span>
+        )}
         {line.extraAttack ? (
           <RuleTag srPrefix="extra attack from" className="text-primary">
             {line.extraAttack.label}
@@ -312,6 +316,7 @@ export function AttackLine({
         ) : null}
       </span>
       <span className="ml-auto flex flex-wrap items-center justify-end gap-x-1">
+        <span className="text-muted-foreground text-xs md:hidden">Attack</span>
         <SheetStatistic
           label={`${name}: attack`}
           statistic={line.attack.statistic}
@@ -320,6 +325,7 @@ export function AttackLine({
           className={number}
           alternates={{}}
         />
+        <span className="text-muted-foreground text-xs md:hidden">Damage</span>
         <SheetStatistic
           label={`${name}: damage`}
           statistic={line.damage.statistic}

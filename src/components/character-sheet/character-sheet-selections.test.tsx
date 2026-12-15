@@ -415,12 +415,9 @@ test('the first Hit Die opens one general feat, the class its bonus feat, and Ad
     slot('General feats').getByRole('listitem', { name: 'Additional Traits' }),
   ).toBeVisible();
   const bonus = slot('Fighter feats');
-  expect(bonus.getByText('0/1')).toBeVisible();
-  expect(bonus.getByText('1 open')).toHaveClass('text-sky-300');
+  expect(bonus.getByText('0/1')).toHaveClass('text-sky-300');
   expect(bonus.getByText('Usually combat feats')).toBeVisible();
-  expect(bonus.getByText('1 fighter feat remains to select.')).toHaveClass(
-    'text-sky-300',
-  );
+  expect(bonus.queryByText(/remains to select/)).toBeNull();
   expect(bonus.getByRole('button', { name: 'Add a feat' }).className).toContain(
     'ring-sky-400',
   );
@@ -440,7 +437,7 @@ test('the first Hit Die opens one general feat, the class its bonus feat, and Ad
   expect(screen.queryByText('Not tied to a level')).toBeNull();
 });
 
-test('budget copy is singular for one open choice, and Fighter bonus feats from different levels have labels of their own', () => {
+test('each open feat slot shows one count under its own level label', () => {
   renderSelections(
     selectionSheet({
       levels: [
@@ -450,15 +447,11 @@ test('budget copy is singular for one open choice, and Fighter bonus feats from 
       bonusFeatLevels: [1, 2],
     }),
   );
-  expect(
-    slot('General feats').getByText('1 general feat remains to select.'),
-  ).toHaveClass('text-sky-300');
+  expect(slot('General feats').getByText('0/1')).toHaveClass('text-sky-300');
   for (const level of [1, 2]) {
     const bonus = slot(`Bonus Feat (level ${level})`);
-    expect(bonus.getByText('0/1')).toBeVisible();
-    expect(
-      bonus.getByText(`1 bonus feat (level ${level}) remains to select.`),
-    ).toBeVisible();
+    expect(bonus.getByText('0/1')).toHaveClass('text-sky-300');
+    expect(bonus.queryByText(/remains to select/)).toBeNull();
   }
 });
 

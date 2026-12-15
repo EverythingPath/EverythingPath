@@ -1,111 +1,198 @@
 'use client';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { fieldLabel } from './sheet-parts';
-import { useIsUnresolved } from './unresolved-statistics';
+import {
+  abilityKeys,
+  abilityLabels,
+  abilityTargets,
+  type Ability,
+} from '~/lib/character-sheet';
+import styles from './sheet-summary.module.css';
+import { formatModifier } from './sheet-parts';
+import { SheetBack, type BackLink } from './sheet-back';
+import { ClassLine } from './sheet-class-line';
+import { useUnresolvedReason } from './unresolved-statistics';
 import { SheetStatistic } from './sheet-statistic';
 import type { useCharacterSheet } from './use-character-sheet';
 
 type Controller = ReturnType<typeof useCharacterSheet>;
 type Calculated = Pick<
   NonNullable<Controller['sheet']>['calculated'],
-  'level' | 'hitDice' | 'hp' | 'breakdowns'
+  | 'abilities'
+  | 'level'
+  | 'hitDice'
+  | 'hp'
+  | 'companionProgression'
+  | 'familiar'
+  | 'breakdowns'
+  | 'derivedStatistics'
 >;
 
-// From tablet width the row sticks directly under the shell's top bar, whose
-// height changes with wrapping and the maintenance banner, so it is measured
-// rather than assumed. The same height, plus the pinned row's own, becomes
-// the document's scroll padding so a focused input or an appended level is
-// never scrolled under them. A focused control also keeps a bottom margin
-// from the viewport's edge (globals.css, html:has([data-sheet-summary])).
-function usePinnedUnderTopBar(row: RefObject<HTMLElement | null>) {
+// On narrow sheets the name has its own row. Let it scroll away with the
+// app bar, keeping the controls, figures and tabs pinned. In landscape the
+// summary sits beside the sheet and needs no vertical scroll clearance.
+function usePinnedSummary(row: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const summary = row.current;
-    const header = document.querySelector<HTMLElement>(
-      '[data-shell-frame] > header',
-    );
     if (!summary || typeof ResizeObserver === 'undefined') return;
+    const root = summary.closest('main');
+    const controls = summary.querySelector<HTMLElement>(
+      '[data-sheet-controls]',
+    );
     const measure = () => {
-      const top = header?.offsetHeight ?? 0;
-      summary.style.top = `${top}px`;
-      const pinned =
-        getComputedStyle(summary).position === 'sticky'
-          ? summary.offsetHeight
-          : 0;
-      document.documentElement.style.scrollPaddingTop = `${top + pinned + 8}px`;
+      const rail =
+        summary.parentElement &&
+        getComputedStyle(summary.parentElement).display === 'grid';
+      const offset = rail ? 0 : (controls?.offsetTop ?? 0);
+      summary.style.top = `-${offset}px`;
+      const pinned = rail ? 0 : summary.offsetHeight - offset;
+      root?.style.setProperty('--sheet-top', `${pinned}px`);
+      document.documentElement.style.scrollPaddingTop = `${pinned + 8}px`;
     };
     measure();
     const observer = new ResizeObserver(measure);
-    if (header) observer.observe(header);
     observer.observe(summary);
+    if (controls) observer.observe(controls);
     return () => {
       observer.disconnect();
+      root?.style.removeProperty('--sheet-top');
       document.documentElement.style.scrollPaddingTop = '';
     };
   }, [row]);
 }
 
-// Level and Hit Dice are counts with nothing to explain; HP opens its
-// breakdown, and while a Class Level still lacks hit points it stays "not
-// complete" rather than showing the partial sum as HP.
-function Figure({ label, children }: { label: string; children: ReactNode }) {
+const combatFigures = [
+  ['ac', 'AC', 'Armor Class', false],
+  ['fortitude', 'Fort', 'Fortitude', true],
+  ['reflex', 'Ref', 'Reflex', true],
+  ['will', 'Will', 'Will', true],
+  ['initiative', 'Init', 'Initiative', true],
+] as const;
+
+function Score({
+  ability,
+  calculated,
+  onEdit,
+}: {
+  ability: Ability;
+  calculated: Calculated;
+  onEdit?: (ability: Ability) => void;
+}) {
+  const unresolved = useUnresolvedReason(abilityTargets[ability]);
+  const { score, modifier } = calculated.abilities[ability];
   return (
-    <div className="flex flex-col items-start">
-      <dt className={fieldLabel}>{label}</dt>
-      <dd className="font-mono text-xl leading-none">{children}</dd>
-    </div>
+    <button
+      type="button"
+      onClick={() => onEdit?.(ability)}
+      aria-label={
+        abilityLabels[ability] +
+        (unresolved
+          ? ' unresolved'
+          : ' ' + score + ', modifier ' + formatModifier(modifier)) +
+        ', edit scores'
+      }
+    >
+      <span>{ability.slice(0, 3)}</span>
+      <b>
+        {unresolved ? (
+          '—'
+        ) : (
+          <>
+            {score} <em>{formatModifier(modifier)}</em>
+          </>
+        )}
+      </b>
+    </button>
   );
 }
 
-/**
- * The summary row: the name left, level, Hit Dice and HP right. Pinned from
- * tablet width; on the phone it stacks and scrolls with the sheet so no
- * second wall of controls is fixed. The row stays compact (PRD Decision 3):
- * unresolved HP shows as a dash here and is explained under the Class
- * Levels it is summed from.
- */
 export function SheetSummary({
   name,
+  back,
   calculated,
   incompleteHpReason,
+  classes,
+  actions,
+  tools,
+  navigation,
+  onEdit,
 }: {
   name: string;
+  back?: BackLink;
   calculated: Calculated;
   incompleteHpReason: string | null;
+  classes?: string;
+  actions?: ReactNode;
+  tools?: ReactNode;
+  navigation?: ReactNode;
+  onEdit?: (ability: Ability) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
-  usePinnedUnderTopBar(row);
-  // A familiar without its base creature has no Hit Dice to count yet.
-  const isHitDiceUnresolved = useIsUnresolved('hitDice');
+  usePinnedSummary(row);
   return (
-    <div
-      ref={row}
-      data-sheet-summary
-      className="bg-background/95 border-foreground/15 z-20 -mx-4 mb-3 flex flex-col gap-y-1.5 border-b px-4 py-1.5 backdrop-blur md:sticky md:-mx-6 md:flex-row md:flex-wrap md:items-end md:justify-between md:gap-x-4 md:px-6"
-    >
-      <h1 className="min-w-0 font-sans text-xl leading-tight [overflow-wrap:anywhere] md:flex-1">
-        {name}
-      </h1>
-      <dl className="flex flex-wrap items-end gap-x-5 gap-y-1 md:shrink-0 md:flex-nowrap md:justify-end">
-        <Figure label="Level">{calculated.level}</Figure>
-        <Figure label="Hit Dice">
-          {isHitDiceUnresolved ? (
-            <span className="text-muted-foreground text-sm">Unresolved</span>
-          ) : (
-            calculated.hitDice
-          )}
-        </Figure>
-        <Figure label="HP">
-          <SheetStatistic
-            label="HP"
-            statistic={calculated.breakdowns.hp}
-            target="hp"
-            incompleteReason={
-              calculated.hp === null ? incompleteHpReason : null
-            }
-            className="-mx-1 text-xl"
-          />
-        </Figure>
-      </dl>
+    <div ref={row} data-sheet-summary className={styles.summary}>
+      <div className={styles.identity}>
+        {back && <SheetBack back={back} compact />}
+        <div className="min-w-0 flex-1">
+          <h1
+            className="line-clamp-2 text-xl wrap-anywhere md:text-2xl"
+            title={name}
+          >
+            {name}
+          </h1>
+          <ClassLine calculated={calculated} classes={classes} />
+        </div>
+      </div>
+      <div className={styles.top} data-sheet-controls>
+        {tools}
+        {actions}
+      </div>
+      <div className={styles.metrics}>
+        <dl className={styles.stats}>
+          <div>
+            <dt>Max HP</dt>
+            <dd>
+              <SheetStatistic
+                isNarrow
+                label="HP"
+                statistic={calculated.breakdowns.hp}
+                target="hp"
+                incompleteReason={
+                  calculated.hp === null
+                    ? (incompleteHpReason ?? 'Hit points are incomplete.')
+                    : null
+                }
+                className="text-xl"
+              />
+            </dd>
+          </div>
+          {combatFigures.map(([key, short, label, signed]) => (
+            <div key={key}>
+              <dt>{short}</dt>
+              <dd>
+                <SheetStatistic
+                  isNarrow
+                  label={'Summary ' + label}
+                  target={{ kind: 'derived', statistic: key }}
+                  statistic={calculated.derivedStatistics[key]}
+                  format={signed ? formatModifier : String}
+                  className="text-xl"
+                />
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <div className={styles.scores}>
+          {abilityKeys.map((ability) => (
+            <Score
+              key={ability}
+              ability={ability}
+              calculated={calculated}
+              onEdit={onEdit}
+            />
+          ))}
+        </div>
+      </div>
+      {navigation}
     </div>
   );
 }

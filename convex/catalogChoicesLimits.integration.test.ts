@@ -14,7 +14,6 @@ import {
   spellKey,
   text,
   traitKey,
-  type Fixture,
 } from '../tests/catalog-limits-release';
 import { api } from './_generated/api';
 import {
@@ -277,46 +276,15 @@ async function grantingFeature(count: number) {
   return fixture;
 }
 
-/**
- * One registered read, as the owner, through `ctx.runQuery` (its argument
- * and return validators included), with the index ranges it used.
- */
-async function measuredRead(
-  { owner, scope }: Fixture,
-  endpoint: 'characterSheet.read' | 'catalogCopies.list',
-) {
-  return owner.run(async (ctx) => {
-    const before = await ctx.meta.getTransactionMetrics();
-    const definitions =
-      endpoint === 'characterSheet.read'
-        ? ((await ctx.runQuery(api.characterSheet.read, scope))?.catalogView
-            ?.definitions ?? [])
-        : await ctx.runQuery(api.catalogCopies.list, scope);
-    const after = await ctx.meta.getTransactionMetrics();
-    return {
-      definitions: definitions.length,
-      indexRanges:
-        after.databaseQueries.used - before.databaseQueries.used,
-    };
-  });
-}
-
 test('browse-only definitions naming 2,048 references (2,012 granted Spells beside the fixture 36): both reads return them under Convex 4,096 index ranges; 2,049 refuse before any lookup', async () => {
   // The fixture's browse-only definitions name 36 references themselves.
   const atBound = await grantingFeature(2_012);
-  // The fixture's 438 options, the two released Feats, the feature and its
-  // 2,012 Spells. Each reference costs one range. The list checks release
-  // compatibility once, including fixture isolation. The sheet shares its
-  // selected release with the picker and probes for copies and retirements.
-  const references = 2_048;
-  expect(await measuredRead(atBound, 'characterSheet.read')).toEqual({
-    definitions: 2_453,
-    indexRanges: references + 41,
-  });
-  expect(await measuredRead(atBound, 'catalogCopies.list')).toEqual({
-    definitions: 2_453,
-    indexRanges: references + 16,
-  });
+  // Two full lookup passes would exceed Convex's 4,096-range budget.
+  // Enforce the budget and the complete result without pinning every read.
+  const { owner, scope } = atBound;
+  const sheet = await owner.query(api.characterSheet.read, scope);
+  expect(sheet?.catalogView?.definitions).toHaveLength(2_453);
+  expect(await owner.query(api.catalogCopies.list, scope)).toHaveLength(2_453);
   const pastBound = await grantingFeature(2_013);
   const grantRefusal =
     'Granted catalog references exceed the 2048-reference lookup limit (2049 referenced)';

@@ -4,6 +4,7 @@ import {
   buildSheet,
   storedAttackReferences,
 } from './character-sheet-test-fixture';
+import { previewSelectionSlot } from './character-sheet-selections-view-model';
 import { useClassLevelChoicesForm } from './use-sheet-forms';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { convexTest } from 'convex-test';
@@ -2116,7 +2117,7 @@ test('class choices keep their memoized read when the catalog has not loaded and
   expect(view.result.current.classes.choices).toBe(choices);
 });
 
-test('Situation previews preserve animal progression inputs and physical scores without relationship controls', () => {
+test('Situation and feat previews preserve animal progression inputs and physical scores without relationship controls', () => {
   const sheet = buildSheet({
     levels: [],
     adjustments: [
@@ -2196,6 +2197,24 @@ test('Situation previews preserve animal progression inputs and physical scores 
     hitDice: 6,
     breakdowns: { 'save.will': { total: 4 } },
   });
+  const feat = {
+    ...sheet.baseScoresEntry,
+    _id: 'animal-feat' as Id<'catalogEntry'>,
+    name: 'Power Attack',
+    ruleIdentity: 'power-attack',
+    detail: { kind: 'feat' as const, featTypes: ['combat'] },
+    prerequisites: [{ bab: 1 }, { ability: 'strength' as const, min: 13 }],
+  };
+  const preview = previewSelectionSlot(
+    snapshot,
+    {
+      slotId: 'feat:general',
+      position: 0,
+      catalogEntryId: feat._id,
+    },
+    [feat],
+  );
+  expect(preview?.checks.map((check) => check.met)).toEqual([true, true]);
   const unavailable = {
     ...current,
     companionLinkedInputs: [

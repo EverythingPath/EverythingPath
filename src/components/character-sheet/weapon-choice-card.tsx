@@ -7,7 +7,7 @@ import { chip } from './sheet-parts';
 // A playing card (the product's card choices): lifts on hover unless motion
 // is reduced, named by the weapon, described by its facts.
 const card =
-  'bg-card border-foreground/25 hover:border-primary/60 h-auto min-h-16 w-full min-w-0 touch-manipulation flex-col items-start justify-start gap-0.5 rounded-none border-2 px-2.5 py-1.5 text-left font-normal whitespace-normal shadow-xs transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:focus-visible:-translate-y-0.5';
+  'bg-card border-foreground/25 hover:border-primary/60 h-full min-h-16 w-full min-w-0 touch-manipulation flex-col items-start justify-start gap-0.5 rounded-none border-2 px-2.5 py-1.5 text-left font-normal whitespace-normal shadow-xs transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:focus-visible:-translate-y-0.5';
 
 /** One weapon to pick: its label, facts, and an optional note such as "Switched off". */
 export function WeaponChoiceCard({

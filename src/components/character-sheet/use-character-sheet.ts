@@ -42,7 +42,6 @@ import { listCharacterSituationGroups } from './situations-view-model';
 import type { RequestedSituation } from '~/lib/character-sheet-situations';
 import { useCompleteCharacterSheet } from './use-complete-character-sheet';
 import { calculateCharacterSheetPreview } from './calculate-character-sheet-preview';
-import { companionCalculationOptions } from '~/lib/character-sheet-companion-calculation-inputs';
 
 export type ClassLevelChanges = Omit<
   FunctionArgs<typeof api.characterSheet.editClassLevel>,
@@ -115,42 +114,19 @@ export function useCharacterSheetController(
   );
   const classes = useCharacterSheetClasses(scope, snapshot, catalogChoices);
   const selections = useCharacterSheetSelections(scope, snapshot);
-  const previewSituation = useMemo(() => {
-    const baseState = snapshot?.entries.find(
-      (entry) => entry.kind === 'base',
-    )?.state;
-    return (situations: readonly RequestedSituation[]) =>
+  const previewSituation = useMemo(
+    () => (situations: readonly RequestedSituation[]) =>
       snapshot
-        ? calculateCharacterSheetPreview(
-            snapshot,
-            {
-              companionProgression: baseState?.companionProgression,
-              cohortEquivalence: baseState?.cohortEquivalence,
-              familiarBaseCreatureKey:
-                snapshot.character.familiarBaseCreatureKey,
-            },
-            {
-              situations,
-              ...companionCalculationOptions(
-                snapshot.companionCalculationInputs,
-              ),
-              ...(snapshot.calculated.familiar
-                ? {
-                    familiar: {
-                      baseCreatureKey:
-                        snapshot.character.familiarBaseCreatureKey,
-                      linkedInputs: snapshot.calculated.familiar.linkedInputs,
-                    },
-                  }
-                : {}),
-            },
-          )
-        : null;
-  }, [snapshot]);
+        ? calculateCharacterSheetPreview(snapshot, { situations })
+        : null,
+    [snapshot],
+  );
   const previewSelection = useMemo(
     () => createSelectionSlotPreview(snapshot, catalogChoices),
     [snapshot, catalogChoices],
   );
+  const savePlay = useMutation(api.characterSheet.savePlay);
+  const editDetails = useMutation(api.characterSheet.editDetails);
   const editBaseScores = useMutation(api.characterSheet.editBaseScores);
   const editClassLevel = useMutation(api.characterSheet.editClassLevel);
   const addClassLevel = useMutation(api.characterSheet.addClassLevel);
@@ -332,6 +308,13 @@ export function useCharacterSheetController(
       snapshot?.catalogEntries.find((entry) => entry._id === catalogEntryId)
         ?.name ?? null,
     catalogSnapshot: snapshot,
+    savePlay: (
+      expectedRevision: number,
+      data: FunctionArgs<typeof api.characterSheet.savePlay>['data'],
+    ) => {
+      const { characterId } = createOperation();
+      return savePlay({ ...scope, characterId, expectedRevision, data });
+    },
     buildOut: {
       ...buildOut,
       available: sheet?.canBuildOut ?? false,
@@ -366,6 +349,12 @@ export function useCharacterSheetController(
           write: () =>
             removePersonalAdjustment({ ...createOperation(), entryId }),
         }),
+    },
+    saveDetails: async (
+      before: FunctionArgs<typeof api.characterSheet.editDetails>['before'],
+      details: FunctionArgs<typeof api.characterSheet.editDetails>['details'],
+    ) => {
+      await editDetails({ ...createOperation(), before, details });
     },
     saveBaseScores,
     saveCreationSettings,
@@ -406,7 +395,7 @@ export function useCharacterSheetController(
             );
           },
         }),
-      add: (classEntryId?: Id<'catalogEntry'> | null) =>
+      add: (classEntryId?: Id<'catalogEntry'> | null, hpGained?: number) =>
         guardedWrite({
           busy: isBusy,
           setStatus,
@@ -417,6 +406,7 @@ export function useCharacterSheetController(
               await addClassLevel({
                 ...createOperation(),
                 ...(classEntryId !== undefined ? { classEntryId } : {}),
+                ...(hpGained !== undefined ? { hpGained } : {}),
               }),
             );
           },

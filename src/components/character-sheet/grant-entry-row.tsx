@@ -85,7 +85,7 @@ function RowDetails({ row }: { row: GrantEntryView }) {
   ].filter((text) => text !== null);
   return (
     <>
-      {row.sourceLabel ? (
+      {row.sourceLabel && !row.name.endsWith(` (${row.sourceLabel})`) ? (
         <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
           {row.sourceLabel}
         </p>
@@ -188,7 +188,14 @@ export function GrantEntryRow({
             <StateChips row={row} />
           </div>
           <RowDetails row={row} />
-          <BreakdownNotes entryId={row.rowId} />
+          <BreakdownNotes
+            entryId={row.rowId}
+            description={
+              row.kind === 'feat' || row.kind === 'trait'
+                ? row.selection?.description
+                : undefined
+            }
+          />
           {renderExtra?.(row)}
           {isGear ? (
             <p className="text-muted-foreground text-xs">

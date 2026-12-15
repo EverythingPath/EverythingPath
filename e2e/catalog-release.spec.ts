@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { chooseClass } from './support/class-picker';
-import { resolveCaseSheetPath } from './support/case-sheet';
+import { openSheetArea, resolveCaseSheetPath } from './support/case-sheet';
 import { test } from './support/fixtures';
 import { releaseQualification } from './fixtures/release';
 
@@ -65,14 +65,25 @@ test('a fixture Character takes the admitted Skill Focus (Acrobatics) from the f
   await test.step('the owner makes the Character a level-1 Fighter with Acrobatics +0', async () => {
     for (const page of [owner, member]) {
       await page.goto(url);
-      await expect(findBlock({ page, name: 'Feats & traits' })).toBeVisible();
+      await openSheetArea(page, 'Character');
     }
     await chooseClass({ page: owner, level: 1, name: 'Fighter' });
-    for (const page of [owner, member])
+    for (const page of [owner, member]) {
+      await expect(
+        findBlock({ page, name: 'Class Levels' }).getByText('Fighter 1', {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await openSheetArea(page, 'Skills');
       await expect(findSkill({ page, total: '+0' })).toBeVisible();
+    }
   });
 
   await test.step(`the picker offers the release's ${feat.name}, and taking it gives Acrobatics +${feat.bonus} on both sessions`, async () => {
+    for (const page of [owner, member]) {
+      await openSheetArea(page, 'Features');
+      await expect(findBlock({ page, name: 'Feats & traits' })).toBeVisible();
+    }
     await addFeat({
       page: owner,
       slot: findBlock({ page: owner, name: 'Feats & traits' }).getByRole(
@@ -88,6 +99,7 @@ test('a fixture Character takes the admitted Skill Focus (Acrobatics) from the f
           exact: true,
         }),
       ).toBeVisible();
+      await openSheetArea(page, 'Skills');
       await expect(findSkill({ page, total: `+${feat.bonus}` })).toBeVisible();
     }
   });

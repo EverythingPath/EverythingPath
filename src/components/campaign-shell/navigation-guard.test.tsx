@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { usePendingEdit } from './pending-edits';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
@@ -44,8 +46,13 @@ afterEach(() => {
   window.removeEventListener('popstate', onNextPop);
 });
 
-function Editor() {
+function Editor({ validate }: { validate?: () => boolean }) {
+  const [pending, setPending] = useState(true);
+  usePendingEdit(Boolean(validate) && pending, 'ability scores', async () => {
+    if (validate?.()) setPending(false);
+  });
   const workspace = useWeeklyDraftWorkspace();
+  if (validate) return <GuardedLink href="/campaigns">Roster</GuardedLink>;
   if (workspace.status !== 'ready') return <p>Week not ready</p>;
   return (
     <>
@@ -131,4 +138,32 @@ test('[shell.traversal] Back and Forward ask before leaving pending work and kee
   window.history.back();
   await waitFor(() => expect(traversals).toHaveLength(5));
   expect(dialog()).toBeNull();
+});
+
+test('Save and leave waits for accepted sheet changes and stays if validation fails', async () => {
+  push.mockClear();
+  const validate = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  render(
+    <NavigationGuardProvider>
+      <Editor validate={validate} />
+    </NavigationGuardProvider>,
+  );
+  const leave = () => fireEvent.click(screen.getByText('Roster'));
+  const save = () => fireEvent.click(screen.getByText('Save and leave'));
+  expect(
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+  ).toBe(false);
+  leave();
+  fireEvent.click(screen.getByText('Keep editing'));
+  expect(validate).not.toHaveBeenCalled();
+  leave();
+  save();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(push).not.toHaveBeenCalled();
+  leave();
+  save();
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/campaigns'));
+  expect(
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+  ).toBe(true);
 });

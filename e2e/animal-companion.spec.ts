@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { chooseClass } from './support/class-picker';
-import { resolveCaseSheetPath } from './support/case-sheet';
+import { openSheetArea, resolveCaseSheetPath } from './support/case-sheet';
 import { test } from './support/fixtures';
 import {
   expectControlsReachable,
@@ -53,7 +53,7 @@ test('a Druid’s owner creates an animal companion and sets up its progression 
   await test.step('the owner makes the Character a Druid; both sessions follow', async () => {
     for (const page of [owner, member]) {
       await page.goto(url);
-      await expect(findCompanions(page)).toBeVisible();
+      await openSheetArea(page, 'Character');
     }
     await chooseClass({ page: owner, level: 1, name: 'Druid' });
     for (const page of [owner, member])
@@ -66,6 +66,10 @@ test('a Druid’s owner creates an animal companion and sets up its progression 
   });
 
   await test.step('creating an animal companion supported by the Druid level reaches the other member', async () => {
+    for (const page of [owner, member]) {
+      await openSheetArea(page, 'Features');
+      await expect(findCompanions(page)).toBeVisible();
+    }
     await findCompanions(owner)
       .getByRole('button', { name: 'Create Companion', exact: true })
       .click();
@@ -119,6 +123,7 @@ test('a Druid’s owner creates an animal companion and sets up its progression 
       await expect(
         page.getByRole('heading', { level: 1, name: companionName }),
       ).toBeVisible();
+      await openSheetArea(page, 'Character');
       await expect(findProgression(page)).toContainText(
         'Choose an animal companion species.',
       );

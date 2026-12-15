@@ -30,7 +30,7 @@ export function RacialRowChoices({
 }) {
   return (
     <>
-      {choice?.abilityScoreChoice ? (
+      {choice?.abilityScoreChoice && !choice.counting ? (
         <RacialAbilityScoreChoice row={choice} actions={actions} />
       ) : null}
       {choice && choice.raceChoices.length > 0 ? (

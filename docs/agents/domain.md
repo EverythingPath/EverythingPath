@@ -4,7 +4,7 @@ How the engineering skills consume this repository's domain documentation while 
 
 ## Before exploring, read these
 
-- **`CONTEXT.md`** at the repository root.
+- **`GLOSSARY.md`** at the repository root.
 - **`docs/adr/`** for ADRs that touch the area being changed.
 
 If either location does not exist, proceed silently. Do not propose creating it preemptively; use `/domain-modeling` when terminology or architectural decisions actually need to be recorded.
@@ -15,14 +15,14 @@ This is a single-context repository:
 
 ```text
 /
-├── CONTEXT.md
+├── GLOSSARY.md
 ├── docs/adr/
 └── src/
 ```
 
 ## Use the glossary's vocabulary
 
-When output names a domain concept in an issue title, proposal, hypothesis, or test, use the term defined in `CONTEXT.md`. Do not drift to synonyms the glossary explicitly avoids.
+When output names a domain concept in an issue title, proposal, hypothesis, or test, use the term defined in `GLOSSARY.md`. Do not drift to synonyms the glossary explicitly avoids.
 
 If a required concept is absent, reconsider whether the term belongs to the project or note a genuine gap for `/domain-modeling`.
 

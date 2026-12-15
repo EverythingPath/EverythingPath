@@ -403,7 +403,7 @@ test('every control is a labelled, focusable control with touch-sized targets th
     'Hit Die',
     'Skill ranks per Hit Die',
   ]) {
-    expect(textbox(name)).toHaveClass('h-10', 'md:h-8');
+    expect(textbox(name)).toHaveClass('h-11', 'md:h-8');
     expect(textbox(name)).not.toHaveAttribute('tabindex', '-1');
   }
   for (const name of [
@@ -414,7 +414,10 @@ test('every control is a labelled, focusable control with touch-sized targets th
     'Will progression',
     'Add class skill',
   ])
-    expect(combobox(name)).toHaveClass('h-10', 'md:h-8');
+    expect(combobox(name)).toHaveClass(
+      'data-[size=default]:h-11',
+      'md:data-[size=default]:h-8',
+    );
   expect(formButton('Save racial Hit Dice')).toHaveClass(
     'min-h-11',
     'md:min-h-9',

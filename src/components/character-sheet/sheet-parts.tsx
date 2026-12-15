@@ -18,13 +18,22 @@ export const chip =
 export const missingChoice = 'ring-2 ring-sky-400/80';
 /** Touch-sized on the phone, compact from 768px. */
 export const action = 'min-h-11 md:min-h-9';
+/** Match the input or class picker on the same line. */
+export const fieldAction = 'h-11 md:h-8';
+
+/** The adjacent Equipment and Attacks blocks share the same button columns. */
+export const addActions = '@container grid w-full grid-cols-2 gap-1.5';
+export const addAction =
+  'h-auto min-h-11 min-w-0 justify-start gap-1 rounded-none py-1 text-left text-xs whitespace-normal only:col-span-full has-[>svg]:px-2 md:min-h-9';
 
 export function Block({
+  anchor,
   title,
   aside,
   children,
   className,
 }: {
+  anchor?: string;
   title: string;
   aside?: ReactNode;
   children: ReactNode;
@@ -33,6 +42,8 @@ export function Block({
   const id = useId();
   return (
     <section
+      id={anchor}
+      tabIndex={anchor ? -1 : undefined}
       aria-labelledby={id}
       className={cn('border-foreground/20 bg-card border p-3', className)}
     >
@@ -193,7 +204,35 @@ export function formatModifier(modifier: number) {
   return modifier >= 0 ? `+${modifier}` : String(modifier);
 }
 
-/** Honour reduced motion for the scroll to an appended level. */
+/** A linked warning or entry can live inside a collapsed identity editor. */
+export function revealSheetTarget(
+  target: HTMLElement,
+  focus?: HTMLElement,
+  block: ScrollLogicalPosition = 'nearest',
+) {
+  if (target.closest('[data-sheet-area][hidden]')) {
+    target.dispatchEvent(
+      new CustomEvent('reveal-sheet-target', { bubbles: true, detail: focus }),
+    );
+    return;
+  }
+  let parent = target.closest('details');
+  while (parent) {
+    parent.open = true;
+    parent = parent.parentElement?.closest('details') ?? null;
+  }
+  if (focus) {
+    if (!focus.matches('a,button,input,select,textarea,summary,[tabindex]'))
+      focus.tabIndex = -1;
+    focus.focus({ preventScroll: true });
+  }
+  target.scrollIntoView?.({
+    block,
+    behavior: block === 'start' ? 'instant' : getScrollBehavior(),
+  });
+}
+
+/** Honour reduced motion when scrolling to a sheet control. */
 export function getScrollBehavior(): ScrollBehavior {
   const shouldReduceMotion =
     typeof window !== 'undefined' &&

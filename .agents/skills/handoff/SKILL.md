@@ -1,16 +1,12 @@
 ---
 name: handoff
-description: Compact the current conversation into a handoff document for another agent to pick up.
+description: Write a short restart note for another session, collaborator or workspace.
 argument-hint: "What will the next session be used for?"
 disable-model-invocation: true
 ---
 
-Write a handoff document summarising the current conversation so a fresh agent can continue the work. Save to the temporary directory of the user's OS - not the current workspace.
+Write one note for the next task. Use the requested destination, or a unique file in the user's temporary directory if none was specified. Return its path.
 
-Include a "suggested skills" section in the document, naming which skills the next agent should call the Skill tool for.
+Lead with the remaining outcome and the first useful action. Include the current checkout and revision, uncommitted or in-flight work to preserve, decisions that affect the next step, checks actually run and any unresolved blocker or authorization. Link to longer sources instead of repeating them. Distinguish current state from old plans.
 
-Do not duplicate content already captured in other artifacts (specs, plans, ADRs, issues, commits, diffs). Reference them by path or URL instead.
-
-Redact any sensitive information, such as API keys, passwords, or personally identifiable information.
-
-If the user passed arguments, treat them as a description of what the next session will focus on and tailor the doc accordingly.
+Omit empty sections, unrelated history, credentials and personal information. A handoff carries context. Starting another session or publishing the note requires the user's request.

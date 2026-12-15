@@ -52,10 +52,13 @@ export function listRacialAbilityScoreAdjustments(
  */
 export function RacialAbilityScoreSummary({
   breakdowns,
+  hasChoice,
 }: {
   breakdowns: Breakdowns;
+  hasChoice: boolean;
 }) {
   const adjustments = listRacialAbilityScoreAdjustments(breakdowns);
+  if (hasChoice && adjustments.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
       <p className={fieldLabel}>{racialAbilityScoreCopy.heading}</p>

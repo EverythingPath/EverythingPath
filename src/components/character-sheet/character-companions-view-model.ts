@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from 'convex/server';
 import type { api } from '@convex/_generated/api';
-import { linkedInputKey } from '~/lib/character-sheet-linked-inputs';
+import { linkedInputKey } from '~/lib/character-sheet-linked-input-evaluation';
 import {
   characterSheetPath,
   type CharacterSheetOrigin,

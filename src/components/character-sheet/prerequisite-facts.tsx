@@ -19,7 +19,7 @@ import {
 import { Input } from '~/components/ui/input';
 import { ChoiceSelect } from './choice-select';
 import { InlineWarnings } from './inline-warning';
-import { action, fieldLabel, SaveFeedback } from './sheet-parts';
+import { fieldAction, fieldLabel, SaveFeedback } from './sheet-parts';
 import type {
   SelectionControls,
   SelectionsView,
@@ -109,7 +109,7 @@ export function PrerequisiteFacts({
                     <Input
                       {...field}
                       autoComplete="off"
-                      className="h-10 md:h-8"
+                      className="h-11 md:h-8"
                     />
                   </FormControl>
                 </FormItem>
@@ -119,7 +119,7 @@ export function PrerequisiteFacts({
               type="submit"
               size="sm"
               variant="outline"
-              className={action}
+              className={fieldAction}
               aria-describedby={reasonId}
               disabled={isDisabled}
             >

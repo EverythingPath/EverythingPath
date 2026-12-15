@@ -1277,3 +1277,46 @@ async function fixture() {
     relationshipId,
   };
 }
+
+test('play records survive progression, reject stale writes and never override the table', async () => {
+  const { member, outsider, companionId: characterId } = await fixture();
+  const read = () => member.query(api.characterSheet.read, { characterId });
+  const save = api.characterSheet.savePlay;
+  const before = await read();
+  const draft = {
+    characterId,
+    expectedRevision: 0,
+    data: {
+      paperHitDice: 5,
+      rows: [{ key: 'effect:1', label: 'Bleed', value: 2 }],
+    },
+  };
+  await expect(outsider.mutation(save, draft)).rejects.toThrow(
+    'Character not found',
+  );
+  await member.mutation(save, draft);
+  await member.mutation(save, draft);
+  expect((await read())?.revision).toBe(before?.revision);
+  await expect(
+    member.mutation(save, { ...draft, data: { rows: [] } }),
+  ).rejects.toThrow('changed');
+  await expect(
+    member.mutation(save, {
+      ...draft,
+      expectedRevision: 1,
+      data: { rows: [{ key: 'x', value: -1 }] },
+    }),
+  ).rejects.toThrow('whole counts');
+  await member.mutation(setProgression, {
+    characterId,
+    operationId: 'advance',
+    progression: wolf,
+  });
+  const after = await read();
+  expect(after?.entries.find((row) => row.kind === 'base')?.play).toEqual({
+    revision: 1,
+    data: draft.data,
+  });
+  expect(after?.calculated.hitDice).toBe(6);
+  expect(after?.permanentCalculated.hitDice).toBe(6);
+});

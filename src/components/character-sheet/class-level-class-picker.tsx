@@ -1,5 +1,6 @@
 'use client';
 import type { Id } from '@convex/_generated/dataModel';
+import { Input } from '~/components/ui/input';
 import { ChevronDown, TriangleAlert } from 'lucide-react';
 import {
   Fragment,
@@ -305,11 +306,17 @@ function ClassPickerPanel({
   const focus = useHomeFocus();
   const { panel } = view;
   const { cards, checked, isUnspecifiedChecked } = checkedCards(panel, value);
+  const [query, setQuery] = useState('');
+  const canSearch = cards.length > 6;
+  const term = query.trim().toLowerCase();
+  const matches = cards.filter((card) =>
+    card.name.toLowerCase().includes(term),
+  );
+  const checkedVisible = matches.some((card) => card.classEntryId === checked);
   // An empty list keeps the checked Unspecified card as home, as before;
   // only Loading makes the status line home.
   const isStatusHome = panel.kind === 'loading';
-  const isUnspecifiedHome =
-    panel.kind !== 'failed' && !isStatusHome && checked === null;
+  const isUnspecifiedHome = isPickerHome(panel.kind, checked);
   const side = isWide ? 'right' : 'bottom';
   return (
     <SheetContent
@@ -334,8 +341,35 @@ function ClassPickerPanel({
           {label}
         </SheetTitle>
         <SheetDescription>
-          Entry requirements are advice: every class can be chosen.
+          You can choose any class, even with unmet requirements.
         </SheetDescription>
+        {canSearch && (
+          <Input
+            type="search"
+            className="min-h-11 text-base"
+            aria-label="Find a class"
+            placeholder="Find a class"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              const only = matches[0];
+              if (
+                event.key === 'Enter' &&
+                term &&
+                matches.length === 1 &&
+                only
+              ) {
+                event.preventDefault();
+                onChoose(only);
+              }
+            }}
+          />
+        )}
+        {!matches.length && term && (
+          <p role="status" className="text-sm">
+            No matching classes.
+          </p>
+        )}
       </SheetHeader>
       <div className="min-h-0 overflow-y-auto px-4 pb-6">
         {panel.kind === 'failed' ? (
@@ -382,11 +416,11 @@ function ClassPickerPanel({
             choice={null}
             requirements={null}
             isChecked={isUnspecifiedChecked}
-            isTabStop={checked === null}
+            isTabStop={!checkedVisible}
             homeRef={isUnspecifiedHome ? focus.setHome : undefined}
             onChoose={() => onChoose(null)}
           />
-          {cards.map((choice) => (
+          {matches.map((choice) => (
             <ClassCard
               key={choice.classEntryId}
               name={choice.name}
@@ -482,12 +516,13 @@ export function ClassPicker({
             variant="outline"
             role="combobox"
             aria-label={label}
+            title={selectedName ?? undefined}
             aria-describedby={
               choicesView.isChoosingDescribedByReason ? reasonId : undefined
             }
             disabled={disabled || !choicesView.isChoosingEnabled}
             className={cn(
-              'h-10 w-full min-w-0 justify-between gap-1 rounded-none px-3 font-mono text-sm font-normal md:h-8',
+              'h-11 w-full min-w-0 justify-between gap-1 rounded-none px-2 font-mono text-sm font-normal md:h-8',
               isMissing && missingChoice,
               !selectedName && 'text-muted-foreground',
               className,
@@ -514,4 +549,7 @@ export function ClassPicker({
       ) : null}
     </Sheet>
   );
+}
+function isPickerHome(status: string, checked: string | null) {
+  return status !== 'failed' && status !== 'loading' && checked === null;
 }

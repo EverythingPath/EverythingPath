@@ -1,3 +1,4 @@
+import { openSheetArea, openSheetMenuItem } from './case-sheet';
 import { expect, type Page } from '@playwright/test';
 import { chooseClass } from './class-picker';
 import { test } from './fixtures';
@@ -42,6 +43,7 @@ export async function exerciseCharacterAttacks({
           levels(page).getByText(`Fighter ${level}`, { exact: true }),
         ).toBeVisible();
     }
+    for (const page of [a, b]) await openSheetArea(page, 'Combat');
     await attacks(a)
       .getByRole('button', { name: 'Add weapon', exact: true })
       .click();
@@ -54,7 +56,7 @@ export async function exerciseCharacterAttacks({
       .click();
     for (const page of [a, b]) {
       const card = routine(page, 'Longsword');
-      await expect(card).toContainText('Longsword · One hand · Melee');
+      await expect(card).toContainText('One hand · Melee');
       await expect(
         card
           .getByRole('list', { name: 'Single attack', exact: true })
@@ -202,12 +204,14 @@ export async function exerciseCharacterAttacks({
     await attacks(a)
       .getByRole('button', { name: 'Add weapon', exact: true })
       .click();
+    await openSheetMenuItem(a, /Custom content/);
     await a
       .getByRole('main')
       .getByRole('region', { name: 'Sheet entries', exact: true })
       .getByRole('listitem', { name: 'Longsword', exact: true })
       .getByRole('button', { name: 'Remove Longsword', exact: true })
       .click();
+    await openSheetArea(a, 'Combat');
     for (const page of [a, b]) {
       const card = routine(page, 'Table strike');
       await expect(card).toContainText(

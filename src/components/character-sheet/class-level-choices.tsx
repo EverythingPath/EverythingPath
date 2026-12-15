@@ -96,7 +96,8 @@ const abilityOptions: ChoiceOption[] = abilityKeys.map((ability) => ({
   label: `+1 ${abilityLabels[ability]}`,
 }));
 
-const cellLabel = cn(fieldLabel, 'md:sr-only');
+const levelTrigger = 'gap-1 px-2 text-left';
+const cellLabel = cn(fieldLabel, 'lg:sr-only');
 
 type CellProps = {
   level: number;
@@ -151,7 +152,10 @@ export function ClassChoiceCell({
               label={`Class at level ${level}`}
               value={chosen?._id ?? null}
               selectedName={
-                choicesView.classOf(field.value)?.name ?? chosen?.name ?? null
+                (!fieldState.isDirty ? classLabel : null) ??
+                choicesView.classOf(field.value)?.name ??
+                chosen?.name ??
+                null
               }
               choicesView={choicesView}
               entryId={entryId}
@@ -164,11 +168,6 @@ export function ClassChoiceCell({
               }}
               renderTrigger={(trigger) => <FormControl>{trigger}</FormControl>}
             />
-            {classLabel ? (
-              <p className="text-muted-foreground font-mono text-xs">
-                {classLabel}
-              </p>
-            ) : null}
             {fieldState.error ? <FormMessage role="alert" /> : null}
             {versionControl}
             <InlineWarnings
@@ -207,7 +206,12 @@ export function FavoredClassBonusCell({
   const isMissing = isChoiceMissing(warnings, 'favoredClassBonus');
   const isAlternative = editor.form.watch('favoredClassBonus') === 'alt';
   return (
-    <div className={cn('flex flex-col gap-1', className)}>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-1 max-[360px]:col-span-full',
+        className,
+      )}
+    >
       <span aria-hidden className={cellLabel}>
         Favored
       </span>
@@ -216,8 +220,9 @@ export function FavoredClassBonusCell({
           control={editor.form.control}
           name="favoredClassBonus"
           render={({ field }) => (
-            <FormItem className="min-w-32 flex-1 gap-1">
+            <FormItem className="min-w-0 flex-1 gap-1">
               <ChoiceSelect
+                className={levelTrigger}
                 label={`Favored class bonus at level ${level}`}
                 value={field.value}
                 options={favoredBonusOptions(rewards, savedBonus, savedReward)}
@@ -241,7 +246,7 @@ export function FavoredClassBonusCell({
             control={editor.form.control}
             name="favoredClassNote"
             render={({ field, fieldState }) => (
-              <FormItem className="min-w-36 flex-1 gap-1">
+              <FormItem className="w-full min-w-0 gap-1">
                 <FormLabel className="sr-only">
                   Alternative favored class bonus at level {level}
                 </FormLabel>
@@ -293,11 +298,14 @@ export function AbilityIncreaseCell({
       control={editor.form.control}
       name="abilityIncrease"
       render={({ field }) => (
-        <FormItem className={cn('gap-1', className)}>
+        <FormItem
+          className={cn('min-w-0 gap-1 max-[360px]:col-span-full', className)}
+        >
           <span aria-hidden className={cellLabel}>
             Ability
           </span>
           <ChoiceSelect
+            className={levelTrigger}
             label={`Ability increase at level ${level}`}
             value={field.value}
             options={abilityOptions}

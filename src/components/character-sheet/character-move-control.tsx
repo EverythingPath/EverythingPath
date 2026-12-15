@@ -14,7 +14,7 @@ import { MoveProgress } from './character-move-progress';
 import { action } from './sheet-parts';
 import type { useCharacterMove } from './use-character-move';
 import { useMovePhaseFocus } from './use-keep-move-focus';
-import { useMoveOutcome } from './use-move-outcome';
+import type { MoveOutcome } from './use-move-outcome';
 
 /**
  * The owner's way into, out of and between campaigns, in the sheet's campaign
@@ -30,16 +30,17 @@ export function CharacterMoveControl({
   campaignName,
   isMilitiaOnly = false,
   movement,
+  outcome,
 }: {
   characterName: string;
   campaignName?: string;
   /** A departure makes a Militia-only Character Full, for good. */
   isMilitiaOnly?: boolean;
   movement: ReturnType<typeof useCharacterMove>;
+  outcome: MoveOutcome;
 }) {
   const leaveNoteId = useId();
   const [isLeaveOpen, setIsLeaveOpen] = useState(false);
-  const outcome = useMoveOutcome(movement);
   const { isPending, focus } = useMovePhaseFocus(movement);
   if (movement.readError)
     return (
@@ -66,13 +67,14 @@ export function CharacterMoveControl({
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 className={action}
                 disabled={!movement.canReviewMove}
               >
                 {isInCampaign ? (
                   <>
-                    <ArrowRightLeft aria-hidden /> Move to campaign
+                    <ArrowRightLeft aria-hidden /> Move{' '}
+                    <span className="sr-only">to campaign</span>
                   </>
                 ) : (
                   <>
@@ -107,12 +109,14 @@ export function CharacterMoveControl({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   className={action}
                   disabled={!movement.canReviewMove}
+                  title={departureNote(isMilitiaOnly, companions)}
                   aria-describedby={leaveNoteId}
                 >
-                  <LogOut aria-hidden /> Leave campaign
+                  <LogOut aria-hidden /> Leave{' '}
+                  <span className="sr-only">campaign</span>
                 </Button>
               </DialogTrigger>
               {isLeaveOpen ? (
@@ -145,7 +149,7 @@ export function CharacterMoveControl({
         </div>
       )}
       {isInCampaign && !isPending ? (
-        <p id={leaveNoteId} className="text-muted-foreground text-xs">
+        <p id={leaveNoteId} className="sr-only">
           {departureNote(isMilitiaOnly, companions)}
         </p>
       ) : null}

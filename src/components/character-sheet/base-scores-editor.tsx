@@ -1,4 +1,5 @@
 'use client';
+import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { MaintenanceReason } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
@@ -12,6 +13,7 @@ import {
 } from '~/components/ui/form';
 import { Input } from '~/components/ui/input';
 import {
+  calculatePointBuy,
   abilityKeys,
   abilityLabels,
   abilityTargets,
@@ -45,12 +47,20 @@ type Abilities = ReadySheet['calculated']['abilities'];
 function PointCounter({
   pointBuy,
   budget,
-  hasOpenWarning,
+  dirty,
+  warnings,
 }: {
   pointBuy: NonNullable<ReadySheet['calculated']['pointBuy']>;
   budget: number;
-  hasOpenWarning: boolean;
+  dirty: boolean;
+  warnings: SheetWarningView[];
 }) {
+  // An open warning already gives the saved cost and budget. A draft
+  // still needs its own live counter until it is saved.
+  const hasOpenWarning = dirty
+    ? (pointBuy.spent ?? 0) > budget
+    : warnings.some((warning) => !warning.accepted);
+  if (!dirty && hasOpenWarning && pointBuy.spent !== null) return null;
   return (
     <p
       className={cn(
@@ -66,7 +76,8 @@ function PointCounter({
 }
 
 // Label | base input | current total | modifier, the message under the row.
-const columns = 'grid grid-cols-[minmax(0,1fr)_4.5rem_3.5rem_3rem] gap-x-3';
+const columns =
+  'grid grid-cols-[minmax(0,1fr)_3.25rem_3.25rem_2.25rem] gap-x-1 sm:grid-cols-[minmax(0,1fr)_4.5rem_3.5rem_3rem] sm:gap-x-3';
 
 type AbilityValue = Abilities[Ability];
 
@@ -134,6 +145,11 @@ export function BaseScoresEditor({
   const maintenance = useInitialMigrationMaintenance();
   const editor = useBaseScoresForm({ scores, save });
   const isSaving = editor.status.kind === 'saving';
+  const preview = useScorePreview(editor, {
+    creationSettings,
+    pointBuy,
+    readOnly: maintenance.readOnly,
+  });
   const pointBuyWarnings = warnings.filter(
     (warning) => warning.target.kind === 'pointBuy',
   );
@@ -142,15 +158,15 @@ export function BaseScoresEditor({
   );
   return (
     <Block
+      anchor="sheet-scores"
       title="Ability scores"
       aside={
-        pointBuy && creationSettings.abilityMethod.kind === 'pointBuy' ? (
+        preview && creationSettings.abilityMethod.kind === 'pointBuy' ? (
           <PointCounter
-            pointBuy={pointBuy}
+            pointBuy={preview}
             budget={creationSettings.abilityMethod.budget}
-            hasOpenWarning={pointBuyWarnings.some(
-              (warning) => !warning.accepted,
-            )}
+            dirty={editor.dirty}
+            warnings={pointBuyWarnings}
           />
         ) : null
       }
@@ -174,8 +190,10 @@ export function BaseScoresEditor({
           <div aria-hidden className={`${columns} ${fieldLabel} pb-0.5`}>
             <span />
             <span className="text-center">Base</span>
-            <span className="text-right">Current</span>
-            <span className="text-right">Mod</span>
+            <span className="text-center">
+              {editor.dirty ? 'Saved' : 'Current'}
+            </span>
+            <span className="text-center">Mod</span>
           </div>
           {abilityKeys.map((ability) => (
             <FormField
@@ -192,14 +210,15 @@ export function BaseScoresEditor({
                   <FormControl>
                     <Input
                       {...field}
+                      data-score={ability}
                       disabled={maintenance.readOnly}
                       type="text"
                       inputMode="decimal"
                       autoComplete="off"
-                      className="h-10 text-center font-mono md:h-8"
+                      className="h-11 px-1 text-center font-mono md:h-8"
                     />
                   </FormControl>
-                  <span className="flex justify-end font-mono text-base">
+                  <span className="flex justify-center font-mono text-base">
                     <span className="sr-only">
                       {abilityLabels[ability]} total{' '}
                     </span>
@@ -211,7 +230,7 @@ export function BaseScoresEditor({
                       className="text-base"
                     />
                   </span>
-                  <span className="flex justify-end font-mono text-base">
+                  <span className="flex justify-center font-mono text-base">
                     <SheetStatistic
                       label={`${abilityLabels[ability]} modifier`}
                       statistic={modifierBreakdowns[ability]}
@@ -221,10 +240,28 @@ export function BaseScoresEditor({
                       className="text-base"
                     />
                   </span>
-                  <FormMessage
-                    role={fieldState.error ? 'alert' : undefined}
-                    className="col-span-4"
-                  />
+                  {fieldState.error && (
+                    <FormMessage role="alert" className="col-span-4" />
+                  )}
+                  {editor.remoteFields.get(ability) &&
+                    fieldState.isDirty &&
+                    Number(field.value) !== scores[ability] && (
+                      <div className="col-span-4 text-sm text-amber-300">
+                        {abilityLabels[ability]} · Saved {scores[ability]} ·
+                        Yours {field.value}
+                        <button
+                          type="button"
+                          className="ml-2 min-h-11 underline"
+                          onClick={() =>
+                            editor.form.resetField(ability, {
+                              defaultValue: String(scores[ability]),
+                            })
+                          }
+                        >
+                          Use saved {abilityLabels[ability]}
+                        </button>
+                      </div>
+                    )}
                   <PermanentValues
                     label={abilityLabels[ability]}
                     current={abilities[ability]}
@@ -249,6 +286,11 @@ export function BaseScoresEditor({
             >
               {isSaving ? 'Saving…' : 'Save scores'}
             </Button>
+            {editor.dirty && !isSaving && (
+              <span role="status" className="text-sm text-amber-300">
+                Unsaved scores
+              </span>
+            )}
             <SaveFeedback status={editor.status} savedText="Scores saved." />
             <MaintenanceReason notice={maintenance} />
             <RemoteNotice
@@ -266,4 +308,36 @@ export function BaseScoresEditor({
       </Form>
     </Block>
   );
+}
+
+function useScorePreview(
+  editor: ReturnType<typeof useBaseScoresForm>,
+  {
+    creationSettings,
+    pointBuy,
+    readOnly,
+  }: {
+    creationSettings: CreationSettings;
+    pointBuy: ReadySheet['calculated']['pointBuy'];
+    readOnly: boolean;
+  },
+) {
+  const isSaving = editor.status.kind === 'saving';
+  usePendingEdit(
+    editor.dirty || isSaving,
+    'scores',
+    readOnly || isSaving ? undefined : editor.save,
+  );
+  const draft = editor.form.watch();
+  const preview = editor.dirty
+    ? calculatePointBuy({
+        abilityMethod: creationSettings.abilityMethod,
+        baseModifiers: abilityKeys.map((key) => ({
+          target: abilityTargets[key],
+          bonusType: 'base',
+          value: Number(draft[key]),
+        })),
+      })
+    : pointBuy;
+  return preview;
 }

@@ -1,4 +1,6 @@
 'use client';
+import { useSheetCatalog } from './sheet-catalog-context';
+import { CatalogDefinitionBrowser } from './catalog-definition-browser';
 import { Plus } from 'lucide-react';
 import { useId, useState } from 'react';
 import {
@@ -7,11 +9,10 @@ import {
 } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { Button } from '~/components/ui/button';
-import { cn } from '~/lib/utils';
 import { EquipmentRow } from './equipment-row';
 import { EquipmentSummary } from './equipment-summary';
 import type { CatalogDefinition } from './sheet-catalog-context';
-import { action, Block, RemoteNotice } from './sheet-parts';
+import { addAction, addActions, Block, RemoteNotice } from './sheet-parts';
 import type { SpellEffectView } from './spell-effect-target-chips';
 import type {
   SheetWarningView,
@@ -49,33 +50,57 @@ export function Equipment({
 }) {
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useId();
+  const shared = useSheetCatalog();
+  const [items, setItems] = useState(false);
   const weaponPickerId = useId();
   const [isAddingWeapon, setIsAddingWeapon] = useState(false);
-  const canAddWeapon =
-    useHasGearCatalog() || (attacks?.weaponCatalog.length ?? 0) > 0;
+  const canAddWeapon = useCanAddWeapon(attacks);
   return (
     <Block
+      anchor="sheet-gear"
       title="Equipment"
       aside={
-        attacks ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn(action, 'h-auto gap-1 rounded-none px-2 text-xs')}
-            aria-expanded={isAddingWeapon}
-            aria-controls={isAddingWeapon ? weaponPickerId : undefined}
-            disabled={!canAddWeapon}
-            onClick={() => setIsAddingWeapon(!isAddingWeapon)}
-          >
-            <Plus aria-hidden className="size-3" />
-            Add weapon
-          </Button>
-        ) : null
+        <div className={addActions}>
+          {shared && (
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={items}
+              size="sm"
+              className={addAction}
+              onClick={() => setItems(!items)}
+            >
+              <Plus aria-hidden className="size-3" />
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> armor or item
+              </span>
+            </Button>
+          )}
+          {attacks ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={addAction}
+              aria-expanded={isAddingWeapon}
+              aria-controls={isAddingWeapon ? weaponPickerId : undefined}
+              disabled={!canAddWeapon}
+              onClick={() => setIsAddingWeapon(!isAddingWeapon)}
+            >
+              <Plus aria-hidden className="size-3" />
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> weapon
+              </span>
+            </Button>
+          ) : null}
+        </div>
       }
     >
       <MaintenanceReasonScope id={reasonId}>
         <div className="space-y-2">
+          {shared && items && (
+            <CatalogDefinitionBrowser itemOnly catalog={shared.catalog} />
+          )}
           <RemoteNotice
             isShown={equipment.hasRemoteChange}
             message="Changed by another player."
@@ -95,7 +120,13 @@ export function Equipment({
           ) : (
             <ul className="divide-foreground/10 divide-y">
               {equipment.rows.map((row) => (
-                <li key={row.entryId} aria-label={row.name}>
+                <li
+                  key={row.entryId}
+                  data-sheet-entry
+                  data-entry-id={row.entryId}
+                  tabIndex={-1}
+                  aria-label={row.name}
+                >
                   <EquipmentRow
                     row={row}
                     equipment={equipment}
@@ -118,4 +149,7 @@ export function Equipment({
       </MaintenanceReasonScope>
     </Block>
   );
+}
+function useCanAddWeapon(attacks?: Controller['attacks']) {
+  return useHasGearCatalog() || (attacks?.weaponCatalog.length ?? 0) > 0;
 }

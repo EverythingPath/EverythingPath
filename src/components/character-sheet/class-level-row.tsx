@@ -2,6 +2,8 @@
 import { useId, useRef } from 'react';
 import { Form } from '~/components/ui/form';
 import { cn } from '~/lib/utils';
+import { LevelEditor } from './level-editor';
+import { LevelProgress } from './level-progress';
 import { RowCatalogDefinition } from './row-catalog-definition';
 import { ClassLevelActions } from './class-level-actions';
 import { CastingAdvancesCell } from './class-level-casting-advances';
@@ -22,7 +24,7 @@ import type {
   SheetWarningView,
   useCharacterSheet,
 } from './use-character-sheet';
-import { useClassLevelChoicesForm } from './use-sheet-forms';
+import { useClassLevelChoicesForm, useClassLevelForm } from './use-sheet-forms';
 
 type Controller = ReturnType<typeof useCharacterSheet>;
 type ReadySheet = NonNullable<Controller['sheet']>;
@@ -36,13 +38,13 @@ export function getLevelAnchorId(entryId: string) {
   return `sheet-level-${entryId}`;
 }
 
-/** Level · Class · Hit points · Favored · Ability · actions, from tablet width. */
+/** Level · Class · Hit points · Favored · Ability · ranks and gains · definition · actions. */
 export const levelColumns =
-  'md:grid-cols-[4.5rem_minmax(8rem,10rem)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] md:gap-x-3';
+  'lg:grid-cols-[3.5rem_minmax(0,1.15fr)_5rem_minmax(7rem,1fr)_7.5rem_minmax(0,1.45fr)_2rem_8rem] lg:gap-x-2';
 
-const cell = 'col-span-2 md:col-span-1 md:row-start-1';
+const cell = 'min-w-0 lg:row-start-1';
 const actionsCell =
-  'col-start-2 row-start-1 flex items-center justify-end md:col-start-6';
+  'col-start-2 row-start-1 flex items-center justify-end lg:col-start-8';
 
 /** The class's own name for its rules: the original version's, where offered. */
 export function findFamilyName(
@@ -56,6 +58,23 @@ export function findFamilyName(
     rulesUsed.choices.find((choice) => choice.version === 'original')?.name ??
     fallback
   );
+}
+
+function levelClass(
+  choicesView: ClassChoicesView,
+  row: LevelRow,
+  metadata: LevelMetadata | undefined,
+) {
+  const chosenClass = choicesView.classOf(row.state.classEntryId);
+  const familyName =
+    chosenClass && choicesView.firstLevelOfClass(row._id) === row._id
+      ? findFamilyName(choicesView, row, chosenClass.name)
+      : null;
+  const classLabel =
+    chosenClass && metadata?.classLevel
+      ? `${chosenClass.name} ${metadata.classLevel}`
+      : null;
+  return { chosenClass, classLabel, familyName };
 }
 
 /**
@@ -74,6 +93,7 @@ export function findFamilyName(
  * advance under its other choices.
  */
 export function ClassLevelRow({
+  compact,
   row,
   index,
   count,
@@ -91,6 +111,7 @@ export function ClassLevelRow({
   insertLevel,
   onDelete,
 }: {
+  compact: boolean;
   row: LevelRow;
   index: number;
   count: number;
@@ -115,11 +136,11 @@ export function ClassLevelRow({
   const level = index + 1;
   const headingId = useId();
   const item = useRef<HTMLLIElement>(null);
-  const chosenClass = choicesView.classOf(row.state.classEntryId);
-  const familyName = chosenClass
-    ? findFamilyName(choicesView, row, chosenClass.name)
-    : null;
-  const isFirstOfClass = choicesView.firstLevelOfClass(row._id) === row._id;
+  const { chosenClass, classLabel, familyName } = levelClass(
+    choicesView,
+    row,
+    metadata,
+  );
   const choices = useClassLevelChoicesForm({
     classEntryId: row.state.classEntryId,
     operationId: classes.lastOperationId,
@@ -131,6 +152,10 @@ export function ClassLevelRow({
       await saveClassLevel(row._id, changes);
     },
   });
+  const hitPoints = useClassLevelForm({
+    hpGained: row.state.hpGained,
+    save: (hpGained) => saveHitPoints(row._id, hpGained),
+  });
   const cellProps = { level, editor: choices, warnings, warningController };
   return (
     <li
@@ -138,102 +163,107 @@ export function ClassLevelRow({
       id={getLevelAnchorId(row._id)}
       aria-labelledby={headingId}
       className={cn(
-        'border-foreground/20 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border p-2 md:items-start',
+        'border-foreground/20 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 border-t py-2 lg:gap-y-0 lg:px-2 lg:py-1.5',
         levelColumns,
       )}
     >
       <h3
         id={headingId}
         tabIndex={-1}
-        className="col-start-1 row-start-1 self-center font-mono text-base md:py-1.5"
+        className="col-start-1 row-start-1 w-fit self-center font-mono text-base lg:self-start lg:py-1.5"
       >
         Level {level}
       </h3>
-      <Form {...choices.form}>
-        <ClassChoiceCell
-          {...cellProps}
-          choicesView={choicesView}
+      <LevelEditor
+        compact={compact}
+        state={row.state}
+        classLabel={classLabel}
+        choices={choices}
+        hitPoints={hitPoints}
+        warnings={warnings}
+      >
+        <Form {...choices.form}>
+          <ClassChoiceCell
+            {...cellProps}
+            choicesView={choicesView}
+            entryId={row._id}
+            headingId={headingId}
+            versionControl={
+              familyName ? (
+                <ClassRulesControl
+                  entryId={row._id}
+                  className={familyName}
+                  classes={classes}
+                  choicesView={choicesView}
+                  switchSource={switchSource}
+                  warnings={sheetWarnings}
+                  disabled={isChangingLevels}
+                  focusAway={() => [
+                    // The row's class field, its first field, then its heading.
+                    item.current?.querySelector('[role="combobox"]'),
+                    document.getElementById(headingId),
+                  ]}
+                />
+              ) : null
+            }
+            classLabel={classLabel}
+            className={cn(cell, 'lg:col-start-2')}
+          />
+          <ClassLevelHitPoints
+            level={level}
+            editor={hitPoints}
+            hitDie={chosenClass?.hitDie ?? null}
+            warnings={warnings}
+            warningController={warningController}
+            className={cn(cell, 'lg:col-start-3')}
+          />
+          <FavoredClassBonusCell
+            {...cellProps}
+            rewards={classes.favoredClassRewardsFor(row._id)}
+            savedBonus={row.state.favoredClassBonus}
+            savedReward={classes.savedFavoredClassRewardFor(row._id)}
+            className={cn(cell, 'lg:col-start-4')}
+          />
+          <AbilityIncreaseCell
+            {...cellProps}
+            isDue={metadata?.abilityIncreaseDue ?? false}
+            className={cn(cell, 'lg:col-start-5')}
+          />
+          <ChoicesFeedback
+            level={level}
+            editor={choices}
+            className="col-span-full"
+          />
+        </Form>
+        <CastingAdvancesCell
           entryId={row._id}
-          headingId={headingId}
-          versionControl={
-            chosenClass && familyName && isFirstOfClass ? (
-              <ClassRulesControl
-                entryId={row._id}
-                className={familyName}
-                classes={classes}
-                choicesView={choicesView}
-                switchSource={switchSource}
-                warnings={sheetWarnings}
-                disabled={isChangingLevels}
-                focusAway={() => [
-                  // The row's class field, its first field, then its heading.
-                  item.current?.querySelector('[role="combobox"]'),
-                  document.getElementById(headingId),
-                ]}
-              />
-            ) : null
-          }
-          classLabel={
-            chosenClass && metadata?.classLevel
-              ? `${chosenClass.name} ${metadata.classLevel}`
-              : null
-          }
-          className={cn(cell, 'md:col-start-2')}
-        />
-        <ClassLevelHitPoints
-          level={level}
-          hpGained={row.state.hpGained}
-          hitDie={chosenClass?.hitDie ?? null}
-          warnings={warnings}
+          classes={classes}
           warningController={warningController}
-          save={(hpGained) => saveHitPoints(row._id, hpGained)}
-          className={cn(cell, 'md:col-start-3')}
+          className="col-span-full"
         />
-        <FavoredClassBonusCell
-          {...cellProps}
-          rewards={classes.favoredClassRewardsFor(row._id)}
-          savedBonus={row.state.favoredClassBonus}
-          savedReward={classes.savedFavoredClassRewardFor(row._id)}
-          className={cn(cell, 'md:col-start-4')}
+        <PrerequisiteGroups
+          groups={row.prerequisites}
+          warningController={warningController}
+          className="col-span-full"
         />
-        <AbilityIncreaseCell
-          {...cellProps}
-          isDue={metadata?.abilityIncreaseDue ?? false}
-          className={cn(cell, 'md:col-start-5')}
+        <RowCatalogDefinition
+          rowId={row._id}
+          target={{ kind: 'entry', entryId: row._id }}
+          compact
         />
-        <ClassLevelActions
-          level={level}
-          className={chosenClass?.name ?? 'Unspecified'}
-          headingId={headingId}
-          isFirst={index === 0}
-          isLast={index === count - 1}
-          isBusy={isChangingLevels}
-          cellClassName={actionsCell}
-          onInsertBefore={() => void insertLevel(level)}
-          onMove={(position) => void moveLevel(row._id, position)}
-          onDelete={onDelete}
-        />
-        <ChoicesFeedback
-          level={level}
-          editor={choices}
-          className="col-span-2 md:col-span-6"
-        />
-      </Form>
-      <CastingAdvancesCell
-        entryId={row._id}
-        classes={classes}
-        warningController={warningController}
-        className="col-span-2 md:col-span-6"
-      />
-      <PrerequisiteGroups
-        groups={row.prerequisites}
-        warningController={warningController}
-        className="col-span-2 md:col-span-6"
-      />
-      <RowCatalogDefinition
-        rowId={row._id}
-        target={{ kind: 'entry', entryId: row._id }}
-        className="col-span-2 mt-0 min-w-0 md:col-span-6"
+      </LevelEditor>
+      <LevelProgress level={level} metadata={metadata} />
+      <ClassLevelActions
+        level={level}
+        className={chosenClass?.name ?? 'Unspecified'}
+        headingId={headingId}
+        isFirst={index === 0}
+        isLast={index === count - 1}
+        isBusy={isChangingLevels}
+        cellClassName={actionsCell}
+        onInsertBefore={() => void insertLevel(level)}
+        onMove={(position) => void moveLevel(row._id, position)}
+        onDelete={onDelete}
       />
     </li>
   );

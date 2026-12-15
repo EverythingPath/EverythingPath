@@ -20,17 +20,13 @@ import type { Id } from './_generated/dataModel';
 import { readRetiredSheetIdentities } from './lib/catalogReleaseBoundary';
 import { buildCharacterSheetInput } from './lib/characterSheetData';
 import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 import type { CharacterSheetInput } from '../src/lib/character-sheet';
 import { resolveCharacterSheetGrants } from '../src/lib/character-sheet-grants';
 import {
   expectSheetIsReferencePlusL,
   referenceInput,
 } from '../src/lib/character-sheet-grants-test-helpers';
-
-/** Each sheet state a case reads, for the comparison at the end. */
-const sheetStates: CharacterSheetInput[] = [];
-/** The name of the case that read each of `sheetStates`. */
-const sheetStateCases: string[] = [];
 
 const modules = import.meta.glob('./**/*.ts');
 
@@ -140,34 +136,11 @@ const optionGrantFixture: readonly OptionGrantFixtureRow[] = [
 ];
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    await ctx.db.insert('user', {
-      tokenIdentifier: 'test|owner',
-      orgIds: [{ orgId: 'org', role: 'member' }],
-    });
-    return ctx.db.insert('campaign', {
-      name: 'Option grants',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'option-grants',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'option-grants',
-        campaignKey: 'option-grants',
-      },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Option grants',
-    kind: 'pc',
-    operationId: 'create',
-  });
+  const { t, owner, campaignId, characterId } = await campaignPc(
+    modules,
+    { name: 'Option grants', namespace: 'option-grants', players: [] },
+    'Option grants',
+  );
   const scope = { organizationId: 'org', campaignId, characterId };
   const ids = await t.run(async (ctx) => {
     const seeded = await ctx.db
@@ -332,32 +305,49 @@ async function fixture() {
     };
   });
 
+  let state: CharacterSheetInput | undefined;
+  /** The product's result for the sheet state the last read captured. */
+  function lastResult(reverse = false) {
+    if (!state) throw new Error('Missing sheet state');
+    return resolveCharacterSheetGrants(
+      reverse ? { ...state, entries: [...state.entries].reverse() } : state,
+    );
+  }
+  /** The product's result for the reference of the last read state. */
+  function lastReference(reverse = false) {
+    if (!state) throw new Error('Missing sheet state');
+    const input = referenceInput(
+      state,
+      new Set(lastResult().belowLevelledRows),
+    );
+    return resolveCharacterSheetGrants(
+      reverse ? { ...input, entries: [...input.entries].reverse() } : input,
+    );
+  }
   const read = async () => {
     const sheet = withSheetCatalog(
       await owner.query(api.characterSheet.read, scope),
     );
     if (!sheet) throw new Error('Missing sheet');
-    sheetStateCases.push(expect.getState().currentTestName ?? '');
-    sheetStates.push(
-      await t.run(async (ctx) =>
-        buildCharacterSheetInput({
-          character: { kind: 'pc' },
-          entries: await ctx.db
-            .query('characterSheetEntry')
-            .withIndex('by_characterId', (q) =>
-              q.eq('characterId', characterId),
-            )
-            .collect(),
-          catalogEntries: await ctx.db
-            .query('catalogEntry')
-            .withIndex('by_characterId', (q) =>
-              q.eq('characterId', characterId),
-            )
-            .collect(),
-          resources: undefined,
-        }),
-      ),
+    state = await t.run(async (ctx) =>
+      buildCharacterSheetInput({
+        character: { kind: 'pc' },
+        entries: await ctx.db
+          .query('characterSheetEntry')
+          .withIndex('by_characterId', (q) => q.eq('characterId', characterId))
+          .collect(),
+        catalogEntries: await ctx.db
+          .query('catalogEntry')
+          .withIndex('by_characterId', (q) => q.eq('characterId', characterId))
+          .collect(),
+        resources: undefined,
+      }),
     );
+    // Compare each saved state with its reference in the test that produced it.
+    // These fixtures must also resolve identically in reverse entry order.
+    expect(
+      expectSheetIsReferencePlusL(state, resolveCharacterSheetGrants),
+    ).toBe(false);
     return sheet;
   };
   /** Gives the sheet these Class Levels, in order, replacing its first. */
@@ -468,6 +458,8 @@ async function fixture() {
     scope,
     ids,
     read,
+    lastResult,
+    lastReference,
     setLevels,
     levelsOf,
     addLevels,
@@ -506,7 +498,7 @@ const X = 'option-grant-unlevelled';
 
 test('(a) Cleric 8 with Fire Domain chosen freely holds A, B and X under it, A and B keyed by level', async () => {
   // Asserts: A at 1, B at 6, X with no level, all counting Grants of O.
-  const { ids, setLevels, chooseOption, optionGrants, warningsOn } =
+  const { lastResult, ids, setLevels, chooseOption, optionGrants, warningsOn } =
     await fixture();
   await setLevels([ids.cleric, 8]);
   const option = await chooseOption();
@@ -516,6 +508,7 @@ test('(a) Cleric 8 with Fire Domain chosen freely holds A, B and X under it, A a
     counting(option, X),
   ]);
   expect(await warningsOn(option)).toEqual([]);
+  expect(lastResult().belowLevelledRows).toEqual(levelledRowsOf(option).sort());
 });
 
 test('(b) B arrives with the sixth Cleric level and leaves with it, as an Archetype addition does', async () => {
@@ -583,8 +576,15 @@ test('(b) B arrives with the sixth Cleric level and leaves with it, as an Archet
 test('(c) editing Fire Domain to Sun Domain leaves only its recorded Grants, dormant', async () => {
   // Asserts: with notes on A, editing O to Sun Domain leaves A dormant
   // (sourceMissing) with its notes, and B and X off the sheet.
-  const { owner, scope, ids, setLevels, chooseOption, optionGrants } =
-    await fixture();
+  const {
+    lastResult,
+    owner,
+    scope,
+    ids,
+    setLevels,
+    chooseOption,
+    optionGrants,
+  } = await fixture();
   await setLevels([ids.cleric, 8]);
   const option = await chooseOption();
   await owner.mutation(api.characterSheet.editGrantState, {
@@ -609,6 +609,7 @@ test('(c) editing Fire Domain to Sun Domain leaves only its recorded Grants, dor
       notes: 'Fire bolt 1d6+4',
     },
   ]);
+  expect(lastResult().belowLevelledRows).toEqual([]);
 });
 
 test('(c) removing Fire Domain removes its Grants and their recorded state', async () => {
@@ -1486,6 +1487,7 @@ test('fix r3 (1) a levelled Grant that supplies the prompt of an Archetype does 
   // row, so Domain Soldier stays dormant and its Domains are not on the
   // sheet; O keeps the Warden, with no warning.
   const {
+    lastResult,
     owner,
     scope,
     ids,
@@ -1523,6 +1525,7 @@ test('fix r3 (1) a levelled Grant that supplies the prompt of an Archetype does 
     counting(option, X),
   ]);
   expect(await warningsOn(option)).toEqual([]);
+  expect(lastResult().belowLevelledRows).toEqual(levelledRowsOf(option).sort());
 });
 
 test('fix r3 (2) a kept Archetype names its class: its Domains give the levelled Grants until it is un-kept', async () => {
@@ -1758,8 +1761,15 @@ test('fix r3 (4) an unlevelled row sharing its key with a levelled row of an opt
   // Asserts: Fighter 3 with Storm Soldier: Storm Domain has no class (the
   // no-class warning); its Domain Note, inheriting level 3, has the key its
   // levelled row would have, and is given, counting and listed.
-  const { ids, read, setLevels, selectArchetype, optionGrants, warningsOn } =
-    await fixture();
+  const {
+    lastResult,
+    ids,
+    read,
+    setLevels,
+    selectArchetype,
+    optionGrants,
+    warningsOn,
+  } = await fixture();
   await setLevels([ids.fighter, 3]);
   await selectArchetype(ids.fighter, ids.stormSoldier);
   expect(
@@ -1773,6 +1783,7 @@ test('fix r3 (4) an unlevelled row sharing its key with a levelled row of an opt
   expect(unresolvedText(await warningsOn(stormDomain))).toEqual([
     "Storm Domain: its powers that depend on class level are not given, because none of the Character's classes offers it. Add those powers by hand if the Character has them.",
   ]);
+  expect(lastResult().belowLevelledRows).toEqual([]);
 });
 
 test('fix r3 (5) a kept levelled Grant gives and lists what is below it', async () => {
@@ -1873,14 +1884,6 @@ test('fix r3 (5) a kept Archetype addition whose level is gone gives and lists w
 /** A Grant Key's id, written out: `grant:<n>:<source>:<level>:<n>:<entry>`. */
 const keyId = (source: string, classLevel: number | '', entry: string) =>
   `grant:${source.length}:${source}:${classLevel}:${entry.length}:${entry}`;
-/** The product's result for the sheet state the last read captured. */
-function lastResult(reverse = false) {
-  const state = sheetStates.at(-1);
-  if (!state) throw new Error('Missing sheet state');
-  return resolveCharacterSheetGrants(
-    reverse ? { ...state, entries: [...state.entries].reverse() } : state,
-  );
-}
 /** Fire Domain's Fire Bolt, Fire Resistance and the Domain Note below it. */
 const levelledRowsOf = (option: string) => {
   const fireResistance = keyId(option, 6, B);
@@ -1899,56 +1902,20 @@ const domainNoteOf = async (
   return id;
 };
 
-test('fix r4 (1) L of a free Fire Domain with enough levels: Fire Bolt, Fire Resistance and the Domain Note below it', async () => {
-  // Asserts: Cleric 8, O free: L is Fire Bolt, Fire Resistance and the
-  // Domain Note Fire Resistance gives; the Domain Note O gives with no level
-  // is not in L.
-  const { ids, read, setLevels, chooseOption } = await fixture();
-  await setLevels([ids.cleric, 8]);
-  const option = await chooseOption();
-  await read();
-  expect(lastResult().belowLevelledRows).toEqual(levelledRowsOf(option).sort());
-  expect(lastResult().belowLevelledRows).not.toContain(keyId(option, '', X));
-});
-
-test('fix r4 (1) L of the shared-key state of fix r3 (4) is empty', async () => {
-  // Asserts: Fighter 3 with Storm Soldier: the Domain Note keyed at 3, given
-  // both with no level and by the levelled row, is not in L.
-  const { ids, read, setLevels, selectArchetype } = await fixture();
-  await setLevels([ids.fighter, 3]);
-  await selectArchetype(ids.fighter, ids.stormSoldier);
-  await read();
-  expect(lastResult().belowLevelledRows).toEqual([]);
-});
-
-test('fix r4 (1) L after round 1 (c) edits Fire Domain to Sun Domain is empty: recorded Grants nothing gives are not in L', async () => {
-  // Asserts: Cleric 8, a note on Fire Bolt, O edited to Sun Domain: Fire
-  // Bolt's stored row is dormant and not in L.
-  const { owner, scope, ids, read, setLevels, chooseOption } = await fixture();
-  await setLevels([ids.cleric, 8]);
-  const option = await chooseOption();
-  await owner.mutation(api.characterSheet.editGrantState, {
-    ...scope,
-    grantKey: { source: option, classLevel: 1, entry: A },
-    state: { notes: 'Fire bolt 1d6+4' },
-    operationId: 'note-a',
-  });
-  await owner.mutation(api.characterSheet.editSelection, {
-    ...scope,
-    entryId: option,
-    catalogEntryId: ids.sunDomain,
-    operationId: 'to-sun',
-  });
-  await read();
-  expect(lastResult().belowLevelledRows).toEqual([]);
-});
-
 test('fix r4 (1) a recorded Fire Resistance below its level is in L, dormant', async () => {
   // Asserts: Cleric 6, O free, a note on Fire Resistance, a Cleric level
   // deleted: L is Fire Bolt, Fire Resistance (dormant, sourceMissing) and
   // the Domain Note below it.
-  const { owner, scope, ids, read, setLevels, levelsOf, chooseOption } =
-    await fixture();
+  const {
+    lastResult,
+    owner,
+    scope,
+    ids,
+    read,
+    setLevels,
+    levelsOf,
+    chooseOption,
+  } = await fixture();
   await setLevels([ids.cleric, 6]);
   const option = await chooseOption();
   await owner.mutation(api.characterSheet.editGrantState, {
@@ -1977,7 +1944,8 @@ test("fix r4 (1) (7) a class feature picked through Fire Bolt's prompt is in L a
   // Asserts: Cleric 8, O free, the Domain Note picked through Fire Bolt's
   // prompt: in L and counting. O turned off (so Fire Bolt is not given):
   // the pick is dormant with sourceMissing. O on again: it counts.
-  const { owner, scope, ids, read, setLevels, chooseOption } = await fixture();
+  const { lastResult, owner, scope, ids, read, setLevels, chooseOption } =
+    await fixture();
   await setLevels([ids.cleric, 8]);
   const option = await chooseOption();
   const pick = await owner.mutation(api.characterSheet.selectEntry, {
@@ -2011,38 +1979,6 @@ test("fix r4 (1) (7) a class feature picked through Fire Bolt's prompt is in L a
   expect(await pickRow()).toMatchObject({ counting: true, dormant: false });
 });
 
-test("fix r4 (1) an Archetype whose Selection names Fire Bolt's prompt is not in L", async () => {
-  // Asserts: the state of fix r3 (1): L is Fire Bolt, Fire Resistance and
-  // the Domain Note below it; Domain Soldier is not in L.
-  const {
-    owner,
-    scope,
-    ids,
-    read,
-    setLevels,
-    addLevels,
-    chooseOption,
-    selectArchetype,
-  } = await fixture();
-  await setLevels([ids.warden, 6], [ids.fighter, 2]);
-  const option = await chooseOption();
-  await selectArchetype(ids.fighter, ids.domainSoldier);
-  const archetype = (await read()).entries.find(
-    (entry) => entry.kind === 'archetype',
-  )?._id;
-  if (!archetype) throw new Error('Missing archetype');
-  await owner.mutation(api.characterSheet.editSelection, {
-    ...scope,
-    entryId: archetype,
-    selectionSource: boltGifts(option),
-    operationId: 'archetype-through-fire-bolt',
-  });
-  await addLevels(ids.fighter, 1);
-  await read();
-  expect(lastResult().belowLevelledRows).toEqual(levelledRowsOf(option).sort());
-});
-
-/** Gives Fire Domain Sun Domain at 1st level, and Sun Domain Fire Resistance at 1st. */
 async function nestedSunDomain(sheet: Awaited<ReturnType<typeof fixture>>) {
   await sheet.t.run(async (ctx) => {
     const fireResistance = (
@@ -2100,7 +2036,7 @@ test('fix r4 (2) (5) a nested option given by a levelled row gets no class from 
     expect(warnings.map(({ fingerprint }) => fingerprint)).toEqual([
       JSON.stringify(['option-grant-sun-domain', { kind: 'belowLevelledRow' }]),
     ]);
-    expect(lastResult().optionClasses[sun]).toEqual({
+    expect(sheet.lastResult().optionClasses[sun]).toEqual({
       kind: 'belowLevelledRow',
     });
   };
@@ -2338,7 +2274,7 @@ test("fix r4 (3) two free options, each with an Archetype chosen through its Fir
   expect(await optionGrants(second)).toEqual(sunGrants(second));
   const warden = { kind: 'class', family: 'option-grant-domain-class' };
   for (const reverse of [false, true]) {
-    const result = lastResult(reverse);
+    const result = sheet.lastResult(reverse);
     expect(result.optionClasses).toEqual({ [first]: warden, [second]: warden });
     expect(
       archetypes.map(
@@ -2463,7 +2399,7 @@ test("fix r4 (5) two options chosen through each other's Fire Bolt prompt, the f
   expect(await optionGrants(second)).toEqual([]);
   const noClass = { kind: 'belowLevelledRow' };
   for (const reverse of [false, true]) {
-    const result = lastResult(reverse);
+    const result = sheet.lastResult(reverse);
     expect(result.optionClasses).toEqual({
       [first]: noClass,
       [second]: noClass,
@@ -2480,15 +2416,6 @@ test("fix r4 (5) two options chosen through each other's Fire Bolt prompt, the f
 /** The Grant ids of a result's rows. */
 const rowIdsOf = (result: ReturnType<typeof resolveCharacterSheetGrants>) =>
   result.allEntries.map(({ entry }) => entry._id);
-/** The product's result for the reference of the last read state. */
-function lastReference(reverse = false) {
-  const state = sheetStates.at(-1);
-  if (!state) throw new Error('Missing sheet state');
-  const input = referenceInput(state, new Set(lastResult().belowLevelledRows));
-  return resolveCharacterSheetGrants(
-    reverse ? { ...input, entries: [...input.entries].reverse() } : input,
-  );
-}
 /** The ids of the fixture's definitions with these rule identities. */
 async function definitionsOf(
   sheet: Awaited<ReturnType<typeof fixture>>,
@@ -2569,8 +2496,8 @@ test('fix r5 (1) Cleric Domains giving Sun Domain without a level and a copy at 
     ),
   ).toEqual([]);
   for (const reverse of [false, true]) {
-    const result = lastResult(reverse);
-    const reference = lastReference(reverse);
+    const result = sheet.lastResult(reverse);
+    const reference = sheet.lastReference(reverse);
     expect({
       reverse,
       sunClass: result.optionClasses[sun],
@@ -2695,12 +2622,12 @@ test('fix r5 (1) a copy of the Domain Note at the level Storm Domain gives it wi
     copy: () => ({}),
   });
   for (const reverse of [false, true]) {
-    const result = lastResult(reverse);
+    const result = sheet.lastResult(reverse);
     expect({
       reverse,
       inL: result.belowLevelledRows.includes(note),
       class: result.optionClasses[note],
-      referenceClass: lastReference(reverse).optionClasses[note],
+      referenceClass: sheet.lastReference(reverse).optionClasses[note],
       definition: result.allEntries.find(({ entry }) => entry._id === note)
         ?.entry,
     }).toMatchObject({
@@ -2736,8 +2663,8 @@ test('fix r5 (1) a copy of the Domain Note giving Fire Bolt at 3rd adds nothing 
   });
   const bolt = keyId(note, 3, A);
   for (const reverse of [false, true]) {
-    const result = lastResult(reverse);
-    const reference = lastReference(reverse);
+    const result = sheet.lastResult(reverse);
+    const reference = sheet.lastReference(reverse);
     expect({
       reverse,
       inL: result.belowLevelledRows.includes(bolt),
@@ -2814,7 +2741,7 @@ test("fix r5 (2) a kept Sun Domain that nothing gives, chosen through Fire Bolt'
       counting: row?.counting,
       dormant: row?.dormant,
       reason: row?.reason,
-      inL: lastResult().belowLevelledRows.includes(sun),
+      inL: sheet.lastResult().belowLevelledRows.includes(sun),
     };
   };
   await keep(true);
@@ -2837,35 +2764,9 @@ test('fix r5 (3) a free Fire Domain at Cleric 1 lists Fire Bolt alone in L: the 
   // Asserts (Standards 1): Cleric 1, Fire Domain free: the result lists
   // Fire Bolt alone (Fire Resistance and its Domain Note are not on the
   // sheet).
-  const { ids, setLevels, chooseOption, read } = await fixture();
+  const { lastResult, ids, setLevels, chooseOption, read } = await fixture();
   await setLevels([ids.cleric, 1]);
   const option = await chooseOption();
   await read();
   expect(lastResult().belowLevelledRows).toEqual([keyId(option, 1, A)]);
-});
-
-test('fix r4 (9) on every sheet state the cases build, the sheet is its reference plus L', () => {
-  // Asserts, for each distinct state read above (rounds 1 to 5), the shared
-  // comparison of amendments 5 and 6 (`expectSheetIsReferencePlusL`: (i) to
-  // (iv) of fix r4 row (9), (iii) over every row, and (v)).
-  const states = new Map<
-    string,
-    { state: CharacterSheetInput; name: string }
-  >();
-  sheetStates.forEach((state, index) =>
-    states.set(JSON.stringify(state), {
-      state,
-      name: sheetStateCases[index] ?? '',
-    }),
-  );
-  expect(states.size).toBe(157);
-  // A reference that differs under reversal is the base's (amendment 5,
-  // "Known and not changed"); none of these states has one.
-  expect(
-    [...states.values()].flatMap(({ state, name }) =>
-      expectSheetIsReferencePlusL(state, resolveCharacterSheetGrants)
-        ? [name]
-        : [],
-    ),
-  ).toEqual([]);
 });

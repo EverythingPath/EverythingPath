@@ -155,7 +155,7 @@ test('a Seducer witch names Charisma from Seducer; an Eldritch Scion magus names
   expect(figureText('Casting ability')).toBe(
     'Charismafrom SeducerBonus spells use permanent Charisma.',
   );
-  expect(figureText('Preparation')).toBe('Prepared, familiar');
+  expect(figureText('Preparation')).toBe('Prepared');
   expect(screen.queryByText('Spell list')).toBeNull();
   cleanup();
 
@@ -171,7 +171,7 @@ test('a Seducer witch names Charisma from Seducer; an Eldritch Scion magus names
     'Charismafrom Eldritch ScionBonus spells use permanent Charisma.',
   );
   expect(figureText('Preparation')).toBe(
-    'Spontaneous, spells knownfrom Eldritch Scion and Mindblade',
+    'Spontaneousfrom Eldritch Scion and Mindblade',
   );
   cleanup();
 

@@ -92,6 +92,7 @@ export function CreateCharacterSheet({
                   <FormLabel className={label}>Name</FormLabel>
                   <FormControl>
                     <Input
+                      autoFocus
                       {...field}
                       autoComplete="off"
                       disabled={maintenance.readOnly}

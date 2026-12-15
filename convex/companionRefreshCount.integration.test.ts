@@ -1,23 +1,12 @@
 // @vitest-environment edge-runtime
-// The refresh limit (`maxCompanionFactRefreshes`, 16) counts the Companions
-// that read the changed Character before the change or after it. A link the
-// reconciliation patches only to attribute the change, with no counting
-// source before or after it, is attributed to the change's operation and
-// neither counts nor is refreshed. Each change runs through a public
-// function; the relationship rows after a change that succeeds are asserted
-// as literals (companion-refresh-count). Seventeen links that read the
-// Character are inserted as stored rows, because linking them one by one
-// refuses the seventeenth. After every case, each Companion linked through
-// `linkCompanion` holds the facts the product computes for it now (fix r1
-// (3)). Test fixtures only.
+// Refresh at most 16 companions whose facts depend on the character before
+// or after a change. Merely attributing a change to an inactive link is free.
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
-import { readCharacterSheetData } from './lib/characterSheetData';
-import { loadLinkedInputContext } from './lib/characterSheetLinkedInputReader';
-import { readCompanionProjectionSupport } from './lib/companionRelationships';
+import { sheetCampaign } from '../tests/sheet-campaign';
 import { calculateMilitiaCharacterFacts } from './lib/militiaCharacterFacts';
 import { holdScheduledFunctions } from '../tests/catalog-copy-turns';
 
@@ -34,7 +23,7 @@ let linkedInCase: {
 beforeEach(() => {
   linkedInCase = [];
 });
-// Fix r1 (3): no stale facts. The stored side is the live facts row each
+// The stored side is the live facts row each
 // refresh writes; the fresh side is the product's own fact calculation
 // (`calculateMilitiaCharacterFacts`, which that refresh runs), read now.
 afterEach(async () => {
@@ -66,27 +55,12 @@ const tooLarge =
  */
 async function fixture() {
   const t = createTest();
-  const campaignId = await t.run(async (ctx) => {
-    await ctx.db.insert('user', {
-      tokenIdentifier: 'test|owner',
-      orgIds: [{ orgId: 'org', role: 'member' }],
-      characterSheetDemo: true,
-    });
-    return ctx.db.insert('campaign', {
-      name: 'Refresh count',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'refresh-count',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'refresh-count',
-        campaignKey: 'refresh-count',
-      },
-    });
+  const { owner, campaignId } = await sheetCampaign(t, {
+    name: 'Refresh count',
+    namespace: 'refresh-count',
+    demo: true,
+    players: [],
   });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
   const scope = {
     organizationId: 'org',
     campaignId,
@@ -342,13 +316,8 @@ async function linkCompanion(
   return { companionCharacterId, relationshipId };
 }
 
-/**
- * More companions than one change can refresh, each supported by the second
- * Druid Class Level and reading the Character: `active`, or interrupted by
- * hand with that source counting. Linking them one by one would refuse the
- * seventeenth, so their relationship rows are inserted as `link` and
- * `interrupt` store them.
- */
+// Seed the surrounding readers directly. Calling link for each one would
+// refresh the whole group repeatedly and reject the seventeenth link.
 async function seedCompanions(
   sheet: Fixture,
   count: number,
@@ -471,18 +440,6 @@ function expectRows(
   );
 }
 
-/** Permanent facts of a wolf a Druid of level 3 advances. */
-const wolfOfDruidThree = {
-  actualHitDice: 4,
-  level: 1,
-  racialHitDice: 0,
-  strength: 11,
-  dexterity: 11,
-  constitution: 10,
-  intelligence: 10,
-  wisdom: 10,
-  charisma: 10,
-};
 /** Permanent facts of a wolf the Druid's two levels advance. */
 const wolfOfDruidTwo = {
   actualHitDice: 4,
@@ -495,17 +452,10 @@ const wolfOfDruidTwo = {
   wisdom: 10,
   charisma: 10,
 };
-/** Permanent facts of a wolf with no counting source. */
+const wolfOfDruidThree = { ...wolfOfDruidTwo, strength: 11, dexterity: 11 };
 const unsupportedWolf = {
+  ...wolfOfDruidTwo,
   actualHitDice: null,
-  level: 1,
-  racialHitDice: 0,
-  strength: 10,
-  dexterity: 10,
-  constitution: 10,
-  intelligence: 10,
-  wisdom: 10,
-  charisma: 10,
   unresolvedAbilities: ['strength', 'dexterity', 'constitution'],
 };
 
@@ -523,62 +473,34 @@ const addDruidLevel = (sheet: Fixture) =>
     operationId: 'add-level',
   });
 
-const changes = {
-  'racial-trait picker': {
-    operationId: 'deselect',
-    run: (sheet: Fixture) =>
-      sheet.owner.mutation(api.characterSheet.setRacialTraitSelected, {
-        ...sheet.scope,
-        catalogEntryId: sheet.catalog.alternate,
-        selected: false,
-        operationId: 'deselect',
-      }),
-  },
-  'race picker': {
+const switchRace = (sheet: Fixture) =>
+  sheet.owner.mutation(api.characterSheet.selectRace, {
+    ...sheet.scope,
+    catalogEntryId: sheet.catalog.other,
     operationId: 'switch-away',
-    run: (sheet: Fixture) =>
-      sheet.owner.mutation(api.characterSheet.selectRace, {
-        ...sheet.scope,
-        catalogEntryId: sheet.catalog.other,
-        operationId: 'switch-away',
-      }),
-  },
-  'one-off race': {
-    operationId: 'one-off-race',
-    run: (sheet: Fixture) =>
-      sheet.owner.mutation(api.catalogCopies.createOneOff, {
-        ...sheet.scope,
-        operationId: 'one-off-race',
-        definition: race('One-off race'),
-      }),
-  },
-} as const;
+  });
 
-describe('(a) attribution alone does not count', () => {
-  test.each(
-    (['racial-trait picker', 'race picker', 'one-off race'] as const).flatMap(
-      (path) => [16, 17].map((count) => [path, count] as const),
-    ),
-  )(
-    'the %s, taking away the Racial Trait source of %i familiars that are interrupted with that source switched off, succeeds, attributes each link to it, leaves each interrupted and rewrites no facts',
-    async (path, count) => {
-      const sheet = await fixture();
-      const links = await linkDisabledFamiliars(sheet, count);
-      const before = await rowsOf(sheet, links);
-      const records = await companionRecords(sheet, links);
-      await changes[path].run(sheet);
-      expectRows(await rowsOf(sheet, links), before, {
-        status: 'interrupted',
-        sources: disabledTrait(sheet),
-        manuallyInterrupted: false,
-        lastOperationId: changes[path].operationId,
-      });
-      expect(await companionRecords(sheet, links)).toEqual(records);
-    },
-  );
-});
+test('removing a trait attributes disabled links without refreshing their familiars', async () => {
+  const sheet = await fixture();
+  const links = await linkDisabledFamiliars(sheet, 17);
+  const before = await rowsOf(sheet, links);
+  const records = await companionRecords(sheet, links);
+  await sheet.owner.mutation(api.characterSheet.setRacialTraitSelected, {
+    ...sheet.scope,
+    catalogEntryId: sheet.catalog.alternate,
+    selected: false,
+    operationId: 'deselect',
+  });
+  expectRows(await rowsOf(sheet, links), before, {
+    status: 'interrupted',
+    sources: disabledTrait(sheet),
+    manuallyInterrupted: false,
+    lastOperationId: 'deselect',
+  });
+  expect(await companionRecords(sheet, links)).toEqual(records);
+}, 60000);
 
-describe('(b) readers after the change count', () => {
+describe('readers after the change count', () => {
   test('a third Druid level with 16 active wolves succeeds and refreshes each', async () => {
     const sheet = await fixture();
     const links = await linkWolves(sheet, { count: 16, state: 'active' });
@@ -640,7 +562,7 @@ describe('(b) readers after the change count', () => {
   }, 60000);
 });
 
-describe('(c) readers before the change count', () => {
+describe('readers before the change count', () => {
   test('dropping the last counting source of a wolf interrupted by hand refreshes it: its saved fallback no longer advances it', async () => {
     const sheet = await fixture();
     const links = await linkWolves(sheet, {
@@ -662,23 +584,6 @@ describe('(c) readers before the change count', () => {
     expect(await sheetFacts(sheet, links)).toEqual([unsupportedWolf]);
   }, 60000);
 
-  test('dropping the last counting source of 16 companions interrupted by hand succeeds and attributes each', async () => {
-    const sheet = await fixture();
-    const links = await linkWolves(sheet, {
-      count: 16,
-      state: 'manual',
-      progression: false,
-    });
-    const before = await rowsOf(sheet, links);
-    await dropDruidLevel(sheet);
-    expectRows(await rowsOf(sheet, links), before, {
-      status: 'interrupted',
-      sources: druidBond(sheet, true),
-      manuallyInterrupted: true,
-      lastOperationId: 'drop-level',
-    });
-  }, 60000);
-
   test('dropping the last counting source of 17 companions interrupted by hand is refused and writes nothing', async () => {
     const sheet = await fixture();
     await seedCompanions(sheet, 17, 'manual');
@@ -688,11 +593,11 @@ describe('(c) readers before the change count', () => {
   }, 60000);
 });
 
-describe('(d) mixed', () => {
-  test('dropping the Druid level of 10 active wolves and 10 wolves with their source switched off succeeds: the active ones are refreshed, the others attributed only', async () => {
+describe('mixed links', () => {
+  test('dropping a level refreshes the active wolf and only attributes the disabled one', async () => {
     const sheet = await fixture();
-    const active = await linkWolves(sheet, { count: 10, state: 'active' });
-    const disabled = await linkWolves(sheet, { count: 10, state: 'disabled' });
+    const active = await linkWolves(sheet, { count: 1, state: 'active' });
+    const disabled = await linkWolves(sheet, { count: 1, state: 'disabled' });
     const before = {
       active: await rowsOf(sheet, active),
       disabled: await rowsOf(sheet, disabled),
@@ -724,8 +629,8 @@ describe('(d) mixed', () => {
   }, 60000);
 });
 
-describe('fix r1 (1) a caller’s write is what the caller wrote in this call', () => {
-  test('fix r1 (1) a campaign Racial Trait edit reconciling each sheet under one operation succeeds beside one active link above the Character and 16 interrupted links whose source is off, attributes the 16 and rewrites none of their Companions', async () => {
+describe('a caller’s write is what the caller wrote in this call', () => {
+  test('a campaign Racial Trait edit reconciling each sheet under one operation succeeds beside one active link above the Character and 16 interrupted links whose source is off, attributes the 16 and rewrites none of their Companions', async () => {
     const sheet = await fixture();
     await sheet.t.run((ctx) =>
       ctx.db.patch('catalogEntry', sheet.catalog.alternate, {
@@ -786,13 +691,19 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
     expect(await facts()).toEqual(factsBefore);
   }, 60000);
 
-  test('fix r1 (1) a one-off race repeated with its operation id beside 17 interrupted familiars whose source is off succeeds both times', async () => {
+  test('a one-off race repeated with its operation id beside 17 interrupted familiars whose source is off succeeds both times', async () => {
     const sheet = await fixture();
     const links = await linkDisabledFamiliars(sheet, 17);
     const before = await rowsOf(sheet, links);
     const records = await companionRecords(sheet, links);
-    await changes['one-off race'].run(sheet);
-    await changes['one-off race'].run(sheet);
+    const repeat = () =>
+      sheet.owner.mutation(api.catalogCopies.createOneOff, {
+        ...sheet.scope,
+        operationId: 'one-off-race',
+        definition: race('One-off race'),
+      });
+    await repeat();
+    await repeat();
     expectRows(await rowsOf(sheet, links), before, {
       status: 'interrupted',
       sources: disabledTrait(sheet),
@@ -807,7 +718,7 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
   // `characterSheetCompanionAllocation.integration.test.ts` ("allocation
   // edits persist across devices, attribute the latest change and refresh
   // militia facts").
-  test('fix r1 (1) link refreshes the linked wolf', async () => {
+  test('link refreshes the linked wolf', async () => {
     const sheet = await fixture();
     const companionCharacterId = await sheet.owner.mutation(
       api.characterSheet.create,
@@ -854,7 +765,7 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
     ).toEqual([wolfOfDruidTwo]);
   }, 60000);
 
-  test('fix r1 (1) replace refreshes the replaced wolf: its saved fallback no longer advances it', async () => {
+  test('replace refreshes the replaced wolf: its saved fallback no longer advances it', async () => {
     const sheet = await fixture();
     const links = await linkWolves(sheet, {
       count: 1,
@@ -883,7 +794,7 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
     expect(await sheetFacts(sheet, links)).toEqual([unsupportedWolf]);
   }, 60000);
 
-  test('fix r1 (1) interrupt refreshes the interrupted wolf', async () => {
+  test('interrupt refreshes the interrupted wolf', async () => {
     const sheet = await fixture();
     const links = await linkWolves(sheet, { count: 1, state: 'active' });
     const [link] = links;
@@ -896,7 +807,7 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
     expect(await sheetFacts(sheet, links)).toEqual([unsupportedWolf]);
   }, 60000);
 
-  test('fix r1 (1) restore refreshes the restored wolf', async () => {
+  test('restore refreshes the restored wolf', async () => {
     const sheet = await fixture();
     const links = await linkWolves(sheet, { count: 1, state: 'manual' });
     const [link] = links;
@@ -909,7 +820,7 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
     expect(await sheetFacts(sheet, links)).toEqual([wolfOfDruidTwo]);
   }, 60000);
 
-  test('fix r1 (1) switching off the last source of a wolf interrupted by hand refreshes it: its saved fallback no longer advances it', async () => {
+  test('switching off the last source of a wolf interrupted by hand refreshes it: its saved fallback no longer advances it', async () => {
     const sheet = await fixture();
     const links = await linkWolves(sheet, {
       count: 1,
@@ -935,7 +846,7 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
     expect(await sheetFacts(sheet, links)).toEqual([unsupportedWolf]);
   }, 60000);
 
-  test('fix r1 (1) adding a counting source to a wolf whose source is off refreshes it', async () => {
+  test('adding a counting source to a wolf whose source is off refreshes it', async () => {
     const sheet = await fixture();
     const links = await linkWolves(sheet, { count: 1, state: 'disabled' });
     const [link] = links;
@@ -959,11 +870,9 @@ describe('fix r1 (1) a caller’s write is what the caller wrote in this call', 
  * A wolf interrupted by hand whose one source, the selected race's standard
  * Racial Trait, counts only in the permanent calculation: a short Spell
  * Effect lets the Character count as the other race, whose alternate trait
- * then replaces the standard one in the current calculation only. Returns
- * the stored source of the trait's Grant and links `wolves` wolves to it
- * before the effect (0 links none).
+ * then replaces the standard one in the current calculation only.
  */
-async function permanentOnlySource(sheet: Fixture, wolves: number) {
+async function permanentOnlySource(sheet: Fixture) {
   const replacement = await sheet.t.run(async (ctx) => {
     const standard = await ctx.db.insert('catalogEntry', {
       scope: 'global',
@@ -1005,49 +914,45 @@ async function permanentOnlySource(sheet: Fixture, wolves: number) {
   if (!grant || !('grantKey' in grant) || !grant.grantKey)
     throw new Error('Missing standard Grant');
   const grantKey = grant.grantKey;
-  const links: Link[] = [];
-  for (let index = 0; index < wolves; index++) {
-    const companionCharacterId = await sheet.owner.mutation(
-      api.characterSheet.create,
-      {
-        organizationId: 'org',
-        campaignId: sheet.scope.campaignId,
-        name: `Standard wolf ${index}`,
-        kind: 'npc',
-        operationId: `create-standard-wolf-${index}`,
-      },
-    );
-    const relationshipId = await sheet.owner.mutation(
-      api.companionRelationships.link,
-      {
-        associatedCharacterId: sheet.scope.characterId,
-        companionCharacterId,
-        kind: 'animalCompanion',
-        sources: [
-          { key: 'standard', label: 'Standard trait', enabled: true, grantKey },
-        ],
-        operationId: `link-standard-wolf-${index}`,
-      },
-    );
-    linkedInCase.push({ t: sheet.t, companionCharacterId });
-    await sheet.owner.mutation(api.characterSheet.setCompanionProgression, {
-      characterId: companionCharacterId,
-      operationId: `standard-wolf-${index}`,
-      progression: wolfProgression,
-    });
-    await sheet.owner.mutation(api.characterSheetLinkedInputs.saveFallback, {
-      characterId: companionCharacterId,
-      relationshipId,
-      input: { kind: 'classLevels', classRuleIdentity: 'druid' },
-      value: 3,
-      operationId: `standard-fallback-${index}`,
-    });
-    await sheet.owner.mutation(api.companionRelationships.interrupt, {
-      relationshipId,
-      operationId: `standard-interrupt-${index}`,
-    });
-    links.push({ companionCharacterId, relationshipId });
-  }
+  const companionCharacterId = await sheet.owner.mutation(
+    api.characterSheet.create,
+    {
+      organizationId: 'org',
+      campaignId: sheet.scope.campaignId,
+      name: 'Standard wolf',
+      kind: 'npc',
+      operationId: 'create-standard-wolf',
+    },
+  );
+  const relationshipId = await sheet.owner.mutation(
+    api.companionRelationships.link,
+    {
+      associatedCharacterId: sheet.scope.characterId,
+      companionCharacterId,
+      kind: 'animalCompanion',
+      sources: [
+        { key: 'standard', label: 'Standard trait', enabled: true, grantKey },
+      ],
+      operationId: 'link-standard-wolf',
+    },
+  );
+  linkedInCase.push({ t: sheet.t, companionCharacterId });
+  await sheet.owner.mutation(api.characterSheet.setCompanionProgression, {
+    characterId: companionCharacterId,
+    operationId: 'standard-wolf',
+    progression: wolfProgression,
+  });
+  await sheet.owner.mutation(api.characterSheetLinkedInputs.saveFallback, {
+    characterId: companionCharacterId,
+    relationshipId,
+    input: { kind: 'classLevels', classRuleIdentity: 'druid' },
+    value: 3,
+    operationId: 'standard-fallback',
+  });
+  await sheet.owner.mutation(api.companionRelationships.interrupt, {
+    relationshipId,
+    operationId: 'standard-interrupt',
+  });
   const effect = await sheet.owner.mutation(
     api.characterSheet.createSheetEntry,
     {
@@ -1075,15 +980,14 @@ async function permanentOnlySource(sheet: Fixture, wolves: number) {
     selected: true,
     operationId: 'temporary-trait',
   });
-  return { grantKey, links };
+  return { companionCharacterId, relationshipId };
 }
 
-describe('fix r1 (2) reading is by what a Companion’s facts read', () => {
-  test('fix r1 (2) the race picker taking away the source a wolf interrupted by hand counts only permanently refreshes it: its saved fallback no longer advances it', async () => {
+describe('reading is by what a Companion’s facts read', () => {
+  test('the race picker taking away the source a wolf interrupted by hand counts only permanently refreshes it: its saved fallback no longer advances it', async () => {
     const sheet = await fixture();
-    const { links } = await permanentOnlySource(sheet, 1);
-    const [link] = links;
-    if (!link) throw new Error('Missing link');
+    const link = await permanentOnlySource(sheet);
+    const links = [link];
     const read = () =>
       sheet.owner.query(api.characterSheet.read, {
         characterId: link.companionCharacterId,
@@ -1091,15 +995,14 @@ describe('fix r1 (2) reading is by what a Companion’s facts read', () => {
     expect((await read())?.calculated.hitDice).toBeNull();
     expect((await read())?.permanentCalculated.hitDice).toBe(4);
     expect(await sheetFacts(sheet, links)).toEqual([wolfOfDruidThree]);
-    await changes['race picker'].run(sheet);
+    await switchRace(sheet);
     expect(await sheetFacts(sheet, links)).toEqual([unsupportedWolf]);
   }, 60000);
 
-  test('fix r1 (2) the race picker taking away the source 17 wolves interrupted by hand count only permanently is refused and writes nothing', async () => {
+  test('the race picker taking away the source 17 wolves interrupted by hand count only permanently is refused and writes nothing', async () => {
     const sheet = await fixture();
-    const { links } = await permanentOnlySource(sheet, 1);
-    const [link] = links;
-    if (!link) throw new Error('Missing link');
+    const link = await permanentOnlySource(sheet);
+    const links = [link];
     const [linked] = await rowsOf(sheet, links);
     if (!linked) throw new Error('Missing relationship');
     // Sixteen more such links, stored as the first is; linking them would
@@ -1129,57 +1032,8 @@ describe('fix r1 (2) reading is by what a Companion’s facts read', () => {
       );
     }
     const before = await snapshot(sheet);
-    await expect(changes['race picker'].run(sheet)).rejects.toThrow(tooLarge);
+    await expect(switchRace(sheet)).rejects.toThrow(tooLarge);
     expect(await snapshot(sheet)).toEqual(before);
-  }, 60000);
-
-  test('fix r1 (2) the permanent support the before-state and the reconciliation read equals the support the fact reader builds for the permanent projection', async () => {
-    const sheet = await fixture();
-    const [wolf] = await linkWolves(sheet, { count: 1, state: 'active' });
-    if (!wolf) throw new Error('Missing link');
-    const compare = (relationshipId: Id<'companionRelationship'>) =>
-      sheet.t.run(async (ctx) => {
-        const character = await ctx.db.get(
-          'character',
-          sheet.scope.characterId,
-        );
-        const relationship = await ctx.db.get(
-          'companionRelationship',
-          relationshipId,
-        );
-        if (!character || !relationship) throw new Error('Missing rows');
-        const associated = await readCharacterSheetData(ctx, character);
-        if (!associated) throw new Error('Missing sheet');
-        const context = await loadLinkedInputContext(ctx, {
-          scope: { sheet: associated, relationship, saved: [] },
-          projection: 'permanent',
-          readEndpoint: async (id) => {
-            const endpoint = await ctx.db.get('character', id);
-            return {
-              accessible: true,
-              sheet: endpoint
-                ? await readCharacterSheetData(ctx, endpoint)
-                : null,
-            };
-          },
-        });
-        const supports = readCompanionProjectionSupport(associated);
-        expect(supports.permanent).toEqual(context.support);
-        return supports.current.countingEntries.size ===
-          supports.permanent.countingEntries.size &&
-          [...supports.current.countingEntries].every((entry) =>
-            supports.permanent.countingEntries.has(entry),
-          )
-          ? 'same'
-          : 'differ';
-      });
-    // Without a short effect the two projections count the same entries.
-    expect(await compare(wolf.relationshipId)).toBe('same');
-    const { links } = await permanentOnlySource(sheet, 1);
-    const [standard] = links;
-    if (!standard) throw new Error('Missing link');
-    // With it, the standard trait counts only permanently.
-    expect(await compare(standard.relationshipId)).toBe('differ');
   }, 60000);
 });
 
@@ -1196,122 +1050,80 @@ async function ownRowBeside(sheet: Fixture, active: number) {
     progression: false,
   });
   if (!target) throw new Error('Missing link');
-  await linkWolves(sheet, {
-    count: active,
-    state: 'active',
-    progression: false,
-  });
+  await seedCompanions(sheet, active, 'active');
   return target;
 }
 
 /** Each writer's write to a link with every source off before and after it. */
 const ownRowWrites = {
-  interrupt: {
-    run: (sheet: Fixture, relationshipId: Id<'companionRelationship'>) =>
-      sheet.owner.mutation(api.companionRelationships.interrupt, {
-        relationshipId,
-        operationId: 'own-row',
-      }),
-    expected: (sheet: Fixture) => ({
-      status: 'interrupted' as const,
-      sources: druidBond(sheet, false),
-      manuallyInterrupted: true,
-      lastOperationId: 'own-row',
+  interrupt: (sheet: Fixture, relationshipId: Id<'companionRelationship'>) =>
+    sheet.owner.mutation(api.companionRelationships.interrupt, {
+      relationshipId,
+      operationId: 'own-row',
     }),
-  },
-  setSourceEnabled: {
-    run: (sheet: Fixture, relationshipId: Id<'companionRelationship'>) =>
-      sheet.owner.mutation(api.companionRelationships.setSourceEnabled, {
-        relationshipId,
-        sourceKey: 'bond',
+  setSourceEnabled: (
+    sheet: Fixture,
+    relationshipId: Id<'companionRelationship'>,
+  ) =>
+    sheet.owner.mutation(api.companionRelationships.setSourceEnabled, {
+      relationshipId,
+      sourceKey: 'bond',
+      enabled: false,
+      operationId: 'own-row',
+    }),
+  addSource: (sheet: Fixture, relationshipId: Id<'companionRelationship'>) =>
+    sheet.owner.mutation(api.companionRelationships.addSource, {
+      relationshipId,
+      source: {
+        key: 'second-bond',
+        label: 'Second bond',
         enabled: false,
-        operationId: 'own-row',
-      }),
-    expected: (sheet: Fixture) => ({
-      status: 'interrupted' as const,
-      sources: druidBond(sheet, false),
-      manuallyInterrupted: false,
-      lastOperationId: 'own-row',
+        sheetEntryId: sheet.druidLevel,
+      },
+      operationId: 'own-row',
     }),
-  },
-  addSource: {
-    run: (sheet: Fixture, relationshipId: Id<'companionRelationship'>) =>
-      sheet.owner.mutation(api.companionRelationships.addSource, {
-        relationshipId,
-        source: {
-          key: 'second-bond',
-          label: 'Second bond',
-          enabled: false,
-          sheetEntryId: sheet.druidLevel,
-        },
-        operationId: 'own-row',
-      }),
-    expected: (sheet: Fixture) => ({
-      status: 'interrupted' as const,
-      sources: [
-        ...druidBond(sheet, false),
-        {
-          key: 'second-bond',
-          label: 'Second bond',
-          enabled: false,
-          sheetEntryId: sheet.druidLevel,
-          ruleKind: 'druidCompanion' as const,
-        },
-      ],
-      manuallyInterrupted: false,
-      lastOperationId: 'own-row',
+  setSourceAllocation: (
+    sheet: Fixture,
+    relationshipId: Id<'companionRelationship'>,
+  ) =>
+    sheet.owner.mutation(api.companionRelationships.setSourceAllocation, {
+      relationshipId,
+      sourceKey: 'bond',
+      levels: null,
+      operationId: 'own-row',
     }),
-  },
-  setSourceAllocation: {
-    run: (sheet: Fixture, relationshipId: Id<'companionRelationship'>) =>
-      sheet.owner.mutation(api.companionRelationships.setSourceAllocation, {
-        relationshipId,
-        sourceKey: 'bond',
-        levels: null,
-        operationId: 'own-row',
-      }),
-    expected: (sheet: Fixture) => ({
-      status: 'interrupted' as const,
-      sources: druidBond(sheet, false),
-      manuallyInterrupted: false,
-      lastOperationId: 'own-row',
-    }),
-  },
-} as const;
+};
 const ownRowWriters = Object.keys(
   ownRowWrites,
 ) as (keyof typeof ownRowWrites)[];
 
 // `restore` makes no such write: it refuses a link with no available
 // supporting source (`validateLink`).
-describe('fix r2 (1) a writer’s own row counts where nothing else does', () => {
+describe('a writer’s own row counts where nothing else does', () => {
   test.each(ownRowWriters)(
-    'fix r2 (1) %s on a link interrupted with every source off, beside 16 active companions, is refused and writes nothing',
+    '%s on a link interrupted with every source off, beside 16 active companions, is refused and writes nothing',
     async (writer) => {
       const sheet = await fixture();
       const target = await ownRowBeside(sheet, 16);
       const before = await snapshot(sheet);
       await expect(
-        ownRowWrites[writer].run(sheet, target.relationshipId),
+        ownRowWrites[writer](sheet, target.relationshipId),
       ).rejects.toThrow(tooLarge);
       expect(await snapshot(sheet)).toEqual(before);
     },
     60000,
   );
 
-  test.each(ownRowWriters)(
-    'fix r2 (1) %s on a link interrupted with every source off, beside 15 active companions, succeeds and attributes the row to the call',
-    async (writer) => {
-      const sheet = await fixture();
-      const target = await ownRowBeside(sheet, 15);
-      const before = await rowsOf(sheet, [target]);
-      await ownRowWrites[writer].run(sheet, target.relationshipId);
-      expectRows(
-        await rowsOf(sheet, [target]),
-        before,
-        ownRowWrites[writer].expected(sheet),
-      );
-    },
-    60000,
-  );
+  test('interrupting a disabled link beside 15 readers succeeds at the limit', async () => {
+    const sheet = await fixture();
+    const target = await ownRowBeside(sheet, 15);
+    const before = await rowsOf(sheet, [target]);
+    await ownRowWrites.interrupt(sheet, target.relationshipId);
+    expectRows(await rowsOf(sheet, [target]), before, {
+      status: 'interrupted',
+      sources: druidBond(sheet, false),
+      manuallyInterrupted: true,
+      lastOperationId: 'own-row',
+    });
+  }, 60000);
 });

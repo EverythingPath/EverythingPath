@@ -782,7 +782,7 @@ function withGrants(
   };
 }
 function renderPage() {
-  render(
+  return render(
     <CharacterSheetPage
       organizationId="org"
       characterId={characterId}
@@ -793,7 +793,12 @@ function renderPage() {
 }
 const region = (name: string) => screen.getByRole('region', { name });
 
-test('the sheet lists an automatic class feature once with its source and a dormant item once under Not counting now, out of the old panel', () => {
+function openArea(name: string) {
+  const sections = screen.getByRole('navigation', { name: 'Sheet sections' });
+  fireEvent.click(within(sections).getByRole('button', { name }));
+}
+
+test('the sheet lists an automatic class feature once with its source and a dormant item once under Not counting now, out of the old panel', async () => {
   snapshot = withGrants(
     buildSheet({
       levels: [{ id: 'level-1', hp: 10, classId: 'fighter' }],
@@ -825,14 +830,12 @@ test('the sheet lists an automatic class feature once with its source and a dorm
       ),
   );
   renderPage();
+  openArea('Features');
   const features = region('Class features');
   expect(
     screen.getAllByRole('listitem', { name: 'Armor Training 1' }),
   ).toHaveLength(1);
   expect(within(features).getByText('Fighter 1')).toBeVisible();
-  expect(
-    within(region('Sheet entries')).getByText('No entries.'),
-  ).toBeVisible();
   const items = region('Items');
   fireEvent.click(
     within(items).getByRole('button', { name: 'Not counting now (1)' }),
@@ -852,11 +855,18 @@ test('the sheet lists an automatic class feature once with its source and a dorm
     },
     state: { active: false },
   });
-  fireEvent.click(button('Keep Belt of giant strength'));
+  fireEvent.click(
+    within(items).getByRole('button', { name: 'Keep Belt of giant strength' }),
+  );
   expect(calls.at(-1)).toMatchObject({
     name: 'setDormantEntryKept',
     args: { target: { entryId: 'belt' }, kept: true },
   });
+
+  fireEvent.click(button('Character menu'));
+  fireEvent.click(button(/^Custom content/));
+  const entries = await screen.findByRole('region', { name: 'Sheet entries' });
+  expect(within(entries).getByText('No entries.')).toBeVisible();
 });
 
 test('a feat whose Class Level was deleted keeps counting with Not tied to a level and is named by the levels; an unavailable sheet shows no panel', () => {
@@ -894,7 +904,8 @@ test('a feat whose Class Level was deleted keeps counting with Not tied to a lev
       characterKind: 'pc',
     }),
   };
-  renderPage();
+  const page = renderPage();
+  openArea('Features');
   // Feats & traits owns the feat rows the Grants block used to list.
   const inFeats = within(region('Feats & traits'));
   expect(inFeats.getByRole('listitem', { name: 'General feat' })).toBeVisible();
@@ -903,18 +914,18 @@ test('a feat whose Class Level was deleted keeps counting with Not tied to a lev
     inFeats.queryByRole('button', { name: /Not counting now/ }),
   ).toBeNull();
   expect(toggle('General feat: on')).toBeChecked();
+  openArea('Character');
   expect(
     within(region('Class Levels')).getByText('General feat'),
   ).toBeVisible();
 
+  page.unmount();
   snapshot = null;
   renderPage();
   expect(
     screen.getByText("This character's sheet is not available here yet."),
   ).toBeVisible();
-  expect(
-    screen.getAllByRole('region', { name: 'Feats & traits' }),
-  ).toHaveLength(1);
+  expect(screen.queryByRole('region', { name: 'Feats & traits' })).toBeNull();
 });
 
 // rotation-2 (GLOSSARY: Rule value): Channel Energy's dice read on its row,

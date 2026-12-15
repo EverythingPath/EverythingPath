@@ -6,6 +6,7 @@ import {
   MaintenanceReasonScope,
 } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
+import { useBreakpoint } from '~/components/use-breakpoint';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
 import type { CharacterScope } from './character-scope';
@@ -21,8 +22,10 @@ import {
   levelColumns,
 } from './class-level-row';
 import { InlineWarnings } from './inline-warning';
+import { currentClasses } from './level-comparison';
+import { LevelComparisonDialog } from './level-comparison-dialog';
 import {
-  action,
+  fieldAction,
   Block,
   chip,
   fieldLabel,
@@ -103,6 +106,7 @@ function useScrollToAppended(
   useEffect(() => {
     if (!appended || !rows.some((row) => row._id === appended)) return;
     const input = findRowInput(appended);
+    input?.closest('details')?.setAttribute('open', '');
     input?.scrollIntoView({ block: 'center', behavior: getScrollBehavior() });
     input?.focus({ preventScroll: true });
     levels.acknowledgeAppend();
@@ -181,6 +185,7 @@ export function ClassLevels({
   saveHitPoints: Controller['saveHitPoints'];
   saveClassLevel: Controller['saveClassLevel'];
 }) {
+  const compact = useBreakpoint('compact');
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useId();
   const isBusy = levels.status.kind === 'saving';
@@ -203,13 +208,21 @@ export function ClassLevels({
         : null,
     [snapshot, steadyChoices, isReadOnly],
   );
-  // The next level's class: the last level's until the player picks one.
-  const [picked, setPicked] = useState<PickedNextLevelClass | null>(null);
+  const paths = useMemo(
+    () => (snapshot ? currentClasses(snapshot) : []),
+    [snapshot],
+  );
+  const [pick, setPick] = useState<{
+    position: number;
+    choice: PickedNextLevelClass;
+  }>();
+  const picked = pick?.position === rows.length + 1 ? pick.choice : null;
   // Takes focus when the next level's panel closes under maintenance, which
   // disables the field.
   const nextLevelId = useId();
   if (!snapshot || !choicesView) return null;
-  const nextClass = choicesView.nextLevelClass(picked);
+  const nextClass =
+    paths.length > 1 && !picked ? null : choicesView.nextLevelClass(picked);
   // One notice for the section: a version switch also changes the levels.
   const remoteMessage = levels.hasRemoteChange
     ? 'Class Levels updated by another player.'
@@ -218,11 +231,20 @@ export function ClassLevels({
 
   return (
     <Block
+      anchor="sheet-levels"
       title="Class Levels"
       aside={
-        <p className="text-muted-foreground font-mono text-xs">
-          {rows.length} {rows.length === 1 ? 'level' : 'levels'}
-        </p>
+        !isReadOnly &&
+        paths.length > 0 && (
+          <LevelComparisonDialog
+            key={rows
+              .map((row) => row._id + ':' + row.state.classEntryId)
+              .join('/')}
+            snapshot={snapshot}
+            classes={paths}
+            levels={levels}
+          />
+        )
       }
     >
       <MaintenanceReasonScope id={reasonId}>
@@ -259,19 +281,23 @@ export function ClassLevels({
             <>
               <div
                 aria-hidden
-                className={cn('hidden px-2 md:grid', levelColumns, fieldLabel)}
+                className={cn('hidden px-2 lg:grid', levelColumns, fieldLabel)}
               >
                 <span>Level</span>
                 <span>Class</span>
                 <span>Hit points</span>
                 <span>Favored</span>
                 <span>Ability</span>
+                <span className="hidden gap-2 lg:flex">
+                  <span className="w-10">Ranks</span>Gained
+                </span>
                 <span />
               </div>
-              <ul className="space-y-2">
+              <ul className="border-foreground/20 border-b">
                 {rows.map((row, index) => (
                   <ClassLevelRow
                     key={row._id}
+                    compact={compact}
                     row={row}
                     index={index}
                     count={rows.length}
@@ -328,8 +354,10 @@ export function ClassLevels({
           )}
           <div
             id={nextLevelId}
+            data-sheet-next
+            data-find="Level up"
             tabIndex={-1}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-sm outline-none"
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1 text-sm outline-none"
           >
             <span className="text-muted-foreground">
               Level {rows.length + 1} as
@@ -340,13 +368,14 @@ export function ClassLevels({
               selectedName={nextClass?.name ?? null}
               choicesView={choicesView}
               disabled={maintenance.readOnly}
-              className="w-44 max-w-full"
+              className="w-auto min-w-28 flex-1 sm:w-44 sm:flex-none"
               onValueChange={(_classEntryId, choice) =>
-                setPicked(
-                  choice
+                setPick({
+                  position: rows.length + 1,
+                  choice: choice
                     ? choicesView.pickNextLevelClass(choice)
                     : { kind: 'unspecified' },
-                )
+                })
               }
               onOpenChange={onClassPanelOpenChange}
               fallbackFocusId={nextLevelId}
@@ -356,7 +385,7 @@ export function ClassLevels({
               type="button"
               size="sm"
               variant="outline"
-              className={action}
+              className={cn(fieldAction, 'max-[410px]:w-full')}
               aria-describedby={maintenance.readOnly ? reasonId : undefined}
               disabled={isBusy || maintenance.readOnly}
               onClick={() => {

@@ -23,7 +23,7 @@ function SpellsHost({
   const scope = { organizationId, campaignId, characterId };
   const controller = useCharacterSheet(scope, origin);
   const back = {
-    href: characterSheetPath(characterId, origin),
+    href: characterSheetPath(characterId, origin) + '#sheet-spells',
     label: 'Sheet',
   } as const;
   if (controller.sheet === undefined)

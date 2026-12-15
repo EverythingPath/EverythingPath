@@ -96,7 +96,7 @@ draft is at revision 0, production also holds no accepted
   any records in dev, refer to the older numbers.
 - **Ruleset Version bumps.** Several removals delete a resolution branch for
   input that can no longer be expressed (A4, B1, B2). A week whose result
-  changes needs a new Ruleset Version by the `CONTEXT.md` definition. Two
+  changes needs a new Ruleset Version by the `GLOSSARY.md` definition. Two
   reachable edge cases did change: B1a (a leftover event-level mitigation or
   check on a Raid or Cache Discovered) and B2 (a replacement under a Roll Twice
   that rerolls in place). Ruleset Version 9 is unreleased and no Resolution
@@ -129,6 +129,7 @@ draft is at revision 0, production also holds no accepted
 | B3    | Old-client kind submissions                                                      | #180             | B      | ~15 / ~100                       |
 | B4    | Pre-canonical character fields and `dataMigration` table                         | #16, #17         | B      | ~30 / —                          |
 | B5    | #91 rejection endpoint names                                                     | #91              | B      | ~290 / ~30                       |
+| B6    | Planned Character Sheet release cleanup                                         | #240             | B      | not yet sized                    |
 | C1–C7 | Look-alikes and deliberate compatibility                                         | various          | C      | —                                |
 
 Sizes are rough, from reading the code, not from a trial removal. Test figures
@@ -818,7 +819,10 @@ on these names.
     `convex/migrations.ts` and `convex/legacyRetirement.ts`.
   - The internal functions of `convex/cutover.ts`.
   - `rejectRetiredWorkflow` in `convex/lib/retiredWorkflow.ts`.
-- **Keep:** `cutover.status`, which `maintenance-banner.tsx` uses, the
+- **Keep:** `cutover.status`, which has no application consumer but remains
+  covered by `acceptedCampaign.integration.test.ts` and
+  `initialMigration.integration.test.ts`. `MaintenanceBanner` now uses
+  `useInitialMigrationMaintenance`. Also keep the
   `readCutover` write gate in `convex/lib/campaignRuntime.ts` and the
   `campaignCutover` and initialization receipt tables. They are the maintenance
   gate and the audit evidence.
@@ -830,6 +834,23 @@ on these names.
     fingerprinted case inventory need a reviewed update, and the e2e cutover
     journey's retired-path checks change too.
 - **Size:** about 290 source lines and about 30 test lines.
+
+### B6. Planned Character Sheet release cleanup (#240)
+
+The initial-release freeze and rejection policy are documented in the [write-gate runbook and writer inventory](initial-character-migration-write-gate.md). Existing retired cutover commands remain rejection stubs.
+
+`initialMigrationControl.acceptWebhooksAfter` remains an optional schema field for compatibility with existing control rows. No writer sets it and webhook delivery no longer reads it: after the Write Gate reopens, signed redeliveries use the affected record's provider timestamp for ordering.
+
+Planned by [Decide how the character builder release migrates safely](https://github.com/AndreasUnunger/EverythingPath/issues/240#issuecomment-5954578153); see [Migration and release](pf-character-sheet-data-model.md#migration-and-release). This is future cleanup, not a completed migration or a new production observation. The existing flat Character fields remain live until sheet authority is activated.
+
+**Condition: sheet authority has been activated, forward recovery has been verified, and every kept deployment is ready for narrowing.** Retain flat values and old spell rows through preparation and activation. Remove them in a separate behavior-preserving change, never inside the initial backfill.
+
+- **Future old shape:** Character `level` and six flat ability scores; `spell` and `characterSpell` rows; spell aggregate entries; legacy write contracts.
+- **Where:** `convex/schema.ts`, `convex/spell.ts` (its internal readers and aggregate), plus Character readers/writers and retained compatibility endpoints identified by the release's coverage inventory.
+- **Order:** stop all spell writers first, including public writes, imports and aggregate maintenance. Done in C2a: `addSpellMutation`, `addNextHundredSpells` and `rebuildSpellAggregate` are removed and the legacy spell dataset (`convex/data/spells.js` and its declaration) is deleted. The `spell` and `characterSpell` rows, the spell aggregate, the tables and the internal readers (`spell.get`, `spell.getCount` and the backfill's existence check) remain for C2b. After verifying active readers use sheets and the Catalog Release, clear flat values, legacy spell rows and their aggregate entries before removing the corresponding columns/tables and obsolete code/data. Preserve Character IDs and frozen history; never restore stale flat authority to recover accepted sheet edits.
+- **Keep:** reload-required rejection stubs while old tabs or delayed commands still need an explicit response. Remove them only in a separately reviewed change that accounts for those callers.
+- **Evidence:** rehearsal and current deployment checks must show facts/history unchanged by cleanup, no spell repopulation, rejected legacy writes and forward repair preserving post-activation edits. The 2026-09-28 observations above do not authorize this future removal.
+- **Size:** not yet sized; implementation and cleanup are still pending.
 
 ---
 

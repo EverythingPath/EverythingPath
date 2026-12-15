@@ -92,7 +92,11 @@ async function fixture({
   withPreparedCatalog = false,
   indexOnlyWizard = false,
 } = {}) {
-  const t = convexTest(schema, modules);
+  const t = convexTest({
+    schema,
+    modules,
+    transactionLimits: indexOnlyWizard ? { bytesRead: 3 * 1024 * 1024 } : false,
+  });
   const campaignId = await t.run(async (ctx) => {
     for (const person of ['owner', 'member', 'outsider'])
       await ctx.db.insert('user', {
@@ -883,11 +887,11 @@ test('browse and writes enforce Character scope, organization membership and eve
   ).toBe(false);
 });
 
-test('a 4105-Spell prepared catalog keeps metadata bounded and descriptions out of sheet reads', async () => {
+test('spell browsing and deletion page through a catalog larger than the read budget', async () => {
   const { t, owner, scope, wizard } = await fixture({ indexOnlyWizard: true });
-  // Exceed the sheet-row limit; descriptions exceed one transaction if ordinary
-  // sheet reads ever load the entire browse catalog.
-  const spells = Array.from({ length: 4105 }, (_, index) => ({
+  // Seven full batches and one more spell. The descriptions exceed the
+  // fixture's 3 MiB read limit, so an unbounded sheet read still fails.
+  const spells = Array.from({ length: 449 }, (_, index) => ({
     ...importedSpell(
       `scale${index}`,
       `Spell ${String(index).padStart(4, '0')}`,

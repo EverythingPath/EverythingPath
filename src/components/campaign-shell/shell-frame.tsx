@@ -41,12 +41,12 @@ export function ShellFrame({
     <div
       data-shell-frame={bounded ? 'bounded' : 'document'}
       className={cn(
-        'flex min-h-dvh flex-col pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
+        'group/shell flex min-h-dvh flex-col pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
         bounded && 'h-dvh overflow-clip',
         withRail && 'md:h-dvh md:overflow-clip',
       )}
     >
-      <header className="bg-sidebar text-sidebar-foreground border-sidebar-border sticky top-0 z-30 flex shrink-0 flex-col border-b pt-[env(safe-area-inset-top)]">
+      <header className="bg-sidebar text-sidebar-foreground border-sidebar-border sticky top-0 z-30 flex shrink-0 flex-col border-b pt-[env(safe-area-inset-top)] group-has-[[data-sheet-summary]]/shell:static">
         <MaintenanceBanner className="order-first md:order-last" />
         {header}
       </header>

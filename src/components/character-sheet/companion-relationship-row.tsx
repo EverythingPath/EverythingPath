@@ -143,13 +143,21 @@ export function CompanionRelationshipRow({
         isDisabled={isDisabled}
         reasonId={reasonId}
       />
-      <CharacterLinkedInputs
-        characterId={characterId}
-        relationshipId={row.relationshipId}
-        inputs={row.linkedInputs}
-        isAvailable={controller.isAvailable}
-        maintenanceMessage={maintenanceMessage}
-      />
+      <details
+        open={row.linkedInputs.length <= 4}
+        className={row.linkedInputs.length ? '' : 'hidden'}
+      >
+        <summary className="cursor-pointer py-3 text-sm">
+          Linked values and fallbacks ({row.linkedInputs.length})
+        </summary>
+        <CharacterLinkedInputs
+          characterId={characterId}
+          relationshipId={row.relationshipId}
+          inputs={row.linkedInputs}
+          isAvailable={controller.isAvailable}
+          maintenanceMessage={maintenanceMessage}
+        />
+      </details>
       {isAskingToInterrupt ? (
         <InlineDeleteQuestion
           question={

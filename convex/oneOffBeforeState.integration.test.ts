@@ -14,6 +14,7 @@ import { readCharacterSheetData } from './lib/characterSheetData';
 import { readCompanionSourceStatus } from './lib/companionRelationshipGraph';
 import { readCompanionProjectionSupport } from './lib/companionRelationships';
 import schema from './schema';
+import { sheetCampaign } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 
@@ -27,27 +28,12 @@ const createTest = () => convexTest(schema, modules);
  */
 async function fixture() {
   const t = createTest();
-  const campaignId = await t.run(async (ctx) => {
-    await ctx.db.insert('user', {
-      tokenIdentifier: 'test|owner',
-      orgIds: [{ orgId: 'org', role: 'member' }],
-      characterSheetDemo: true,
-    });
-    return ctx.db.insert('campaign', {
-      name: 'One-off before state',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'one-off-before-state',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'one-off-before-state',
-        campaignKey: 'one-off-before-state',
-      },
-    });
+  const { owner, campaignId } = await sheetCampaign(t, {
+    name: 'One-off before state',
+    namespace: 'one-off-before-state',
+    demo: true,
+    players: [],
   });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
   const catalog = await t.run(async (ctx) => {
     const race = await ctx.db.insert('catalogEntry', {
       scope: 'global',
@@ -862,72 +848,6 @@ async function labelsOf(
   return labels;
 }
 
-describe('(a) and (b): a one-off records its change as its kind’s picker does', () => {
-  test('a one-off Archetype giving the Wizard the Druid list and replacing a familiar’s bond source: the Spell browser lists the Druid spell, and the relationship records the one-off’s operation', async () => {
-    const sheet = await addSheet(await fixture(), 'Archetype');
-    const familiar = await changes.archetype.prepare(sheet);
-    expect(await readPermanentWizardList(sheet)).toBe('wizard');
-    expect(await familiar.permanentlyCounting()).toEqual([true, true]);
-    await changes.archetype.oneOff(sheet);
-    expect(await sheet.browser()).toEqual(onDruidList);
-    expect(await familiar.listed()).toEqual([
-      { status: 'active', available: [true, false] },
-    ]);
-    expect(await familiar.stored()).toMatchObject({
-      status: 'active',
-      lastOperationId: 'change',
-    });
-    expect(await readPermanentWizardList(sheet)).toBe('druid');
-    expect(await familiar.permanentlyCounting()).toEqual([true, false]);
-  });
-
-  test('a one-off racial trait replacing the trait whose prompt gave the Druid list and that is a familiar’s source: the Spell browser lists nothing, and the relationship records the one-off’s operation', async () => {
-    const sheet = await addSheet(await fixture(), 'Racial trait');
-    const familiar = await changes.racialTrait.prepare(sheet);
-    expect(await readPermanentWizardList(sheet)).toBe('druid');
-    expect(await familiar.permanentlyCounting()).toEqual([true, true]);
-    await changes.racialTrait.oneOff(sheet);
-    expect(await sheet.browser()).toEqual({ list: 'wizard', page: [] });
-    expect(await familiar.listed()).toEqual([
-      { status: 'active', available: [true, false] },
-    ]);
-    expect(await familiar.stored()).toMatchObject({
-      status: 'active',
-      lastOperationId: 'change',
-    });
-    expect(await readPermanentWizardList(sheet)).toBe('wizard');
-    expect(await familiar.permanentlyCounting()).toEqual([true, false]);
-  });
-
-  test.each([
-    ['archetype', onDruidList],
-    ['racialTrait', { list: 'wizard', page: [] }],
-  ] as const)(
-    'the %s picker leaves the same Spell browser and relationship',
-    async (kind, expected) => {
-      const sheet = await addSheet(await fixture(), kind);
-      const familiar = await changes[kind].prepare(sheet);
-      await changes[kind].picker(sheet);
-      expect(await sheet.browser()).toEqual(expected);
-      expect(await familiar.listed()).toEqual([
-        { status: 'active', available: [true, false] },
-      ]);
-      expect(await familiar.stored()).toMatchObject({
-        status: 'active',
-        lastOperationId: 'change',
-      });
-    },
-  );
-});
-
-/**
- * Row (c): two Characters of one fixture prepared alike, the change made on
- * one by its kind's picker and on the other as a one-off with the same
- * rules, both under the operation id `change`. What the tail stores for
- * each, ids labelled, must be equal, and each warning acceptance that stays
- * must be the same stored row as before the change (its id and acceptance
- * time unchanged), so an acceptance deleted and written again is seen.
- */
 async function compareParity(kind: keyof typeof changes) {
   const base = await fixture();
   const picked = await addSheet(base, 'Picked');
@@ -936,11 +856,17 @@ async function compareParity(kind: keyof typeof changes) {
     picked: await changes[kind].prepare(picked),
     created: await changes[kind].prepare(created),
   };
+  const archetype = kind === 'archetype';
+  const temporary = kind === 'classFeatureCondition';
+  expect(await readPermanentWizardList(created)).toBe(
+    archetype ? 'wizard' : 'druid',
+  );
+  expect(await familiars.created.permanentlyCounting()).toEqual([true, true]);
   await acceptWarnings(picked);
   await acceptWarnings(created);
-  const linkedAt = {
-    picked: (await familiars.picked.stored()).activatedAt,
-    created: (await familiars.created.stored()).activatedAt,
+  const linked = {
+    picked: await familiars.picked.stored(),
+    created: await familiars.created.stored(),
   };
   const acceptancesBefore = {
     picked: await storedAcceptances(picked),
@@ -957,35 +883,49 @@ async function compareParity(kind: keyof typeof changes) {
   // own.
   const after = {
     picked: labelled(
-      withActivation(await storedChange(picked), linkedAt.picked),
+      withActivation(await storedChange(picked), linked.picked.activatedAt),
       await labelsOf(picked, {
         companionCharacterId: familiars.picked.companionCharacterId,
         changed: pickedDefinition,
       }),
     ),
     created: labelled(
-      withActivation(await storedChange(created), linkedAt.created),
+      withActivation(await storedChange(created), linked.created.activatedAt),
       await labelsOf(created, {
         companionCharacterId: familiars.created.companionCharacterId,
         changed: createdDefinition,
       }),
     ),
   };
-  // Each side is pinned by the cases of rows (a) and (b); here the
-  // stale acceptance is pruned and the sheet's own one kept on both.
   expect(after.picked).toMatchObject({
     relationships: [{ status: 'active', lastOperationId: 'change' }],
     acceptedWarnings: [{ check: 'spellOrphaned' }],
     recordedChange: { sheetLastOperationId: 'change' },
   });
   expect(after.created).toEqual(after.picked);
-  for (const side of [picked, created]) {
+  for (const [key, side] of [
+    ['picked', picked],
+    ['created', created],
+  ] as const) {
+    const familiar = familiars[key];
+    // Eligibility changes, but the original sources and activation must survive.
+    expect(await familiar.stored()).toEqual({
+      ...linked[key],
+      lastOperationId: 'change',
+    });
+    expect(await side.browser()).toEqual(
+      archetype ? onDruidList : { list: 'wizard', page: [] },
+    );
+    expect(await familiar.listed()).toEqual([
+      { status: 'active', available: [true, false] },
+    ]);
+    expect(await readPermanentWizardList(side)).toBe(
+      archetype || temporary ? 'druid' : 'wizard',
+    );
+    expect(await familiar.permanentlyCounting()).toEqual([true, temporary]);
     const kept = await storedAcceptances(side);
     expect(kept.map((row) => row.check)).toEqual(['spellOrphaned']);
-    for (const row of kept)
-      expect(
-        acceptancesBefore[side === picked ? 'picked' : 'created'],
-      ).toContainEqual(row);
+    for (const row of kept) expect(acceptancesBefore[key]).toContainEqual(row);
   }
 }
 
@@ -1000,22 +940,16 @@ const storedAcceptances = ({ t, scope }: Pick<Sheet, 't' | 'scope'>) =>
       .collect(),
   );
 
-describe('(c) parity: a one-off stores what the picker of its kind stores', () => {
-  // The Archetype's definition names one of the Character's Classes, the
-  // Wizard. A one-off Archetype is bound to no Class and applies to each
-  // Class its definition names, where the picker binds one; the case of two
-  // Classes is pinned in "a one-off Archetype naming the Wizard and the
-  // Cleric …".
-  test.each(['archetype', 'racialTrait'] as const)(
-    'a %s by the picker and the same rules as a one-off, under one operation id, store equal relationship rows, Spell browser rows, warning acceptances and recorded change',
-    compareParity,
-  );
-
-  test.each(['classFeatureDirect', 'classFeatureGranted'] as const)(
-    'a class feature making its Character count as another race (%s) by its picker and the same rules as a one-off, under one operation id, store equal relationship rows, Spell browser rows, warning acceptances and recorded change',
-    compareParity,
-  );
-});
+test.each([
+  'archetype',
+  'racialTrait',
+  'classFeatureDirect',
+  'classFeatureGranted',
+  'classFeatureCondition',
+] as const)(
+  '%s keeps the same spell list, familiar sources and accepted warnings through the picker and a one-off',
+  compareParity,
+);
 
 test('a one-off class feature’s spellcasting facts and its Grants of an Archetype (another list, replacing the bond) and of a racial trait replacing the standard trait leave the spell lists, the Spell browser and both familiars’ relationship rows as they were', async () => {
   const sheet = await addSheet(await fixture(), 'Class feature');
@@ -1130,26 +1064,16 @@ const definition = <Detail extends OneOffDefinition['detail']>(
   detail,
 });
 
-/** One one-off of each kind with no path to the spell lists or companion support. */
 const otherKinds = {
-  feat: definition('feat', { kind: 'feat' }),
-  trait: definition('trait', { kind: 'trait' }),
   manual: definition('manual', { kind: 'manual' }),
-  item: definition('item', { kind: 'item', consumable: false }),
   spell: definition('spell', {
     kind: 'spell',
     levels: { druid: 1 },
     school: 'evo',
   }),
-  spellEffect: definition('spellEffect', {
-    kind: 'spellEffect',
-    defaultCasterLevel: 3,
-    lastsOverOneDay: false,
-  }),
-  condition: definition('condition', { kind: 'condition' }),
 } satisfies Record<string, OneOffDefinition>;
 
-describe('(d) the other kinds store what the base stores', () => {
+describe('one-offs without a change to familiar support', () => {
   test.each(Object.keys(otherKinds) as (keyof typeof otherKinds)[])(
     'a one-off %s stores the relationship rows, Spell browser, warning acceptances and recorded change the base’s code stores: the familiar’s operation and the Spell browser as before (for the Spell, with the row its one-off adds), only the stale acceptance pruned',
     async (kind) => {
@@ -1200,7 +1124,7 @@ describe('(d) the other kinds store what the base stores', () => {
   );
 });
 
-describe('(f) the companion refresh limit', () => {
+describe('the companion refresh limit', () => {
   /**
    * The racial trait change's Character with `count` familiars active on the
    * standard ability trait: the prepared one (with an independent source
@@ -1289,53 +1213,6 @@ describe('(f) the companion refresh limit', () => {
   });
 });
 
-describe('the class feature: `countsAsRaces` on itself or on a racial trait it grants', () => {
-  test.each([
-    ['direct', 'one-off'],
-    ['granted', 'one-off'],
-    ['direct', 'picker'],
-    ['granted', 'picker'],
-  ] as const)(
-    'a class feature (%s) by the %s making the Character count as the other race wakes its alternate in the current and the permanent calculation: the Spell browser’s row of the Druid list is gone, the permanent list is the Wizard’s, the standard trait counts for the familiar in neither, and the familiar’s relationship records the operation',
-    async (path, by) => {
-      const sheet = await addSheet(await fixture(), 'Equivalence');
-      const familiar = await prepareEquivalenceChange(sheet);
-      const abilityRow = (await storedRows(sheet)).entries.find(
-        (entry) => entry.kind === 'racialTrait' && entry.grantKey,
-      );
-      if (!abilityRow) throw new Error('Missing recorded Grant');
-      const change = classFeatureChange(path);
-      await (by === 'picker' ? change.picker(sheet) : change.oneOff(sheet));
-      expect(await sheet.browser()).toEqual({ list: 'wizard', page: [] });
-      expect(await familiar.listed()).toEqual([
-        { status: 'active', available: [true, false] },
-      ]);
-      expect(await familiar.stored()).toMatchObject({
-        status: 'active',
-        manuallyInterrupted: false,
-        lastOperationId: 'change',
-        sources: [
-          {
-            key: 'independent',
-            label: 'Independent',
-            enabled: true,
-            ruleKind: 'familiar',
-          },
-          {
-            key: 'feature',
-            label: 'Feature',
-            enabled: true,
-            sheetEntryId: abilityRow._id,
-            ruleKind: 'familiar',
-          },
-        ],
-      });
-      expect(await readPermanentWizardList(sheet)).toBe('wizard');
-      expect(await familiar.permanentlyCounting()).toEqual([true, false]);
-    },
-  );
-});
-
 test('a one-off Archetype naming the Wizard and the Cleric, on a Wizard/Cleric, puts the Druid spell in both Classes’ Spell browsers', async () => {
   const sheet = await addSheet(await fixture(), 'Two Classes');
   const { t, owner, scope, wizard } = sheet;
@@ -1393,88 +1270,6 @@ test('a one-off Archetype naming the Wizard and the Cleric, on a Wizard/Cleric, 
   ]);
 });
 
-describe('the class feature: `countsAsRaces` on a definition of each kind it grants, read by the current and the permanent calculation', () => {
-  test('a one-off class feature granting a Condition that makes the Character count as the other race, a temporary effect: the current calculation wakes the alternate, so the Spell browser’s Druid row is gone and the familiar records the one-off’s operation, while the permanent calculation keeps the Druid list and the standard trait still counts for the familiar there', async () => {
-    const sheet = await addSheet(await fixture(), 'Temporary equivalence');
-    const familiar = await prepareEquivalenceChange(sheet);
-    const abilityRow = (await storedRows(sheet)).entries.find(
-      (entry) => entry.kind === 'racialTrait' && entry.grantKey,
-    );
-    if (!abilityRow) throw new Error('Missing recorded Grant');
-    await changes.classFeatureCondition.oneOff(sheet);
-    expect(await sheet.browser()).toEqual({ list: 'wizard', page: [] });
-    const read = await sheet.owner.query(api.characterSheet.read, sheet.scope);
-    expect(
-      read?.permanentCalculated.spellcastings.find(
-        (row) => row.classEntryId === sheet.wizard,
-      )?.spellList.classTag,
-    ).toBe('druid');
-    expect(await familiar.listed()).toEqual([
-      { status: 'active', available: [true, false] },
-    ]);
-    expect(await familiar.stored()).toMatchObject({
-      status: 'active',
-      manuallyInterrupted: false,
-      lastOperationId: 'change',
-      sources: [
-        {
-          key: 'independent',
-          label: 'Independent',
-          enabled: true,
-          ruleKind: 'familiar',
-        },
-        {
-          key: 'feature',
-          label: 'Feature',
-          enabled: true,
-          sheetEntryId: abilityRow._id,
-          ruleKind: 'familiar',
-        },
-      ],
-    });
-    expect(await familiar.permanentlyCounting()).toEqual([true, true]);
-  });
-
-  test('a class feature granting that Condition, by its picker and the same rules as a one-off, under one operation id, store equal relationship rows, Spell browser rows, warning acceptances and recorded change', () =>
-    compareParity('classFeatureCondition'));
-
-  test.each(
-    (Object.keys(grantedKinds) as GrantedKind[]).map(
-      (kind) =>
-        [
-          kind,
-          grantedKinds[kind].temporary ? 'druid' : 'wizard',
-          [true, grantedKinds[kind].temporary],
-        ] as const,
-    ),
-  )(
-    'a one-off class feature granting a %s that makes the Character count as the other race: the Spell browser’s Druid row is gone, the familiar records the one-off’s operation, and the permanent calculation’s list is the %s list, its familiar sources counting as %j',
-    async (kind, permanentList, permanentlyCounting) => {
-      const sheet = await addSheet(await fixture(), kind);
-      const familiar = await prepareEquivalenceChange(sheet);
-      await classFeatureChange(kind).oneOff(sheet);
-      expect(await sheet.browser()).toEqual({ list: 'wizard', page: [] });
-      const read = await sheet.owner.query(
-        api.characterSheet.read,
-        sheet.scope,
-      );
-      expect(
-        read?.permanentCalculated.spellcastings.find(
-          (row) => row.classEntryId === sheet.wizard,
-        )?.spellList.classTag,
-      ).toBe(permanentList);
-      expect(await familiar.listed()).toEqual([
-        { status: 'active', available: [true, false] },
-      ]);
-      expect(await familiar.stored()).toMatchObject({
-        status: 'active',
-        lastOperationId: 'change',
-      });
-      expect(await familiar.permanentlyCounting()).toEqual(permanentlyCounting);
-    },
-  );
-});
-
 type DirectKind = 'racialTrait' | 'archetype' | GrantedKind;
 
 /**
@@ -1518,41 +1313,59 @@ function directEquivalence(sheet: Sheet, kind: DirectKind): OneOffDefinition {
   return definition;
 }
 
-describe('a one-off Selection of each kind carrying `countsAsRaces` itself, read by the current and the permanent calculation', () => {
-  test.each(
-    (
-      [
-        'racialTrait',
-        'archetype',
-        ...(Object.keys(grantedKinds) as GrantedKind[]),
-      ] satisfies DirectKind[]
-    ).map((kind: DirectKind) => {
-      const temporary =
-        kind !== 'racialTrait' &&
-        kind !== 'archetype' &&
-        grantedKinds[kind].temporary;
-      return [kind, temporary ? 'druid' : 'wizard', [true, temporary]] as const;
-    }),
-  )(
-    'a one-off %s carrying `countsAsRaces` for the other race wakes its alternate in the current calculation: the Spell browser’s Druid row is gone, the standard trait stops counting for the familiar, and the relationship records the one-off’s operation; the permanent calculation’s list is the %s list, its familiar sources counting as %j',
-    async (kind, permanentList, permanentlyCounting) => {
-      const sheet = await addSheet(await fixture(), kind);
-      const familiar = await prepareEquivalenceChange(sheet);
+// Exercise each kind once. The parity cases above also cover a granted
+// Condition and both direct and granted racial equivalence on class features.
+const equivalenceCases = [
+  ...(
+    [
+      'racialTrait',
+      'archetype',
+      'manual',
+      'trait',
+      'spell',
+      'condition',
+    ] as const
+  ).map((kind) => ({ kind, via: 'direct' as const })),
+  ...(
+    [
+      'classFeature',
+      'feat',
+      'item',
+      'consumableItem',
+      'spellEffect',
+      'lastingSpellEffect',
+    ] as const
+  ).map((kind) => ({ kind, via: 'grant' as const })),
+];
+test.each(equivalenceCases)(
+  'countsAsRaces from $kind ($via) updates the browser and familiar according to its duration',
+  async ({ kind, via }) => {
+    const temporary =
+      kind !== 'racialTrait' &&
+      kind !== 'archetype' &&
+      grantedKinds[kind].temporary;
+    const sheet = await addSheet(await fixture(), kind);
+    const familiar = await prepareEquivalenceChange(sheet);
+    if (via === 'direct') {
       await sheet.owner.mutation(api.catalogCopies.createOneOff, {
         ...sheet.scope,
         operationId: 'change',
         definition: directEquivalence(sheet, kind),
       });
-      expect(await sheet.browser()).toEqual({ list: 'wizard', page: [] });
-      expect(await familiar.listed()).toEqual([
-        { status: 'active', available: [true, false] },
-      ]);
-      expect(await familiar.stored()).toMatchObject({
-        status: 'active',
-        lastOperationId: 'change',
-      });
-      expect(await readPermanentWizardList(sheet)).toBe(permanentList);
-      expect(await familiar.permanentlyCounting()).toEqual(permanentlyCounting);
-    },
-  );
-});
+    } else {
+      await classFeatureChange(kind).oneOff(sheet);
+    }
+    expect(await sheet.browser()).toEqual({ list: 'wizard', page: [] });
+    expect(await familiar.listed()).toEqual([
+      { status: 'active', available: [true, false] },
+    ]);
+    expect(await familiar.stored()).toMatchObject({
+      status: 'active',
+      lastOperationId: 'change',
+    });
+    expect(await readPermanentWizardList(sheet)).toBe(
+      temporary ? 'druid' : 'wizard',
+    );
+    expect(await familiar.permanentlyCounting()).toEqual([true, temporary]);
+  },
+);

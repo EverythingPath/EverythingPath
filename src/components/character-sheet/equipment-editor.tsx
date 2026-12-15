@@ -128,17 +128,17 @@ export function EquipmentEditor({
               notice={maintenance}
               className="text-xs"
             />
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                className={cn(action, 'rounded-none font-sans')}
-                onClick={onClose}
-              >
-                Done
-              </Button>
-            </div>
           </form>
+          <div className="flex shrink-0 justify-end px-4 py-2">
+            <Button
+              type="button"
+              variant="outline"
+              className={cn(action, 'rounded-none font-sans')}
+              onClick={onClose}
+            >
+              Done
+            </Button>
+          </div>
         </MaintenanceReasonScope>
       </SheetContent>
     </Sheet>

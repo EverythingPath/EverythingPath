@@ -2891,3 +2891,34 @@ test.each(['whileActive', 'option'] as const)(
     expect(await owner.query(api.characterSheet.read, scope)).toEqual(revised);
   },
 );
+
+test('sheet details require access and never overwrite a concurrent rename', async () => {
+  const { owner, outsider, member, scope } = await fixture();
+  const original = await owner.query(api.characterSheet.read, scope);
+  if (!original) throw new Error('Missing fixture sheet');
+  const { name, kind, description } = original.character;
+  const args = {
+    ...scope,
+    operationId: 'edit-details',
+    before: { name, kind, description },
+    details: {
+      name: 'Vessa Vale',
+      kind: 'npc' as const,
+      description: 'Archivist',
+    },
+  };
+  await expect(
+    outsider.mutation(api.characterSheet.editDetails, args),
+  ).rejects.toThrow('You do not have access to this org');
+  await member.mutation(api.characterSheet.editDetails, args);
+  await expect(
+    owner.mutation(api.characterSheet.editDetails, {
+      ...args,
+      operationId: 'stale-details',
+      details: { ...args.details, name: 'Old name' },
+    }),
+  ).rejects.toThrow('Character details changed');
+  const current = await owner.query(api.characterSheet.read, scope);
+  expect(current?.character).toMatchObject(args.details);
+  expect(current?.revision).toBe(original.revision + 1);
+});

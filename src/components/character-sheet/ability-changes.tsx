@@ -244,7 +244,7 @@ export function AbilityChanges({
             type="button"
             size="sm"
             variant="outline"
-            className={action}
+            className={cn(action, 'h-auto max-w-full whitespace-normal')}
             disabled={maintenance.readOnly || open?.kind === 'new'}
             onClick={() => setOpen({ kind: 'new' })}
           >

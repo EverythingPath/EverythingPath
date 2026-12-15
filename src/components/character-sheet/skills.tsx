@@ -1,5 +1,5 @@
 'use client';
-import { useId, useState } from 'react';
+import { useId, useState, useRef, useImperativeHandle, type Ref } from 'react';
 import {
   MaintenanceReason,
   MaintenanceReasonScope,
@@ -12,10 +12,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '~/components/ui/select';
+import { Input } from '~/components/ui/input';
 import { abilityLabels, type ResolvedStatistic } from '~/lib/character-sheet';
+import { isOwnCharacterSheetOperation } from '~/lib/character-sheet-operations';
 import { cn } from '~/lib/utils';
 import { InlineWarnings } from './inline-warning';
 import { Block, chip, fieldLabel, formatModifier } from './sheet-parts';
+import { performanceOptions } from './versatile-performance';
 import { SkillRankCell } from './skill-rank-cell';
 import { SheetStatistic } from './sheet-statistic';
 import type { useCharacterSheet } from './use-character-sheet';
@@ -25,7 +28,7 @@ type Controller = ReturnType<typeof useCharacterSheet>;
 type SkillsView = ReturnType<typeof useCharacterSheetSkills>;
 type Skill = SkillsView['skills'][number];
 type LevelRow = SkillsView['levels'][number];
-type SelectedLevel = { row: LevelRow; level: number };
+type SelectedLevel = { row: LevelRow; level: number; isOwnChange: boolean };
 
 const tableHeadingClass = cn(
   fieldLabel,
@@ -34,15 +37,20 @@ const tableHeadingClass = cn(
 const tableCellClass = 'px-1 py-0.5 md:px-2';
 
 // "Level 2 · Rogue 1 · 3/8": the row, its class so far, and its ranks.
-function describeLevelOption(row: LevelRow) {
+function describeLevel(row: LevelRow) {
   const metadata = row.metadata;
   const className = metadata?.classLevel
     ? `${row.className} ${metadata.classLevel}`
     : row.className;
+  return `Level ${row.state.position} · ${className}`;
+}
+
+function describeLevelOption(row: LevelRow) {
+  const metadata = row.metadata;
   const spent = metadata?.skillRanksSpent ?? 0;
   const budget = metadata?.skillRankBudget ?? null;
   const ranks = budget === null ? `${spent} spent` : `${spent}/${budget}`;
-  return `Level ${row.state.position} · ${className} · ${ranks}`;
+  return `${describeLevel(row)} · ${ranks}`;
 }
 
 // What the level has to spend and how much of it is spent, with how high a
@@ -82,13 +90,11 @@ function RankAllocation({
   levels,
   selected,
   onSelect,
-  warningController,
   reasonId,
 }: {
   levels: LevelRow[];
   selected: SelectedLevel | null;
   onSelect: (entryId: string) => void;
-  warningController: Controller['warnings'];
   /** The block's one maintenance reason, stated beside the selector. */
   reasonId: string;
 }) {
@@ -102,13 +108,16 @@ function RankAllocation({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className="text-muted-foreground">Allocate ranks at level</span>
+        <span className="text-muted-foreground max-sm:sr-only">
+          Allocate ranks at level
+        </span>
         <Select value={selected.row._id} onValueChange={onSelect}>
           <SelectTrigger
             aria-label="Allocate ranks at level"
-            className="h-10 w-64 rounded-none font-mono text-sm md:h-8 md:py-1"
+            title={describeLevel(selected.row)}
+            className="w-full rounded-none font-mono text-sm data-[size=default]:h-11 sm:w-64 md:py-1 md:data-[size=default]:h-8"
           >
-            <SelectValue />
+            <SelectValue>{describeLevel(selected.row)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {levels.map((row) => (
@@ -121,10 +130,6 @@ function RankAllocation({
         <RankSummary metadata={selected.row.metadata} />
         <MaintenanceReason id={reasonId} notice={maintenance} />
       </div>
-      <InlineWarnings
-        warnings={selected.row.warnings}
-        controller={warningController}
-      />
     </div>
   );
 }
@@ -155,53 +160,95 @@ function SkillName({ skill }: { skill: Skill }) {
 function SkillRow({
   skill,
   statistic,
+  performance,
+  types,
   selected,
   saveRank,
+  hidden,
 }: {
+  hidden: boolean;
   skill: Skill;
   statistic: ResolvedStatistic;
+  performance?: ResolvedStatistic;
+  types?: Set<string>;
   selected: SelectedLevel | null;
   saveRank: SkillsView['saveRank'];
 }) {
   return (
     <tr
+      hidden={hidden}
       data-skill={skill.key}
-      className="border-foreground/10 border-b align-top"
+      className="border-foreground/10 border-b align-middle max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_3.25rem_4rem] max-sm:items-center max-sm:py-1"
     >
       <th
         scope="row"
-        className={cn(tableCellClass, 'py-1.5 text-left text-sm font-normal')}
+        className={cn(
+          tableCellClass,
+          'py-1.5 text-left text-sm font-normal wrap-anywhere',
+        )}
       >
         <SkillName skill={skill} />
       </th>
-      <td className={cn(tableCellClass, 'text-right')}>
+      <td className={cn(tableCellClass, 'text-center')}>
         <SheetStatistic
           label={skill.name}
           statistic={statistic}
           target={skill.key}
           format={formatModifier}
-          className="min-h-7 text-sm"
+          className="min-h-11 min-w-11 justify-center text-sm md:min-h-8 md:min-w-8"
           alternates={{ isStacked: true }}
         />
+        {types && performance ? (
+          <div className="text-muted-foreground text-xs">
+            Or Perform ({[...types].join(', ')}){' '}
+            <SheetStatistic
+              label="Perform"
+              target="skill.prf"
+              statistic={performance}
+              format={formatModifier}
+              className="min-h-7 text-sm"
+              alternates={{ isStacked: true }}
+            />
+          </div>
+        ) : null}
       </td>
-      <td className={cn(tableCellClass, 'py-1.5 text-right font-mono text-sm')}>
+      <td
+        className={cn(
+          tableCellClass,
+          'py-1.5 text-center font-mono text-sm max-sm:col-start-2 max-sm:row-start-2 max-sm:text-xs',
+        )}
+      >
+        <span className="sm:hidden">Ranks </span>
         {skill.ranks}
       </td>
       {selected ? (
-        <td className={tableCellClass}>
+        <td
+          className={cn(
+            tableCellClass,
+            'max-sm:contents max-sm:[&>span]:col-span-full',
+          )}
+        >
           <SkillRankCell
             key={`${selected.row._id}:${skill.key}`}
             skill={skill.name}
+            isOwnChange={selected.isOwnChange}
             level={selected.level}
             ranks={selected.row.ranksFor(skill.key)}
             save={(ranks) => saveRank(selected.row._id, skill.key, ranks)}
           />
+          {selected.row.metadata?.exceededSkillRankCaps.some(
+            (r) => r.skill === skill.key,
+          ) && (
+            <span className="block text-xs text-amber-300">
+              Above limit of {selected.row.metadata.skillRankCap}
+            </span>
+          )}
         </td>
       ) : null}
       <td
         className={cn(
           tableCellClass,
-          'text-muted-foreground py-1.5 font-mono text-sm',
+          'text-muted-foreground py-1.5 font-mono text-sm max-sm:col-start-1 max-sm:row-start-2 sm:text-center',
         )}
       >
         <abbr title={abilityLabels[skill.ability]} className="no-underline">
@@ -217,20 +264,61 @@ function SkillRow({
  * breakdown, its ranks across all levels, and an input spending the chosen
  * Class Level's ranks, with that level's budget and cap read above the
  * table. Class skills and armor check penalties are marked by the name. On
- * the phone the table scrolls within this block.
+ * the phone each skill wraps into two lines within this block.
  */
-export function Skills({ controller }: { controller: Controller }) {
+export function Skills({
+  controller,
+  resetFiltersRef,
+}: {
+  controller: Controller;
+  resetFiltersRef?: Ref<(levelId?: string) => void>;
+}) {
   const { skills, levels, saveRank } = useCharacterSheetSkills(controller);
   const reasonId = useId();
-  const [pickedLevelId, setPickedLevelId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  function resetFilters(levelId?: string) {
+    if (levelId) setPickedLevelId(levelId);
+    setFilter('all');
+    setQuery('');
+  }
+  useImperativeHandle(resetFiltersRef, () => resetFilters);
+  const table = useRef<HTMLDivElement>(null);
+  const preference =
+    'skills:' + controller.sheet?.character._id + ':' + levels.at(-1)?._id;
+  const [pickedLevelId, setPickedLevelId] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(preference);
+    } catch {
+      return null;
+    }
+  });
   const pickedIndex = levels.findIndex((row) => row._id === pickedLevelId);
   const index = pickedIndex === -1 ? levels.length - 1 : pickedIndex;
   const row = levels[index];
-  const selected = row ? { row, level: row.state.position } : null;
+  const selected = row
+    ? {
+        row,
+        level: row.state.position,
+        isOwnChange: isOwnCharacterSheetOperation(
+          controller.classes.lastOperationId,
+        ),
+      }
+    : null;
   const sheet = controller.sheet;
   if (!sheet) return null;
+  const options = performanceOptions(controller.catalogSnapshot);
+  const matches = (skill: Skill) =>
+    skill.name.toLowerCase().includes(query.trim().toLowerCase()) &&
+    (filter === 'all' ||
+      (filter === 'class'
+        ? skill.classSkill
+        : filter === 'trained'
+          ? skill.ranks > 0
+          : Boolean(row?.ranksFor(skill.key))));
   return (
     <Block
+      anchor="sheet-skills"
       title="Skills"
       aside={
         <p className="text-muted-foreground font-mono text-xs">
@@ -240,34 +328,102 @@ export function Skills({ controller }: { controller: Controller }) {
     >
       <MaintenanceReasonScope id={reasonId}>
         <div className="space-y-2">
-          <RankAllocation
-            levels={levels}
-            selected={selected}
-            onSelect={setPickedLevelId}
-            warningController={controller.warnings}
-            reasonId={reasonId}
-          />
-          <div data-skills-table className="overflow-x-auto">
-            <table className="w-full min-w-80 border-collapse text-sm">
-              <thead>
+          <div className="flex items-center gap-2">
+            <Input
+              type="search"
+              aria-label="Find a skill"
+              placeholder="Find a skill"
+              className="h-11 min-w-0 flex-1 text-base"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter')
+                  table.current
+                    ?.querySelector<HTMLInputElement>('tr:not([hidden]) input')
+                    ?.focus();
+              }}
+            />
+            <select
+              aria-label="Filter skills"
+              className="bg-background h-11 max-w-[48%] border px-1 text-sm"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            >
+              <option value="all">All skills</option>
+              <option value="class">Class skills</option>
+              <option value="trained">Trained</option>
+              <option value="level">This level</option>
+            </select>
+          </div>
+          <div className="bg-card sticky top-[var(--sheet-top,0px)] z-10 py-1 [@media(max-height:500px)]:static">
+            <RankAllocation
+              levels={levels}
+              selected={selected}
+              onSelect={(id) => {
+                setPickedLevelId(id);
+                try {
+                  sessionStorage.setItem(preference, id);
+                } catch {
+                  /* Optional tab preference. */
+                }
+              }}
+              reasonId={reasonId}
+            />
+          </div>
+          {selected && (
+            <InlineWarnings
+              warnings={selected.row.warnings.filter(
+                (warning) => warning.check !== 'skillRanksUnspent',
+              )}
+              controller={controller.warnings}
+            />
+          )}
+          {!skills.some(matches) && (
+            <p role="status" className="text-sm">
+              No matching skills.{' '}
+              <button
+                className="min-h-11 underline"
+                type="button"
+                onClick={() => resetFilters()}
+              >
+                Show all skills
+              </button>
+            </p>
+          )}
+          <div
+            ref={table}
+            data-skills-table
+            className="[&_input]:scroll-mt-24 [@media(max-height:500px)]:[&_input]:scroll-mt-0"
+          >
+            <table className="w-full border-collapse text-sm max-sm:block max-sm:[&_tbody]:block">
+              <thead className="max-sm:sr-only">
                 <tr className="border-foreground/20 border-b">
                   <th className={tableHeadingClass}>Skill</th>
-                  <th className={cn(tableHeadingClass, 'text-right')}>Total</th>
-                  <th className={cn(tableHeadingClass, 'text-right')}>Ranks</th>
+                  <th className={cn(tableHeadingClass, 'text-center')}>
+                    Total
+                  </th>
+                  <th className={cn(tableHeadingClass, 'text-center')}>
+                    Ranks
+                  </th>
                   {selected ? (
-                    <th className={tableHeadingClass}>
+                    <th className={cn(tableHeadingClass, 'text-center')}>
                       At level {selected.level}
                     </th>
                   ) : null}
-                  <th className={tableHeadingClass}>Ability</th>
+                  <th className={cn(tableHeadingClass, 'text-center')}>
+                    Ability
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {skills.map((skill) => (
                   <SkillRow
                     key={skill.key}
+                    hidden={!matches(skill)}
                     skill={skill}
                     statistic={sheet.calculated.breakdowns[skill.key]}
+                    types={options.get(skill.key)}
+                    performance={sheet.calculated.breakdowns['skill.prf']}
                     selected={selected}
                     saveRank={saveRank}
                   />

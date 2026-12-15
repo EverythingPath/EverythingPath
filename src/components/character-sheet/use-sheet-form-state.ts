@@ -8,12 +8,14 @@ export function useSheetFormState<Values extends FieldValues>({
   incoming,
   resolver,
   draftPolicy,
+  shouldFocusError = true,
   isOwnChange = false,
 }: {
   incoming: Values;
   resolver: Resolver<Values>;
   draftPolicy: 'fields' | 'whole';
   isOwnChange?: boolean;
+  shouldFocusError?: boolean;
 }) {
   const [source, setSource] = useState(incoming);
   const [baseline, setBaseline] = useState(incoming);
@@ -25,6 +27,7 @@ export function useSheetFormState<Values extends FieldValues>({
   const form = useForm<Values>({
     values: draftPolicy === 'fields' ? source : pristineValues,
     resolver,
+    shouldFocusError,
     ...(draftPolicy === 'fields'
       ? { resetOptions: { keepDirtyValues: true } }
       : {}),

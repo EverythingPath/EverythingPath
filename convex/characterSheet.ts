@@ -128,6 +128,7 @@ import {
   conditionEffectSchema,
   getConditionDefinition,
 } from '../src/lib/character-sheet-conditions';
+import { playStateSchema } from '../src/lib/sheet-play';
 import { zodOutputToConvex } from 'convex-helpers/server/zod4';
 import type { Doc, Id } from './_generated/dataModel';
 import type { WithoutSystemFields } from 'convex/server';
@@ -1333,6 +1334,38 @@ export const read = query({
 });
 
 const writeScope = { ...scope, operationId: v.string() };
+// Play has its own optimistic revision. Spending a slot or marking a
+// consumable never refreshes permanent facts or clears accepted warnings.
+export const savePlay = campaignMutation({
+  args: {
+    ...scope,
+    expectedRevision: v.number(),
+    data: zodOutputToConvex(playStateSchema),
+  },
+  returns: v.null(),
+  async handler(ctx, args) {
+    const parsed = playStateSchema.safeParse(args.data);
+    if (!parsed.success)
+      throw new ConvexError(
+        'Check the number of entries, names and whole counts.',
+      );
+    const sheet = await loadWritableSheet(ctx, args);
+    const base = sheet.entries.find((row) => row.kind === 'base');
+    if (!base) throw new ConvexError('Base scores are unavailable');
+    const revision = base.play?.revision ?? 0;
+    if (base.play && compareValues(base.play.data, parsed.data) === 0)
+      return null;
+    if (args.expectedRevision !== revision)
+      throw new ConvexError(
+        'Daily tracking changed. Review the latest values before saving.',
+      );
+    await ctx.db.patch('characterSheetEntry', base._id, {
+      play: { revision: revision + 1, data: parsed.data },
+    });
+    return null;
+  },
+});
+
 /**
  * An eidolon record without a version takes its Unchained eidolon
  * relationship's version, as the sheet's first record does, so it never
@@ -2388,6 +2421,41 @@ export const removePersonalAdjustment = campaignMutation({
     return null;
   },
 });
+const sheetDetails = v.object({
+  name: v.string(),
+  kind: v.union(v.literal('pc'), v.literal('npc')),
+  description: v.string(),
+});
+
+export const editDetails = campaignMutation({
+  args: { ...writeScope, before: sheetDetails, details: sheetDetails },
+  returns: v.null(),
+  async handler(ctx, args) {
+    const sheet = await loadWritableSheet(ctx, args);
+    const { character } = sheet;
+    const { before, details } = args;
+    if (
+      character.name !== before.name ||
+      character.kind !== before.kind ||
+      character.description !== before.description
+    ) {
+      throw new ConvexError(
+        'Character details changed. Review the saved details before trying again.',
+      );
+    }
+    const name = details.name.trim();
+    if (!name) throw new ConvexError('Character name cannot be empty');
+    const patch = { ...details, name };
+    await ctx.db.patch('character', character._id, patch);
+    sheet.character = { ...character, ...patch };
+    await pruneWarningAcceptancesAndRecordChange(ctx, {
+      sheet,
+      operationId: args.operationId,
+    });
+    return null;
+  },
+});
+
 export const editBaseScores = campaignMutation({
   args: {
     ...writeScope,
@@ -2453,6 +2521,7 @@ export const addClassLevel = campaignMutation({
     ...writeScope,
     position: v.optional(v.number()),
     classEntryId: v.optional(v.union(v.id('catalogEntry'), v.null())),
+    hpGained: v.optional(v.number()),
   },
   returns: v.id('characterSheetEntry'),
   async handler(ctx, args) {
@@ -2477,6 +2546,7 @@ export const addClassLevel = campaignMutation({
         )
       : null;
     const chosen = selected ? continuedClassDefinition(sheet, selected) : null;
+    if (args.hpGained !== undefined) requireFiniteNumber(args.hpGained);
     if (sheet.entries.length >= maxCharacterChildRows)
       throw new ConvexError('Character sheet is too large');
     const entryId = await ctx.db.insert('characterSheetEntry', {
@@ -2487,7 +2557,7 @@ export const addClassLevel = campaignMutation({
         kind: 'classLevel',
         classEntryId: chosen ?? selected?._id ?? null,
         position,
-        hpGained: null,
+        hpGained: args.hpGained ?? null,
       },
     });
     const entry = await ctx.db.get('characterSheetEntry', entryId);

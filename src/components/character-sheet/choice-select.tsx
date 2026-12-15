@@ -79,9 +79,10 @@ export function ChoiceSelect({
       {renderTrigger(
         <SelectTrigger
           aria-label={label}
+          title={options.find((option) => option.value === value)?.label}
           aria-describedby={describedBy}
           className={cn(
-            'h-10 w-full rounded-none font-mono text-sm md:h-8 md:py-1',
+            'w-full rounded-none font-mono text-sm data-[size=default]:h-11 md:py-1 md:data-[size=default]:h-8',
             isMissing && missingChoice,
             isDimmed({ value, isDim, isDimWhenFilled }) &&
               'text-muted-foreground',

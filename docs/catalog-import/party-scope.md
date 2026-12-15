@@ -20,6 +20,10 @@ Hands. Use Sorcerer 9 and Bard 4 as trial levels for 5 and 13. The original
 evidence still allows the lower levels. The players decide the next classes
 for 6 and 7 during play.
 
+**4c paper discrepancy.** Use the animal companion table per the owner's
+13 December decision. Effective levels 8 and 9 give 7 and 8 Hit Dice
+respectively. Keep the handwritten 6 only as a comparison.
+
 The printed Section 15 notices on page 32 of Alchemy Manual (PZO9445) and
 Martial Arts Handbook (PZO9493) were checked independently. The registry
 records their full text and hashes. The corresponding PCGen checks still

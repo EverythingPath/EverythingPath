@@ -98,14 +98,14 @@ test('a wizard opens on the Spellbook by level; Add Spells and Done swap the cla
   ).toBeVisible();
   expect(screen.getByRole('link', { name: 'Sheet' })).toHaveAttribute(
     'href',
-    characterSheetPath(characterId, sheetOrigin),
+    characterSheetPath(characterId, sheetOrigin) + '#sheet-spells',
   );
   expect(screen.getAllByRole('link')).toHaveLength(1);
   const book = within(region('Spellbook'));
   expect(level('0-level').getByText('1')).toBeVisible();
   expect(level('1st-level').getByText('1')).toBeVisible();
   expect(book.getByRole('checkbox', { name: 'Record Shield' })).toBeChecked();
-  expect(region('Wizard · Spellbook')).toHaveTextContent('2 in spellbook');
+  expect(region('Wizard · Spellbook')).toHaveTextContent('2 recorded');
   expect(screen.queryByRole('tablist', { name: 'Spellcasting' })).toBeNull();
 
   fireEvent.click(book.getByRole('button', { name: 'Add Spells' }));
@@ -188,7 +188,7 @@ test('the witch’s Familiar keeps the same Spells, heading and count through fa
       .getAllByRole('checkbox', { checked: true })
       .map((box) => box.getAttribute('aria-label'));
   expect(within(region('Familiar')).getByText(note)).toBeVisible();
-  expect(region('Witch · Familiar')).toHaveTextContent('2 in familiar');
+  expect(region('Witch · Familiar')).toHaveTextContent('2 recorded');
   const before = recorded();
   expect(before).toEqual(['Record Detect magic', 'Record Cure light wounds']);
 
@@ -196,7 +196,7 @@ test('the witch’s Familiar keeps the same Spells, heading and count through fa
     view.show(witch(operation));
     expect(screen.getAllByRole('region', { name: 'Familiar' })).toHaveLength(1);
     expect(recorded()).toEqual(before);
-    expect(region('Witch · Familiar')).toHaveTextContent('2 in familiar');
+    expect(region('Witch · Familiar')).toHaveTextContent('2 recorded');
     expect(screen.getAllByText(note)).toHaveLength(1);
     expect(
       screen.getAllByRole('link').map((link) => link.textContent?.trim()),
@@ -333,7 +333,7 @@ test('the route opens the Spells page from the address with the sheet’s origin
   render(<CharacterSpellsRoute />);
   expect(screen.getByRole('link', { name: 'Sheet' })).toHaveAttribute(
     'href',
-    characterSheetPath(characterId, sheetOrigin),
+    characterSheetPath(characterId, sheetOrigin) + '#sheet-spells',
   );
   expect(region('Spellbook')).toBeVisible();
 });

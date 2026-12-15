@@ -16,6 +16,7 @@ import { listGrantEntryWarnings } from './grant-entry-row';
 import { RacePicker } from './race-picker';
 import { RacialAbilityScoreSummary } from './racial-ability-score-summary';
 import { RaceEquivalenceChoice } from './race-equivalence-choice';
+import { RacialAbilityScoreChoice } from './racial-ability-score-choice';
 import { RacialRowChoices } from './racial-row-choices';
 import { RacialStatisticsEditor } from './racial-statistics-editor';
 import { RacialTraitOptions } from './racial-trait-options';
@@ -107,6 +108,12 @@ export function CharacterSheetRaces({
       option.entryId === null ? [] : [[option.entryId, option]],
     ),
   );
+  const abilityRows = races.choiceRows.filter(
+    (choice) =>
+      choice.counting &&
+      choice.abilityScoreChoice &&
+      traitRowIds.has(choice.rowId),
+  );
   const equivalenceRows = races.choiceRows.filter(
     (choice) => !traitRowIds.has(choice.rowId) && choice.raceChoices.length > 0,
   );
@@ -153,6 +160,16 @@ export function CharacterSheetRaces({
             racial={calculated.racial}
             actions={actions}
           />
+          {abilityRows.map((choice) => (
+            <div key={choice.rowId}>
+              <p className={fieldLabel}>
+                {abilityRows.length > 1 || choice.abilityChoiceCount === 2
+                  ? choice.name
+                  : 'Racial bonus · +2'}
+              </p>
+              <RacialAbilityScoreChoice row={choice} actions={actions} />
+            </div>
+          ))}
           {races.raceRows.map((race) => (
             <RaceRuleValues key={race.rowId} race={race} />
           ))}
@@ -162,15 +179,9 @@ export function CharacterSheetRaces({
             warningController={warningController}
           />
           {hasRace ? (
-            <RacialAbilityScoreSummary breakdowns={calculated.breakdowns} />
-          ) : null}
-          {showsStatistics ? (
-            <RacialStatisticsEditor
-              key={statistics.entryId}
-              statistics={statistics}
-              warnings={raceWarnings}
-              warningController={warningController}
-              actions={actions}
+            <RacialAbilityScoreSummary
+              breakdowns={calculated.breakdowns}
+              hasChoice={abilityRows.length > 0}
             />
           ) : null}
           <div className="flex flex-col gap-1">
@@ -197,6 +208,15 @@ export function CharacterSheetRaces({
           {hasRace ? (
             <RacialTraitOptions
               options={races.traitOptions}
+              actions={actions}
+            />
+          ) : null}
+          {showsStatistics ? (
+            <RacialStatisticsEditor
+              key={statistics.entryId}
+              statistics={statistics}
+              warnings={raceWarnings}
+              warningController={warningController}
               actions={actions}
             />
           ) : null}

@@ -1,47 +1,15 @@
 // @vitest-environment edge-runtime
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 import { calculateMilitiaCharacterFacts } from './lib/militiaCharacterFacts';
 
 const modules = import.meta.glob('./**/*.ts');
 // CRB p. 342 / removed legacy spell dataset Shield of Faith: +2, +1 every six caster levels, maximum +5 at 18th.
 const shieldOfFaithFormula = 'min(5, 2 + floor(@casterLevel / 6))';
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const person of ['owner', 'member', 'outsider'])
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${person}`,
-        orgIds: [
-          { orgId: person === 'outsider' ? 'other' : 'org', role: 'member' },
-        ],
-      });
-    return ctx.db.insert('campaign', {
-      name: 'Sheet entries',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'entries',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'entries',
-        campaignKey: 'entries',
-      },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Vessa',
-    kind: 'pc',
-    operationId: 'create',
-  });
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(modules, { name: 'Sheet entries', namespace: 'entries' });
   return {
     t,
     owner,

@@ -10,7 +10,6 @@ import {
 } from '~/components/ui/form';
 import { Input } from '~/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group';
-import { cn } from '~/lib/utils';
 import { fieldLabel } from './sheet-parts';
 import type { useCreationSettingsForm } from './use-sheet-forms';
 
@@ -32,8 +31,8 @@ export function AbilityMethodField({ control, isReadOnly }: FieldProps) {
       control={control}
       name="abilityMethod"
       render={({ field }) => (
-        <div className="flex flex-col gap-1">
-          <span id={labelId} className={cn(fieldLabel, 'mb-1')}>
+        <div className="col-span-full flex flex-col gap-1">
+          <span id={labelId} className={fieldLabel}>
             Ability method
           </span>
           <RadioGroup
@@ -46,7 +45,11 @@ export function AbilityMethodField({ control, isReadOnly }: FieldProps) {
             className="grid-cols-2"
           >
             {abilityMethods.map((method) => (
-              <RadioGroupItem key={method.value} value={method.value}>
+              <RadioGroupItem
+                key={method.value}
+                value={method.value}
+                className="md:min-h-8 md:py-1"
+              >
                 {method.label}
               </RadioGroupItem>
             ))}
@@ -78,13 +81,12 @@ export function NumberSettingField({
               type="text"
               inputMode="decimal"
               autoComplete="off"
-              className="h-10 w-20 text-center font-mono md:h-8"
+              className="h-11 w-full text-center font-mono sm:w-20 md:h-8"
             />
           </FormControl>
-          <FormMessage
-            role={fieldState.error ? 'alert' : undefined}
-            className="max-w-56"
-          />
+          {fieldState.error && (
+            <FormMessage role="alert" className="max-w-56" />
+          )}
         </FormItem>
       )}
     />
@@ -101,7 +103,7 @@ export function CampaignTraitField({ control, isReadOnly }: FieldProps) {
           <span aria-hidden className={fieldLabel}>
             Campaign trait
           </span>
-          <FormLabel className="min-h-10 cursor-pointer gap-2 font-mono text-sm font-normal md:min-h-8">
+          <FormLabel className="min-h-11 cursor-pointer gap-2 font-mono text-sm font-normal md:min-h-8">
             <FormControl>
               <Checkbox
                 name={field.name}

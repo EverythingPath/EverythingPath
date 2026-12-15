@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { openSheetMenuItem } from './support/case-sheet';
 import { test } from './support/fixtures';
 import { fixtureCall, loadRun } from './support/process';
 
@@ -87,6 +88,7 @@ test('a player who leaves the organization loses its campaign at once while anot
         exact: true,
       }),
     ).toBeVisible();
+    await openSheetMenuItem(departing, /Campaign & ownership/);
     await expect(
       departing.getByText('No campaign', { exact: true }),
     ).toBeVisible();

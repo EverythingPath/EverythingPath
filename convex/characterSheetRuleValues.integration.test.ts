@@ -3,53 +3,27 @@
 // a class feature's dice from its rule value. The Cleric's Channel Energy is
 // 1d6 at 1st and gains a die at each odd level (CRB Table 3–5), each increase
 // a row naming Channel Energy as its parentFeature, as a release imports them.
-import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import type { FunctionArgs } from 'convex/server';
 import { api } from './_generated/api';
 import { writeCatalogDefinition } from './lib/catalogCopies';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 const channelEnergy = 'pf1/kXXz1lO4i7CibHJ9';
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [person, orgId] of [
-      ['owner', 'org'],
-      ['member', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${person}`,
-        orgIds: [{ orgId, role: 'member' }],
-        characterSheetDemo: true,
-      });
-    return ctx.db.insert('campaign', {
-      name: 'Rule values',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(
+      modules,
+      {
+        name: 'Rule values',
         namespace: 'rule-values',
-        version: 1,
-        workerKey: '0',
         caseKey: 'dice',
-        campaignKey: 'dice',
+        demo: true,
       },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Channel fixture',
-    kind: 'pc',
-    operationId: 'create',
-  });
+      'Channel fixture',
+    );
   const scope = { organizationId: 'org', campaignId, characterId };
   const ids = await t.run(async (ctx) => {
     const feature = (

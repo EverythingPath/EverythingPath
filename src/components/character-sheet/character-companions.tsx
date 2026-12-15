@@ -72,6 +72,7 @@ export function CharacterCompanions({
       <div ref={focus.wrapper}>
         <Block
           title="Companions"
+          anchor="sheet-companions"
           aside={
             <CompanionSectionActions
               controller={controller}

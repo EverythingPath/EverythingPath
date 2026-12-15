@@ -1,13 +1,12 @@
 'use client';
 import type { Id } from '@convex/_generated/dataModel';
-import { useId } from 'react';
 import { useMaintenanceReasonId } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group';
 import { cn } from '~/lib/utils';
 import type { RaceOptionView } from './character-sheet-races-view-model';
 import { RowCatalogDefinition } from './row-catalog-definition';
-import { fieldLabel, SaveFeedback } from './sheet-parts';
+import { SaveFeedback } from './sheet-parts';
 import type { useCharacterSheet } from './use-character-sheet';
 
 type Controller = ReturnType<typeof useCharacterSheet>;
@@ -67,24 +66,20 @@ export function RacePicker({
 }) {
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useMaintenanceReasonId(maintenance);
-  const labelId = useId();
   const status = actions.statusFor('race');
   const isDisabled = status.kind === 'saving' || maintenance.readOnly;
   return (
     <div className="flex flex-col gap-1">
-      <p id={labelId} className={fieldLabel}>
-        Race
-      </p>
       {options.length === 0 ? (
         <p className="text-muted-foreground text-sm">No races available.</p>
       ) : (
         <RadioGroup
-          aria-labelledby={labelId}
+          aria-label="Race"
           aria-describedby={reasonId}
           name="race"
           value={selectedRaceId ?? noRace}
           disabled={isDisabled}
-          className="grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
+          className="grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-1.5"
           onValueChange={(value) => {
             if (
               isDisabled ||

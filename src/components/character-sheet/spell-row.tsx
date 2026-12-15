@@ -1,4 +1,5 @@
 'use client';
+import { PrepareSpell } from './prepare-spell';
 import { useCatalogDescription } from './use-catalog-description';
 import { useId, useState } from 'react';
 import { useMaintenanceReasonId } from '~/components/campaign-shell/maintenance-reason';
@@ -215,7 +216,7 @@ export function SpellRow({
           isExpanded={isExpanded}
           onToggle={() => page.toggleDescription(spell.catalogEntryId)}
         />
-        {school ? (
+        {school && !isExpanded ? (
           <span
             className="text-muted-foreground font-mono text-xs md:hidden"
             title={school.label}
@@ -256,6 +257,19 @@ export function SpellRow({
           {[school?.label, description].filter(Boolean).join(' · ')}
         </p>
       ) : null}
+      {(!isBrowserSpell(spell) || page.readOnly) &&
+        !isOffList &&
+        !isTooHigh &&
+        !isTwoSlots &&
+        !isDisabled &&
+        page.preparations &&
+        spell.spellLevel !== null && (
+          <PrepareSpell
+            preparations={page.preparations}
+            level={spell.spellLevel}
+            name={spell.name}
+          />
+        )}
       {showsLevelField ? (
         <OffListSpellLevelField
           key={spell.entryId ?? 'draft'}

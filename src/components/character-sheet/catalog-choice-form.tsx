@@ -2,7 +2,7 @@
 import { useId, useState } from 'react';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
-import { action, fieldLabel } from './sheet-parts';
+import { fieldAction, fieldLabel } from './sheet-parts';
 
 /**
  * The recorded choice for a feat, trait or other choice-bearing Selection,
@@ -27,17 +27,17 @@ export function CatalogChoiceForm({
     <form
       noValidate
       aria-label={`Add ${name}`}
-      className="border-foreground/20 mt-1 flex flex-wrap items-end gap-x-3 gap-y-2 border p-3"
+      className="border-foreground/20 mt-1 flex flex-col gap-1 border p-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (isDisabled) return;
         onSubmit(choice.trim() || undefined);
       }}
     >
-      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
-        <label htmlFor={choiceId} className={fieldLabel}>
-          Choice
-        </label>
+      <label htmlFor={choiceId} className={fieldLabel}>
+        Choice
+      </label>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Input
           id={choiceId}
           type="text"
@@ -45,32 +45,32 @@ export function CatalogChoiceForm({
           value={choice}
           disabled={isDisabled}
           aria-describedby={hintId}
-          className="h-11 md:h-8"
+          className="h-11 flex-1 basis-48 md:h-8"
           onChange={(event) => setChoice(event.target.value)}
         />
-        <p id={hintId} className="text-muted-foreground text-xs">
-          Optional. Recorded with this selection.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Button
+            type="submit"
+            size="sm"
+            className={fieldAction}
+            disabled={isDisabled}
+          >
+            Add <span className="sr-only">{name}</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={fieldAction}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Button
-          type="submit"
-          size="sm"
-          className={action}
-          disabled={isDisabled}
-        >
-          Add <span className="sr-only">{name}</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className={action}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-      </div>
+      <p id={hintId} className="text-muted-foreground text-xs">
+        Optional. Recorded with this selection.
+      </p>
     </form>
   );
 }

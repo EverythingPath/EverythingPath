@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { openSheetArea, openSheetMenuItem } from './support/case-sheet';
 import { test } from './support/fixtures';
 import { fixtureCall, loadRun } from './support/process';
 
@@ -66,6 +67,7 @@ test('a member who deletes their account leaves their campaign Character ownerle
         exact: true,
       }),
     ).toBeVisible();
+    await openSheetMenuItem(taker, /Campaign & ownership/);
     await expect(taker.getByRole('main')).toContainText(departingName);
     // Only a Character's owner can take it out of the campaign.
     await expect(
@@ -103,6 +105,7 @@ test('a member who deletes their account leaves their campaign Character ownerle
         exact: true,
       }),
     ).toBeVisible();
+    await openSheetArea(member, 'Character');
     await findScores(member)
       .getByRole('textbox', { name: 'Strength', exact: true })
       .fill('14');
@@ -114,12 +117,15 @@ test('a member who deletes their account leaves their campaign Character ownerle
         .getByRole('status')
         .filter({ hasText: 'Scores saved.' }),
     ).toBeVisible();
+    await openSheetArea(taker, 'Character');
     await expect(
       findScores(taker).getByRole('textbox', { name: 'Strength', exact: true }),
     ).toHaveValue('14');
   });
 
   await test.step('one click takes ownership, and the new owner gets the owner’s campaign actions', async () => {
+    await openSheetMenuItem(member, /Campaign & ownership/);
+    await openSheetMenuItem(taker, /Campaign & ownership/);
     await findTakeOwnership(taker).click();
     await expect(
       findOwnerNotice({ page: taker, text: 'Owner assigned.' }),

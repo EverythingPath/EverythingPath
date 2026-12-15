@@ -69,9 +69,11 @@ export function WeaponCatalogChoices({
         : catalog.ammunitionCatalog;
   const needle =
     choices.length > filterThreshold ? query.trim().toLowerCase() : '';
-  const shown = needle
-    ? choices.filter((choice) => choice.label.toLowerCase().includes(needle))
-    : choices;
+  const shown = (
+    needle
+      ? choices.filter((choice) => choice.label.toLowerCase().includes(needle))
+      : [...choices]
+  ).sort((a, b) => a.label.localeCompare(b.label));
   const picked = choices.find((choice) => choice.catalogEntryId === pickedId);
   const statusKey = (catalogEntryId: string) => `${kind}:${catalogEntryId}`;
   const status = pickedId
@@ -117,6 +119,11 @@ export function WeaponCatalogChoices({
             <li key={choice.catalogEntryId} className="min-w-0">
               <WeaponChoiceCard
                 label={choice.label}
+                note={
+                  'nonproficient' in choice && choice.nonproficient
+                    ? 'Not proficient with default grip'
+                    : undefined
+                }
                 facts={
                   'weapon' in choice
                     ? describeWeapon(choice.weapon)

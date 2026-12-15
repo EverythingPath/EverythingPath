@@ -4,7 +4,7 @@ import { controlSheetWrites } from './support/character-sheet-transport';
 import { exerciseDualTalent } from './support/dual-talent';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { chooseClass } from './support/class-picker';
-import { resolveCaseSheetPath } from './support/case-sheet';
+import { openSheetArea, resolveCaseSheetPath } from './support/case-sheet';
 import { test } from './support/fixtures';
 import {
   expectControlsReachable,
@@ -105,7 +105,7 @@ test('a Fighter’s owner adds and orders two feats while another member follows
   await test.step('the owner makes the Character a Fighter; both sessions follow', async () => {
     for (const page of [owner, member]) {
       await page.goto(url);
-      await expect(findFeats(page)).toBeVisible();
+      await openSheetArea(page, 'Character');
     }
     await chooseClass({ page: owner, level: 1, name: 'Fighter' });
     for (const page of [owner, member])
@@ -117,6 +117,10 @@ test('a Fighter’s owner adds and orders two feats while another member follows
   });
 
   await test.step('a general feat and a Fighter bonus feat come from the sheet’s picker and reach the other member', async () => {
+    for (const page of [owner, member]) {
+      await openSheetArea(page, 'Features');
+      await expect(findFeats(page)).toBeVisible();
+    }
     await addFeat({
       page: owner,
       slot: findFeats(owner).getByRole('group', {
@@ -168,28 +172,25 @@ test('a Fighter’s owner adds and orders two feats while another member follows
       }),
     ).toBeDisabled();
     await member.reload();
+    await openSheetArea(member, 'Features');
     await expectOrder({ page: member, name: bonusFeat, position: 1 });
   });
 
-  await test.step('desktop: Race spans the sheet, Equipment and Proficiencies sit beside Skills, and Feats & traits follow Skills', async () => {
+  await test.step('desktop: race and ability scores share a row, with proficiencies below feats in Features', async () => {
     await owner.setViewportSize(desktop);
     await expectNoHorizontalOverflow(owner);
     const measureBlock = (name: string) =>
       measureDocumentBox(findBlock({ page: owner, name }));
-    const race = await measureBlock('Race');
-    const equipment = await measureBlock('Equipment');
+    await openSheetArea(owner, 'Character');
+    const race = await measureBlock('Character');
+    const scores = await measureBlock('Ability scores');
+    expect(race.x + race.width).toBeLessThanOrEqual(scores.x + 1);
+    expect(Math.abs(race.y - scores.y)).toBeLessThanOrEqual(1);
+    await openSheetArea(owner, 'Features');
     const proficiencies = await measureBlock('Proficiencies');
-    const skills = await measureBlock('Skills');
     const feats = await measureDocumentBox(findFeats(owner));
-    expect(race.width, 'Race spans both columns').toBeGreaterThan(
-      skills.width + equipment.width - 1,
-    );
-    expect(equipment.x + equipment.width).toBeLessThanOrEqual(skills.x + 1);
-    expect(Math.abs(proficiencies.x - equipment.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(feats.x - skills.x)).toBeLessThanOrEqual(1);
-    expect(feats.y, 'Feats & traits follow Skills').toBeGreaterThanOrEqual(
-      skills.y + skills.height - 1,
-    );
+    expect(Math.abs(proficiencies.x - feats.x)).toBeLessThanOrEqual(1);
+    expect(proficiencies.y).toBeGreaterThanOrEqual(feats.y + feats.height - 1);
   });
 
   await test.step('every block fits phone, tablet and desktop widths and the feat controls stay reachable', async () => {
@@ -200,13 +201,14 @@ test('a Fighter’s owner adds and orders two feats while another member follows
     ] as const) {
       await owner.setViewportSize(size);
       await expectNoHorizontalOverflow(owner);
-      for (const block of [
-        'Race',
-        'Equipment',
-        'Proficiencies',
-        'Skills',
-        'Feats & traits',
-      ]) {
+      for (const [area, block] of [
+        ['Character', 'Race'],
+        ['Equipment', 'Equipment'],
+        ['Skills', 'Skills'],
+        ['Features', 'Proficiencies'],
+        ['Features', 'Feats & traits'],
+      ] as const) {
+        await openSheetArea(owner, area);
         const bounds = await measureDocumentBox(
           findBlock({ page: owner, name: block }),
         );
@@ -233,6 +235,7 @@ test('a Fighter’s owner adds and orders two feats while another member follows
   await test.step('two members record and clear Magical Lineage’s chosen spell and retain it after reload', async () => {
     for (const page of [owner, member]) {
       await page.goto(url);
+      await openSheetArea(page, 'Features');
       await expect(findFeats(page)).toBeVisible();
     }
     const traits = findFeats(owner).getByRole('group', {
@@ -287,6 +290,7 @@ test('a Fighter’s owner adds and orders two feats while another member follows
         .filter({ hasText: 'Feats and traits changed.' }),
     ).toBeVisible();
     await member.reload();
+    await openSheetArea(member, 'Features');
     const remote = findFeat({ page: member, name: 'Magical Lineage' });
     await expect(remote).toContainText('Chosen spell: Magic Missile');
     await remote
@@ -306,6 +310,7 @@ test('a Fighter’s owner adds and orders two feats while another member follows
         'Incomplete: choose a spell.',
       );
     await owner.reload();
+    await openSheetArea(owner, 'Features');
     await expect(
       findFeat({ page: owner, name: 'Magical Lineage' }),
     ).toContainText('Incomplete: choose a spell.');

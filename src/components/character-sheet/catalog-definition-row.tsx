@@ -13,9 +13,11 @@ import { UnverifiedBadge } from './unverified-badge';
  */
 export function CatalogDefinitionRow({
   definition,
+  alreadyAdded,
   catalog,
 }: {
   definition: CatalogDefinition;
+  alreadyAdded?: boolean;
   catalog: SheetCatalog;
 }) {
   return (
@@ -27,9 +29,14 @@ export function CatalogDefinitionRow({
         <span className={chip}>
           {definitionKindLabels[definition.detail.kind]}
         </span>
+        {alreadyAdded && <span className={chip}>Already on sheet</span>}
         <UnverifiedBadge label={entryLabel(definition)} />
       </div>
-      <CatalogSelectionControl definition={definition} catalog={catalog} />
+      <CatalogSelectionControl
+        alreadyAdded={alreadyAdded}
+        definition={definition}
+        catalog={catalog}
+      />
       <CatalogDefinitionControls definition={definition} catalog={catalog} />
     </li>
   );

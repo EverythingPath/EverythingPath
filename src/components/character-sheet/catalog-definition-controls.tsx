@@ -1,5 +1,5 @@
 'use client';
-import { ChevronRight } from 'lucide-react';
+import { BookOpen, ChevronRight } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
@@ -18,6 +18,7 @@ export function CatalogDefinitionControls({
   definition,
   catalog,
   target,
+  compact,
   hasRowEditor,
   className,
 }: {
@@ -27,8 +28,20 @@ export function CatalogDefinitionControls({
   target?: CatalogDetachTarget;
   /** The row's own editor already edits its Character definition. */
   hasRowEditor?: boolean;
+  compact?: boolean;
   className?: string;
 }) {
+  const layout = compact
+    ? {
+        outer: 'contents',
+        trigger:
+          'col-span-full justify-end lg:col-span-1 lg:col-start-7 lg:row-start-1',
+        label: 'lg:sr-only',
+        scope: 'sr-only',
+        button: 'lg:size-8 lg:has-[>svg]:px-0',
+        arrow: 'lg:hidden',
+      }
+    : {};
   const [isOpen, setIsOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -37,9 +50,19 @@ export function CatalogDefinitionControls({
     (notice) => notice.catalogEntryId === definition._id,
   );
   return (
-    <div className={cn('mt-1', className)}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-muted-foreground font-mono text-xs">
+    <div className={cn('mt-1', layout.outer, className)}>
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-x-2 gap-y-1',
+          layout.trigger,
+        )}
+      >
+        <span
+          className={cn(
+            'text-muted-foreground font-mono text-xs',
+            layout.scope,
+          )}
+        >
           {definitionScopeLabels[definition.scope]}
         </span>
         <Button
@@ -47,25 +70,34 @@ export function CatalogDefinitionControls({
           type="button"
           variant="ghost"
           size="sm"
-          className="text-muted-foreground hover:text-foreground h-11 gap-1 px-1.5 font-mono text-xs md:h-7"
+          className={cn(
+            'text-muted-foreground hover:text-foreground h-11 gap-1 px-1.5 font-mono text-xs md:h-7',
+            layout.button,
+          )}
+          title={`Definition · ${definition.name} · ${definitionScopeLabels[definition.scope]}`}
           aria-expanded={isOpen}
           aria-controls={panelId}
           onClick={() => setIsOpen(!isOpen)}
         >
+          {compact ? (
+            <BookOpen aria-hidden className="hidden size-4 lg:block" />
+          ) : null}
           <ChevronRight
             aria-hidden
             className={cn(
               'size-3.5 transition-transform',
               isOpen && 'rotate-90',
+              layout.arrow,
             )}
           />
-          Definition <span className="sr-only">{definition.name}</span>
+          <span className={layout.label}>Definition</span>{' '}
+          <span className="sr-only">{definition.name}</span>
         </Button>
       </div>
-      {advisory ? (
-        <CatalogCopyAdvisory originalName={advisory.originalName} />
-      ) : null}
-      <div id={panelId}>
+      <div id={panelId} className="col-span-full min-w-0 empty:hidden">
+        {advisory ? (
+          <CatalogCopyAdvisory originalName={advisory.originalName} />
+        ) : null}
         {isOpen ? (
           <CatalogDefinitionPanel
             definition={definition}

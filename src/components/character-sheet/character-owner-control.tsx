@@ -79,9 +79,11 @@ export function CharacterOwnerControl({
             variant="outline"
             className={action}
             disabled={ownership.isDisabled}
+            title="Assign owner"
             aria-label={`Assign owner for ${characterName}`}
           >
-            <UserRoundPen aria-hidden /> Assign owner
+            <UserRoundPen aria-hidden />{' '}
+            <span className="max-md:sr-only">Assign owner</span>
           </Button>
         </DialogTrigger>
         {ownership.isPickerOpen ? (

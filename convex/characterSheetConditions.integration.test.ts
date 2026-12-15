@@ -1,8 +1,7 @@
 // @vitest-environment edge-runtime
-import { convexTest } from 'convex-test';
 import { assert, expect, test } from 'vitest';
 import { api } from './_generated/api';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 import type { Id } from './_generated/dataModel';
 import {
   getConditionDefinition,
@@ -12,39 +11,11 @@ import type { LeafTarget } from '../src/lib/character-sheet';
 
 const modules = import.meta.glob('./**/*.ts');
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const person of ['owner', 'member', 'outsider'])
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${person}`,
-        orgIds: [
-          { orgId: person === 'outsider' ? 'other' : 'org', role: 'member' },
-        ],
-      });
-    return ctx.db.insert('campaign', {
+  const { t, owner, member, outsider, campaignId, characterId } =
+    await campaignPc(modules, {
       name: 'CRB conditions',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'conditions',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'conditions',
-        campaignKey: 'conditions',
-      },
+      namespace: 'conditions',
     });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const member = t.withIdentity({ tokenIdentifier: 'test|member' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Vessa',
-    kind: 'pc',
-    operationId: 'create',
-  });
   return {
     t,
     owner,

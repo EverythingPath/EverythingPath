@@ -9,49 +9,25 @@
 // races/human.e6IaBxKgMxy1yKlr. The committed Bardic Performance record
 // reads the count and is checked (reward-terms-1); this test stores its own
 // fixture of that shape.
-import { convexTest } from 'convex-test';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Id } from './_generated/dataModel';
 import { api } from './_generated/api';
-import schema from './schema';
+import { campaignPc } from '../tests/sheet-campaign';
 
 const modules = import.meta.glob('./**/*.ts');
 
 async function fixture({ race = 'gnome' }: { race?: 'gnome' | 'human' } = {}) {
-  const t = convexTest(schema, modules);
-  const campaignId = await t.run(async (ctx) => {
-    for (const [person, orgId] of [
-      ['owner', 'org'],
-      ['outsider', 'other'],
-    ] as const)
-      await ctx.db.insert('user', {
-        tokenIdentifier: `test|${person}`,
-        orgIds: [{ orgId, role: 'member' }],
-        characterSheetDemo: true,
-      });
-    return ctx.db.insert('campaign', {
+  const { t, owner, outsider, campaignId, characterId } = await campaignPc(
+    modules,
+    {
       name: 'Favored class rewards',
-      description: '',
-      organizationId: 'org',
-      ownerId: 'test|owner',
-      e2eFixture: {
-        namespace: 'favored-rewards',
-        version: 1,
-        workerKey: '0',
-        caseKey: 'favored',
-        campaignKey: 'favored',
-      },
-    });
-  });
-  const owner = t.withIdentity({ tokenIdentifier: 'test|owner' });
-  const outsider = t.withIdentity({ tokenIdentifier: 'test|outsider' });
-  const characterId = await owner.mutation(api.characterSheet.create, {
-    organizationId: 'org',
-    campaignId,
-    name: 'Favored fixture',
-    kind: 'pc',
-    operationId: 'create',
-  });
+      namespace: 'favored-rewards',
+      caseKey: 'favored',
+      demo: true,
+      players: ['outsider'],
+    },
+    'Favored fixture',
+  );
   const scope = { organizationId: 'org', campaignId, characterId };
   const { raceId, bardId } = await t.run(async (ctx) => {
     // A fixture of the Bardic Performance record's shape

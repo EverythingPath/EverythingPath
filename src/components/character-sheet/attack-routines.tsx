@@ -17,6 +17,8 @@ import { NaturalAttackEditor } from './natural-attack-editor';
 import type { CatalogDefinition } from './sheet-catalog-context';
 import {
   action,
+  addActions,
+  addAction,
   Block,
   fieldLabel,
   RemoteNotice,
@@ -178,27 +180,30 @@ export function AttackRoutines({
   return (
     <div ref={wrapper}>
       <Block
+        anchor="sheet-attacks"
         title="Attacks"
         aside={
-          <span className="flex flex-wrap gap-1">
+          <span className={addActions}>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className={toggle}
+              className={addAction}
               aria-expanded={picker === 'weapon'}
               aria-controls={picker === 'weapon' ? weaponPickerId : undefined}
               disabled={!canAddWeapon}
               onClick={() => togglePicker('weapon')}
             >
               <Plus aria-hidden className="size-3" />
-              Add weapon
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> weapon
+              </span>
             </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className={toggle}
+              className={addAction}
               aria-expanded={picker === 'ammunition'}
               aria-controls={
                 picker === 'ammunition' ? ammunitionPickerId : undefined
@@ -207,33 +212,39 @@ export function AttackRoutines({
               onClick={() => togglePicker('ammunition')}
             >
               <Plus aria-hidden className="size-3" />
-              Add ammunition
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> ammunition
+              </span>
             </Button>
             <Button
               ref={addNaturalButton}
               type="button"
               variant="outline"
               size="sm"
-              className={toggle}
+              className={addAction}
               aria-expanded={picker === 'natural'}
               aria-controls={picker === 'natural' ? naturalPickerId : undefined}
               onClick={() => togglePicker('natural')}
             >
               <Plus aria-hidden className="size-3" />
-              Add natural attack
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> natural attack
+              </span>
             </Button>
             <Button
               ref={addRoutineButton}
               type="button"
               variant="outline"
               size="sm"
-              className={toggle}
+              className={addAction}
               aria-expanded={picker === 'routine'}
               aria-controls={picker === 'routine' ? routinePickerId : undefined}
               onClick={() => togglePicker('routine')}
             >
               <Plus aria-hidden className="size-3" />
-              Add attack routine
+              <span>
+                <span className="@max-[22rem]:sr-only">Add</span> attack routine
+              </span>
             </Button>
           </span>
         }
