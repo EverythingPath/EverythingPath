@@ -56,7 +56,8 @@ const OUTCOME_FAMILIES: readonly EventOutcomeFamily[] = [
 export function isOutcomeFamily(
   type: string | null,
 ): type is EventOutcomeFamily {
-  return OUTCOME_FAMILIES.includes(type as EventOutcomeFamily);
+  const families: readonly (string | null)[] = OUTCOME_FAMILIES;
+  return families.includes(type);
 }
 
 const carryReasons: Record<UneventfulCarryBlocker, string> = {
@@ -111,6 +112,7 @@ const checkNames: Record<Check, string> = {
   secrecy: 'Secrecy',
   security: 'Security',
 };
+// Safe cast: checkNames is keyed by exactly the Check values.
 const ALL_CHECKS = Object.keys(checkNames) as Check[];
 const skillNames: Record<string, string> = {
   stealth: 'Stealth',
@@ -548,6 +550,8 @@ function currentCarriedEvents(
     ...created,
   ].filter(({ event }) => !endedEarlier.has(event.eventId));
   return orderCarriedEvents(current.map(({ event }) => event)).map(
+    // Safe cast: orderCarriedEvents only sorts a copy of current's events, so
+    // each one has its entry.
     (event) => current.find((entry) => entry.event === event)!,
   );
 }

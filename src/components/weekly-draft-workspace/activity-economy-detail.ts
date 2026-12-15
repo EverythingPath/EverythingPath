@@ -44,7 +44,8 @@ export type EconomyChoice = Choice<EconomyActionId>;
 export function isEconomyChoice(
   choice: StagedActionChoice,
 ): choice is EconomyChoice {
-  return (ECONOMY_ACTIONS as readonly string[]).includes(choice.actionId);
+  const actions: readonly string[] = ECONOMY_ACTIONS;
+  return actions.includes(choice.actionId);
 }
 
 // A recorded list of item references. `selected` is null while the list is

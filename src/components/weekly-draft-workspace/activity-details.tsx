@@ -60,6 +60,8 @@ function ChoiceFields({
   detailError: { field: string; message: string } | null;
   hosted: boolean;
 }) {
+  // Safe cast: StagedActionChoice is inferred from this discriminated union,
+  // so choice.actionId matches exactly one of its options.
   const shape = stagedActionChoiceSchema.options.find(
     (option) => option.shape.actionId.value === choice.actionId,
   )!.shape;
@@ -81,10 +83,13 @@ function ChoiceFields({
   return Object.entries(shape)
     .flatMap(([field, wrapped]) => {
       if (hidden.has(field)) return [];
+      // Safe cast: every field of an action details schema is a Zod schema.
+      const fieldSchema = wrapped as z.ZodType;
+      // Safe cast: an optional Zod schema wraps a Zod schema.
       const schema =
-        wrapped instanceof z.ZodOptional
-          ? (wrapped.unwrap() as z.ZodType)
-          : (wrapped as z.ZodType);
+        fieldSchema instanceof z.ZodOptional
+          ? (fieldSchema.unwrap() as z.ZodType)
+          : fieldSchema;
       const value =
         values[field] ??
         (field === 'costCopper'
@@ -150,7 +155,7 @@ function ChoiceFields({
       return [
         <StructuredChoiceField
           key={field}
-          schema={wrapped as z.ZodType}
+          schema={fieldSchema}
           name={field}
           value={value}
           disabled={disabled}
@@ -194,6 +199,8 @@ function ChoiceRolls({
     const match = /^(\w+):\d+d\d+$/.exec(
       requirement.slice(choice.choiceId.length + 1),
     );
+    // Safe cast: the regex's one capture group, (\w+), always takes part when
+    // exec matches.
     if (match) required.add(match[1]!);
   }
   const fields = [...new Set<string>([...Object.keys(rolls), ...required])]
@@ -202,8 +209,12 @@ function ChoiceRolls({
     .flatMap((field) => {
       const spec = activityRollSpec(
         choice.actionId,
+        // Safe cast: activityRollSpec returns null for a field that is not one
+        // of the action's rolls.
         field as ActivityRollField,
       );
+      // Safe cast: activityRollSpec found a spec, so field is one of the
+      // action's rolls.
       return spec ? [{ field: field as ActivityRollField, spec }] : [];
     });
   return fields.map(({ field, spec }) => {
@@ -279,6 +290,8 @@ export function ActivityDetails({
   // Shows the Event phase, where a choice's event candidates are rolled.
   openEvent?: () => void;
 }) {
+  // Safe cast: ActivitySlotDetails, the only caller, returns null before
+  // rendering this when slot.choice is null.
   const choice = slot.choice!;
   const [detailError, setDetailError] = useState<{
     field: string;
@@ -303,6 +316,7 @@ export function ActivityDetails({
     if (!parsed.success) {
       setDetailError({
         field,
+        // Safe cast: a failed safeParse always reports at least one issue.
         message: `${label(field)}: ${parsed.error.issues[0]!.message}`,
       });
       return false;

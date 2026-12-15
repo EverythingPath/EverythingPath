@@ -15,11 +15,13 @@ function HistoryBrowser({
   selection,
   select,
   campaignWeek,
+  deleted,
 }: {
   campaignId: Id<'campaign'>;
   selection: HistorySelection;
   select: (selection: HistorySelection) => void;
   campaignWeek: CampaignWeek;
+  deleted: boolean;
 }) {
   const weekHref = campaignPath(campaignId, 'week');
   const view = useFinishedWeeks({
@@ -33,6 +35,7 @@ function HistoryBrowser({
     <FinishedWeeksLayout
       view={view}
       returnHref={weekHref}
+      deleted={deleted}
       // Keyed by week: a different week starts with its own Show all state.
       renderRecord={(pane) => (
         <HistoricalRecordView key={pane.week} record={pane.record} />
@@ -46,11 +49,17 @@ export function CanonicalHistoryScreen({
   selection,
   select,
   campaignWeek,
+  deleted = false,
 }: {
   campaign: string | null;
   selection: HistorySelection;
   select: (selection: HistorySelection) => void;
   campaignWeek: CampaignWeek;
+  /**
+   * The campaign was deleted (#710): its finished weeks stay readable, but
+   * nothing leads to a week, setup, correction or History Rewrite.
+   */
+  deleted?: boolean;
 }) {
   const auth = useConvexAuth();
   const parsed = zid('campaign').safeParse(campaign);
@@ -73,6 +82,7 @@ export function CanonicalHistoryScreen({
       selection={selection}
       select={select}
       campaignWeek={campaignWeek}
+      deleted={deleted}
     />
   );
 }

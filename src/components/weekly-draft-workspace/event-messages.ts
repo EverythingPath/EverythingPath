@@ -71,6 +71,7 @@ export function eventTopologyMessage(
       : `The event: the rolled event ${preparing}`;
   const automatic = /^(.*):automatic-events:(\d+)$/.exec(code);
   if (automatic) {
+    // Safe cast: the automatic regex's (.*) group always takes part in a match.
     const label = context.sourceLabel(automatic[1]!);
     return overfull(
       (group) => group.kind === 'automatic' && group.sourceId === automatic[1],
@@ -140,9 +141,15 @@ export function eventRequirement(value: string) {
       rivalry: 'Rivalry officer check',
       diplomacy: 'Diplomacy officer check',
     };
+    // Safe cast: the dice regex's ([\w-]+) group is not optional, so it is set
+    // whenever exec matches.
     return `${labels[dice[1]!] ?? 'Required roll'}: enter ${dice[2]}d${dice[3]}.`;
   }
   const messages: [string, string][] = [
+    [
+      'review',
+      'A character left the campaign. Review this event’s choices before continuing.',
+    ],
     [
       'overseer-already-used',
       'Overseer support is already used on another event this week. Move it here or remove it.',

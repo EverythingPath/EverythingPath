@@ -17,7 +17,8 @@ test('shared persistence contract uses authenticated isolated Convex', async ({
   ownedCase,
   comparisonCase,
 }) => {
-  test.setTimeout(300_000);
+  // Run 2 used 245 s; the limit is 1.6 times that (README, Per-test limits).
+  test.setTimeout(395_000);
   const { run, url, comparison, connect } = await prepareContract(
     players,
     comparisonCase!,

@@ -78,6 +78,7 @@ export function sabotageEdits({
         subjectId: note.subjectId,
         outcome,
       });
+      // Safe cast: zod reports a failed safeParse with at least one issue.
       if (!parsed.success) return parsed.error.issues[0]!.message;
       edit({ kind: 'acknowledge', acknowledgement: parsed.data });
       return null;

@@ -257,7 +257,7 @@ function OfficersTab({
       )}
       {campaignId && (
         <Button asChild variant="outline" className="w-full">
-          <GuardedLink href={campaignPath(campaignId, 'characters')}>
+          <GuardedLink href={campaignPath(campaignId, 'officers')}>
             Characters & officers
           </GuardedLink>
         </Button>
@@ -326,6 +326,7 @@ function ReferenceBody({ facts, step, panel }: ReferenceProps) {
       <ThisPhase step={step} />
       <Tabs
         value={panel.tab}
+        // Safe cast: the tabs' values are the ReferenceTab names.
         onValueChange={(value) => panel.setTab(value as ReferenceTab)}
       >
         <TabsList className="w-full">

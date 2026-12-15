@@ -3,11 +3,14 @@ import { useMemo, useReducer, useRef, useState } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useQuery } from 'convex/react';
+import { useQuery } from '@tanstack/react-query';
+import { convexQuery } from '@convex-dev/react-query';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import type { CharacterRecord } from '~/components/character-manager/types';
 import { useLedgerCorrection } from '~/components/use-canonical-ledger';
+import { useStableByKey } from '~/components/use-stable-by-key';
+import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import type { AffectedChoice } from '~/components/militia-corrections/affected-choice-copy';
 import {
   closedCorrection,
@@ -277,10 +280,13 @@ export function useCharacterCorrections({
   records: CharacterRecord[];
 }): CharacterCorrections {
   const { ledger, write } = useLedgerCorrection({ campaignId, militiaId });
-  const observation = useQuery(api.canonicalDraftPersistence.observe, {
-    campaignId,
-    militiaId,
-    draftId,
+  const { data: observation } = useQuery({
+    ...convexQuery(api.canonicalDraftPersistence.observe, {
+      campaignId,
+      militiaId,
+      draftId,
+    }),
+    throwOnError: true,
   });
   const [correction, dispatch] = useReducer(
     correctionReducer,
@@ -313,7 +319,7 @@ export function useCharacterCorrections({
   const recordKinds = useMemo(
     () =>
       records.map((record) => ({
-        characterId: record._id as string,
+        characterId: record._id,
         kind: record.kind,
       })),
     [records],
@@ -333,16 +339,32 @@ export function useCharacterCorrections({
 
   // The open week over the accepted and the corrected militia. The rules
   // projection is recomputed only when their content changes.
-  const latestKey = latest ? weeklySourceKey(latest) : '';
-  const candidateKey = candidate ? weeklySourceKey(candidate) : '';
-  const draftKey = draft ? weeklySourceKey(draft) : '';
+  const stableLatest = useStableByKey(
+    latest,
+    latest ? weeklySourceKey(latest) : null,
+  );
+  const stableCandidate = useStableByKey(
+    candidate,
+    candidate ? weeklySourceKey(candidate) : null,
+  );
+  const stableDraft = useStableByKey(
+    draft,
+    draft ? weeklySourceKey(draft) : null,
+  );
+  const { rulesetVersion } = useInitialMigrationMaintenance();
   const before = useMemo<RosterWeek | null>(
-    () => (latest && mode ? projectRosterWeek(latest, draft) : null),
-    [latestKey, draftKey, mode],
+    () =>
+      stableLatest && mode
+        ? projectRosterWeek(stableLatest, stableDraft, rulesetVersion)
+        : null,
+    [stableLatest, stableDraft, mode, rulesetVersion],
   );
   const after = useMemo<RosterWeek | null>(
-    () => (candidate ? projectRosterWeek(candidate, draft) : null),
-    [candidateKey, draftKey],
+    () =>
+      stableCandidate
+        ? projectRosterWeek(stableCandidate, stableDraft, rulesetVersion)
+        : null,
+    [stableCandidate, stableDraft, rulesetVersion],
   );
 
   if (!ledger || !latest) return { status: 'loading' };
@@ -357,16 +379,16 @@ export function useCharacterCorrections({
   // shows): close it, so the page is free for the next correction.
   if (correction.kind === 'open' && view.kind === 'closed' && view.feedback)
     dispatch({ type: 'reconciled', feedback: view.feedback });
-  const names = new Map(
-    records.map((record) => [record._id as string, record.name]),
+  const names = new Map<string, string>(
+    records.map((record) => [record._id, record.name]),
   );
 
-  function open(next: CorrectionMode) {
+  const open = (next: CorrectionMode) => {
     if (correction.kind === 'open' && view.kind !== 'closed') return;
     setCandidateErrors([]);
-    form.reset(startingValues(latest!, records));
+    form.reset(startingValues(latest, records));
     dispatch({ type: 'open', target: { kind: next }, accepted });
-  }
+  };
 
   const feedback =
     view.kind === 'closed' && view.feedback
@@ -382,6 +404,8 @@ export function useCharacterCorrections({
       correction: null,
     };
 
+  // Safe cast: candidate is apply(values)(latest) whenever latest and mode are
+  // set, and the loading and `!mode` returns above guarantee both.
   const corrected = candidate!;
   const editing = view.kind === 'editing';
   const setOfficers = (next: Officer[]) =>
@@ -436,14 +460,14 @@ export function useCharacterCorrections({
 
   // A new correction from the newest facts: fields and the reason are
   // cleared, so it must be reviewed again.
-  function restart() {
-    form.reset(startingValues(latest!, records));
+  const restart = () => {
+    form.reset(startingValues(latest, records));
     setCandidateErrors([]);
     dispatch({ type: 'restart', accepted });
-  }
+  };
 
   const hasFacts = new Set(latest.characters.map((c) => c.characterId));
-  function rosterRow(characterId: string): RosterRowControl | null {
+  const rosterRow = (characterId: string): RosterRowControl | null => {
     if (mode !== 'roster') return null;
     const index = values.roster.findIndex(
       (entry) => entry.characterId === characterId,
@@ -452,7 +476,7 @@ export function useCharacterCorrections({
     const onRoster = entry?.onRoster ?? false;
     const name = names.get(characterId) ?? 'This character';
     const level =
-      latest!.characters.find((c) => c.characterId === characterId)?.level ??
+      latest.characters.find((c) => c.characterId === characterId)?.level ??
       records.find((record) => record._id === characterId)?.level;
     const field = `roster.${index}.hitDice` as const;
     const error =
@@ -493,7 +517,7 @@ export function useCharacterCorrections({
             }
           : null,
     };
-  }
+  };
 
   const reasonMessage = reasonError(
     values.reason,
@@ -592,6 +616,8 @@ export function useCharacterCorrections({
         Object.keys(form.formState.errors).length > 0
           ? fieldErrors
           : candidateErrors,
+      // Safe cast: react-hook-form types paths per form; field is one of this
+      // form's field names.
       focusField: (field) => form.setFocus(field as never),
       reason: {
         label: REASON_LABEL,

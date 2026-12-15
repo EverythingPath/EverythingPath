@@ -1,66 +1,34 @@
 'use client';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
-import {
-  History,
-  LayoutGrid,
-  MoreHorizontal,
-  Shield,
-  Users,
-} from 'lucide-react';
 import type { Doc } from '@convex/_generated/dataModel';
-import { campaignQuery } from '~/lib/sharedQueries';
-import { campaignPath, type CampaignSection } from '~/lib/campaign-routes';
-import { Button } from '~/components/ui/button';
-import { Card } from '~/components/ui/card';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from '~/components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '~/components/ui/sheet';
+import { useCampaignQuery } from '~/lib/sharedQueries';
+import { campaignPath } from '~/lib/campaign-routes';
 import { Skeleton } from '~/components/ui/skeleton';
-import { cn } from '~/lib/utils';
 import { CampaignWorkspaceProvider } from '~/components/weekly-draft-workspace/campaign-workspace-provider';
 import { useWeeklyDraftWorkspace } from '~/components/weekly-draft-workspace/use-weekly-draft-workspace';
 import { CampaignProvider } from './campaign-context';
 import { useSession, type Organization, type Session } from './session';
 import { FailedLoadCard, reloadPage } from './failed-load';
-import {
-  BeforeDeparture,
-  GuardedLink,
-  NavigationGuardProvider,
-  useNavigationGuard,
-} from './navigation-guard';
-import { AccountActions } from './account-actions';
-import { useScrollPaddingFor } from './scroll-padding';
-import { ShellSlotHost, ShellSlotProvider } from './shell-slots';
-import {
-  AccountControl,
-  KeepLink,
-  OrganizationControl,
-  ShellFrame,
-  SignIn,
-  TopBarRow,
-} from './shell-frame';
-
+import { NavigationGuardProvider } from './navigation-guard';
+import { ShellSlotProvider } from './shell-slots';
+import { OrganizationControl, ShellFrame, SignIn } from './shell-frame';
+import { AppMilitiaRail } from './app-militia-rail';
+import { AppPhoneBar } from './app-phone-bar';
+import { AppTopBar } from './app-top-bar';
+import { BackToCampaigns, StateCard } from './state-card';
+import { UnavailableCampaign } from './unavailable-campaign';
+import { useHadAccess } from './use-had-access';
+import { useCampaignShellNavigation } from './use-campaign-shell-navigation';
 type Campaign = Doc<'campaign'>;
-const ALL_CAMPAIGNS = '__all';
 
 type Access =
   | Exclude<Session, { kind: 'member' }>
   | { kind: 'failed'; retry: () => void }
-  | { kind: 'unavailable'; organizationName: string }
+  // The organization itself refuses the member: deleted (#710), no longer
+  // theirs, or never theirs.
+  | { kind: 'no_access'; organizationName: string; hadAccess?: boolean }
+  | { kind: 'unavailable'; campaignId: string; organizationName: string }
   | {
       kind: 'ready';
       campaign: Campaign;
@@ -68,13 +36,15 @@ type Access =
       organizationId: string;
     };
 type CampaignListQuery = Pick<
-  ReturnType<typeof campaignQuery>,
+  ReturnType<typeof useCampaignQuery>,
   'data' | 'error' | 'refetch'
 >;
 
 // The active organization's own campaign list decides access. An explicit id
-// that is not in it is unavailable and never falls back to another campaign;
-// not found and no access read the same so nothing is disclosed.
+// that is not in it is unavailable and never falls back to another campaign,
+// so nothing is disclosed; only a deleted campaign's finished weeks are kept
+// readable (#710). An organization that refuses the member altogether reads
+// as no longer available, whatever the id.
 export function classifyCampaign(
   campaignId: string,
   organization: Organization,
@@ -88,10 +58,16 @@ export function classifyCampaign(
       },
     };
   if (!query.data) return { kind: 'resolving' };
+  if (query.data.state === 'no_access')
+    return { kind: 'no_access', organizationName: organization.name };
   const campaigns = query.data.state === 'ready' ? query.data.campaigns : [];
   const campaign = campaigns.find((item) => item._id === campaignId);
   if (!campaign)
-    return { kind: 'unavailable', organizationName: organization.name };
+    return {
+      kind: 'unavailable',
+      campaignId,
+      organizationName: organization.name,
+    };
   return {
     kind: 'ready',
     campaign,
@@ -104,257 +80,17 @@ function useCampaignAccess(campaignId: string): Access {
   const session = useSession();
   const organization =
     session.kind === 'member' ? session.organization : undefined;
-  const query = campaignQuery(organization?.id, organization !== undefined);
-  return organization
+  const query = useCampaignQuery(organization?.id, organization !== undefined);
+  const hadAccess = useHadAccess(
+    organization?.id,
+    query.data?.state === 'ready',
+  );
+  // Safe cast: organization is undefined exactly when the session is not a
+  // member's.
+  const access = organization
     ? classifyCampaign(campaignId, organization, query)
     : (session as Exclude<Session, { kind: 'member' }>);
-}
-
-function CampaignSwitcher({
-  campaign,
-  campaigns,
-}: {
-  campaign: Campaign;
-  campaigns: Campaign[];
-}) {
-  const guard = useNavigationGuard();
-  return (
-    <Select
-      value={campaign._id}
-      onValueChange={(value) =>
-        guard.navigate(
-          value === ALL_CAMPAIGNS ? '/campaigns' : campaignPath(value),
-        )
-      }
-    >
-      <SelectTrigger
-        aria-label="Active campaign"
-        title={campaign.name}
-        className="min-h-9 max-w-[11rem] min-w-0 border-0 bg-transparent px-1 text-sm shadow-none *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate md:text-base xl:max-w-[16rem] dark:bg-transparent"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {campaigns.map((item) => (
-          <SelectItem key={item._id} value={item._id} className="min-h-11">
-            {item.name}
-          </SelectItem>
-        ))}
-        <SelectSeparator />
-        <SelectItem value={ALL_CAMPAIGNS} className="min-h-11">
-          All campaigns…
-        </SelectItem>
-      </SelectContent>
-    </Select>
-  );
-}
-
-type SectionLink = {
-  section: CampaignSection;
-  label: string;
-  short: string;
-  href: string;
-  icon: typeof LayoutGrid;
-};
-
-// The Week label reads the shared Workspace snapshot; the number is known
-// only while the week editor's owner is active on the Week route.
-function useSections(campaignId: string): SectionLink[] {
-  const workspace = useWeeklyDraftWorkspace();
-  const week = workspace.status === 'ready' ? workspace.week : null;
-  return [
-    {
-      section: 'week',
-      label: week === null ? 'Week' : `Week ${week}`,
-      short: 'Week',
-      href: campaignPath(campaignId, 'week'),
-      icon: LayoutGrid,
-    },
-    {
-      section: 'history',
-      label: 'Finished weeks',
-      short: 'Finished',
-      href: campaignPath(campaignId, 'history'),
-      icon: History,
-    },
-    {
-      section: 'militia',
-      label: 'Militia',
-      short: 'Militia',
-      href: campaignPath(campaignId, 'militia'),
-      icon: Shield,
-    },
-    {
-      section: 'characters',
-      label: 'Characters & officers',
-      short: 'Characters',
-      href: campaignPath(campaignId, 'characters'),
-      icon: Users,
-    },
-  ];
-}
-
-function isActive(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function SectionLinks({ sections }: { sections: SectionLink[] }) {
-  const pathname = usePathname();
-  return (
-    <nav
-      aria-label="Campaign sections"
-      className="hidden shrink-0 items-center gap-1 text-sm md:flex"
-    >
-      {sections.map((item) => {
-        const active = isActive(pathname, item.href);
-        return (
-          <GuardedLink
-            key={item.section}
-            href={item.href}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'focus-visible:ring-ring/50 short:py-0.5 rounded-md px-3 py-1.5 whitespace-nowrap outline-none focus-visible:ring-[3px]',
-              active
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-foreground/10',
-            )}
-          >
-            {item.label}
-          </GuardedLink>
-        );
-      })}
-    </nav>
-  );
-}
-
-function MoreGroup({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex flex-col gap-2 border-b py-3 last:border-b-0"
-    >
-      <p className="text-muted-foreground text-xs tracking-widest uppercase">
-        {label}
-      </p>
-      {children}
-    </div>
-  );
-}
-
-// Each control gets its own full-width row, so a long organization name
-// truncates inside its control instead of colliding with the label. Focus
-// returns to the More button on dismissal (Radix). Any choice that commits a
-// departure (organization change, Clerk modals) closes the sheet first.
-function MoreSheet() {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] outline-none focus-visible:ring-[3px] focus-visible:ring-inset">
-        <MoreHorizontal className="size-5" aria-hidden />
-        More
-      </SheetTrigger>
-      <SheetContent
-        side="bottom"
-        className="max-h-[85dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)]"
-      >
-        <SheetHeader>
-          <SheetTitle>More</SheetTitle>
-          <SheetDescription>Organization and account.</SheetDescription>
-        </SheetHeader>
-        <BeforeDeparture onCommit={close}>
-          <div className="flex flex-col px-4 pb-4">
-            <MoreGroup label="Organization">
-              <OrganizationControl fill />
-            </MoreGroup>
-            <MoreGroup label="Account">
-              <AccountActions />
-            </MoreGroup>
-          </div>
-        </BeforeDeparture>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-// Phone: four section tabs plus More, pinned to the viewport's bottom edge
-// on every section while the page scrolls (the body clips rather than
-// scrolls, see globals.css). Its height is reserved as scroll padding so
-// content, alerts and save buttons stay reachable above it, including above
-// the on-screen keyboard (the viewport resizes its content) and the home
-// indicator (safe-area padding). The Week frame and correction reason bars
-// fill the status-strip host immediately above the tabs.
-function BottomBar({ sections }: { sections: SectionLink[] }) {
-  const pathname = usePathname();
-  const bar = useRef<HTMLDivElement>(null);
-  useScrollPaddingFor(bar);
-  return (
-    <div
-      ref={bar}
-      className="bg-background/95 border-foreground/15 sticky bottom-0 z-40 shrink-0 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
-    >
-      <ShellSlotHost
-        name="phone-status-strip"
-        className="border-foreground/15 border-b"
-      />
-      <nav aria-label="Campaign sections" className="grid grid-cols-5">
-        {sections.map((item) => {
-          const active = isActive(pathname, item.href);
-          const Icon = item.icon;
-          return (
-            <GuardedLink
-              key={item.section}
-              href={item.href}
-              aria-label={item.label}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'focus-visible:ring-ring/50 relative flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] outline-none focus-visible:ring-[3px] focus-visible:ring-inset',
-                active
-                  ? 'bg-primary/10 text-primary before:bg-primary before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:content-[""]'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <Icon className="size-5" aria-hidden />
-              <span aria-hidden>{item.short}</span>
-            </GuardedLink>
-          );
-        })}
-        <MoreSheet key={pathname} />
-      </nav>
-    </div>
-  );
-}
-
-function CampaignStateCard({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="mx-auto w-full max-w-2xl p-4 md:p-6">
-      <Card className="gap-4 p-6">
-        <h1 className="text-xl">{title}</h1>
-        <div className="flex flex-wrap items-center gap-3">{children}</div>
-      </Card>
-    </main>
-  );
-}
-
-function BackToCampaigns() {
-  return (
-    <Button asChild variant="outline">
-      <GuardedLink href="/campaigns">Back to campaigns</GuardedLink>
-    </Button>
-  );
+  return access.kind === 'no_access' ? { ...access, hadAccess } : access;
 }
 
 function CampaignState({
@@ -375,19 +111,19 @@ function CampaignState({
       );
     case 'signed_out':
       return (
-        <CampaignStateCard title="Sign in to open this campaign.">
+        <StateCard title="Sign in to open this campaign.">
           <SignIn />
-        </CampaignStateCard>
+        </StateCard>
       );
     case 'no_organization':
       return (
-        <CampaignStateCard title="This campaign isn't available.">
+        <StateCard title="This campaign isn't available.">
           <p className="text-muted-foreground w-full text-sm">
             Choose an organization to continue.
           </p>
           <OrganizationControl />
           <BackToCampaigns />
-        </CampaignStateCard>
+        </StateCard>
       );
     case 'failed':
       return (
@@ -395,14 +131,28 @@ function CampaignState({
           <FailedLoadCard noun="The campaign" retry={access.retry} />
         </main>
       );
-    case 'unavailable':
+    // A member watching when access ends, as when the organization is
+    // deleted (#710), learns it is gone. Otherwise the campaign reads as
+    // unavailable, as any other.
+    case 'no_access':
       return (
-        <CampaignStateCard
-          title={`This campaign isn't available in ${access.organizationName}.`}
+        <StateCard
+          title={
+            access.hadAccess
+              ? 'This organization is no longer available.'
+              : `This campaign isn't available in ${access.organizationName}.`
+          }
         >
           <OrganizationControl />
           <BackToCampaigns />
-        </CampaignStateCard>
+        </StateCard>
+      );
+    case 'unavailable':
+      return (
+        <UnavailableCampaign
+          campaignId={access.campaignId}
+          organizationName={access.organizationName}
+        />
       );
     case 'unreachable':
       return (
@@ -419,51 +169,6 @@ function CampaignState({
   }
 }
 
-function CampaignTopBar({
-  access,
-  sections,
-}: {
-  access: Access;
-  sections: SectionLink[];
-}) {
-  const ready = access.kind === 'ready';
-  return (
-    <TopBarRow>
-      <KeepLink />
-      <span className="text-muted-foreground hidden md:inline" aria-hidden>
-        /
-      </span>
-      {ready ? (
-        <CampaignSwitcher
-          campaign={access.campaign}
-          campaigns={access.campaigns}
-        />
-      ) : access.kind === 'resolving' ? (
-        <Skeleton aria-hidden className="h-5 w-32" />
-      ) : null}
-      {ready && <SectionLinks sections={sections} />}
-      <div className="ml-auto flex min-w-0 items-center gap-2 md:gap-3">
-        <span
-          className={cn(
-            'shrink-0',
-            ready ? 'hidden md:inline-flex' : 'inline-flex',
-          )}
-        >
-          <OrganizationControl />
-        </span>
-        <span
-          className={cn(
-            'shrink-0',
-            ready ? 'hidden md:inline-flex' : 'inline-flex',
-          )}
-        >
-          <AccountControl />
-        </span>
-      </div>
-    </TopBarRow>
-  );
-}
-
 function CampaignShellContent({
   access,
   children,
@@ -473,17 +178,21 @@ function CampaignShellContent({
 }) {
   const pathname = usePathname();
   const ready = access.kind === 'ready';
-  const sections = useSections(ready ? access.campaign._id : '');
-  // The Week route gets the remaining viewport as a bounded host at every
-  // width so the Week frame can pin its stepper, footer and phone strip
-  // while its editor scrolls. Every other section keeps ordinary document
-  // scrolling for its current forms.
+  const workspace = useWeeklyDraftWorkspace();
+  const nav = useCampaignShellNavigation({
+    campaign: ready ? access.campaign : undefined,
+    campaigns: ready ? access.campaigns : [],
+    organizationId: ready ? access.organizationId : undefined,
+    week: workspace.status === 'ready' ? workspace.week : undefined,
+  });
   const week = ready && pathname === campaignPath(access.campaign._id, 'week');
+  const rail = ready && nav.showMilitiaRail;
   return (
     <ShellFrame
-      header={<CampaignTopBar access={access} sections={sections} />}
-      footer={ready ? <BottomBar sections={sections} /> : null}
+      header={<AppTopBar nav={nav} />}
+      footer={<AppPhoneBar nav={nav} />}
       bounded={week}
+      withRail={rail}
     >
       {access.kind === 'ready' ? (
         <CampaignProvider
@@ -493,16 +202,21 @@ function CampaignShellContent({
             organizationId: access.organizationId,
           }}
         >
-          {week ? (
+          <div className="flex min-h-0 flex-1">
+            {rail ? (
+              <AppMilitiaRail
+                links={nav.militiaPages}
+                expandedOnDesktop={nav.militiaRailExpandedOnDesktop}
+              />
+            ) : null}
             <div
-              data-week-host
-              className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+              data-week-host={week || undefined}
+              data-rail-host={rail || undefined}
+              className={`flex min-h-0 min-w-0 flex-1 flex-col ${week ? 'overflow-y-auto' : rail ? 'md:overflow-y-auto' : ''}`}
             >
               {children}
             </div>
-          ) : (
-            children
-          )}
+          </div>
         </CampaignProvider>
       ) : (
         <CampaignState access={access} />

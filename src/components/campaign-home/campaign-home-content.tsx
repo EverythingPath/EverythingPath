@@ -9,9 +9,13 @@ import { Card } from '~/components/ui/card';
 import { Skeleton } from '~/components/ui/skeleton';
 import { campaignPath } from '~/lib/campaign-routes';
 import { cn } from '~/lib/utils';
+import { CampaignDeletionBanner } from './campaign-deletion-banner';
+import { DeleteCampaignControl } from './delete-campaign-control';
 import type { RecentWeek } from './recent-weeks';
+import { useCampaignDeletion } from './use-campaign-deletion';
 import {
   useCampaignHomeContent,
+  type CampaignHomeContentState,
   type ContinueWeek,
   type RecentHistory,
 } from './use-campaign-home-content';
@@ -209,23 +213,20 @@ function RecentWeeksCard({
 function CharactersLink({ campaignId }: { campaignId: string }) {
   return (
     <Button asChild variant="outline" className={cn(action, 'max-md:w-full')}>
-      <GuardedLink href={campaignPath(campaignId, 'characters')}>
+      <GuardedLink href={campaignPath(campaignId, 'officers')}>
         <Users aria-hidden /> Characters &amp; officers
       </GuardedLink>
     </Button>
   );
 }
 
-// The selected campaign's home content below its header: Continue week, the
-// militia summary, the latest finished weeks and Characters & officers. A
-// campaign without a militia offers only Set up militia and Characters.
-export function CampaignHomeContent({
-  campaign,
+function HomeBody({
+  campaignId,
+  content,
 }: {
-  campaign: Doc<'campaign'>;
+  campaignId: string;
+  content: CampaignHomeContentState;
 }) {
-  const content = useCampaignHomeContent(campaign._id);
-  const campaignId = campaign._id;
   switch (content.kind) {
     case 'loading':
       return <HomeSkeleton />;
@@ -266,4 +267,42 @@ export function CampaignHomeContent({
         </div>
       );
   }
+}
+
+// The selected campaign's home content below its header: Continue week, the
+// militia summary, the latest finished weeks and Characters & officers. A
+// campaign without a militia offers only Set up militia and Characters.
+// While the campaign is being deleted (#710) a banner leads; a prepared
+// campaign that isn't closes with Delete campaign.
+export function CampaignHomeContent({
+  campaign,
+}: {
+  campaign: Doc<'campaign'>;
+}) {
+  const content = useCampaignHomeContent(campaign._id);
+  const campaignDeletion = useCampaignDeletion({
+    campaignId: campaign._id,
+    organizationId: campaign.organizationId,
+  });
+  const campaignId = campaign._id;
+  const charactersHref = campaignPath(campaignId, 'characters');
+  // Null is "no deletion was requested"; undefined is still loading.
+  const offersDeletion =
+    campaign.e2eFixture !== undefined && campaignDeletion.deletion === null;
+  return (
+    <div className="space-y-4">
+      <CampaignDeletionBanner
+        campaignDeletion={campaignDeletion}
+        assignHref={charactersHref}
+      />
+      <HomeBody campaignId={campaignId} content={content} />
+      {offersDeletion ? (
+        <DeleteCampaignControl
+          campaignName={campaign.name}
+          campaignDeletion={campaignDeletion}
+          charactersHref={charactersHref}
+        />
+      ) : null}
+    </div>
+  );
 }

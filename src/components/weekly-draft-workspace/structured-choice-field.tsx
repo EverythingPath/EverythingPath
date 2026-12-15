@@ -36,6 +36,7 @@ function unwrap(schema: z.ZodType): z.ZodType {
     schema instanceof z.ZodNullable ||
     schema instanceof z.ZodDefault
   )
+    // Safe cast: wrappers of a Zod schema wrap a Zod schema.
     return unwrap(schema.unwrap() as z.ZodType);
   return schema;
 }
@@ -57,6 +58,7 @@ function initial(schema: z.ZodType, field = ''): unknown {
   // A roll starts absent: its total is typed directly into the roll field.
   if (findRollSchema(base)) return undefined;
   if (base instanceof z.ZodDiscriminatedUnion)
+    // Safe cast: a discriminated union's options are Zod object schemas.
     return initial(base.options[0] as z.ZodType, field);
   if (base instanceof z.ZodArray) return [];
   if (
@@ -69,6 +71,7 @@ function initial(schema: z.ZodType, field = ''): unknown {
   if (base instanceof z.ZodObject)
     return Object.fromEntries(
       Object.entries(base.shape)
+        // Safe cast: a Zod object's shape holds Zod schemas.
         .map(([key, child]) => [key, initial(child as z.ZodType, key)])
         .filter(([, value]) => value !== undefined),
     );
@@ -88,6 +91,7 @@ function scalarText(value: unknown) {
     : '';
 }
 function record(value: unknown): Record<string, unknown> {
+  // Safe cast: the cast branch only sees a non-null, non-array object.
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
@@ -140,26 +144,29 @@ function nestedField(props: FieldProps) {
     name: string,
     change: (value: unknown) => void,
     key: string = name,
-  ) => (
-    <Fields
-      key={key}
-      rollSpec={props.rollSpec}
-      rootValue={props.rootValue}
-      modifierContext={props.modifierContext}
-      schema={schema}
-      value={value}
-      name={name}
-      change={change}
-      options={
-        /^\d+$/.test(name) && props.options[props.name]
-          ? { ...props.options, [name]: props.options[props.name]! }
-          : props.options
-      }
-      path={props.path ? `${props.path}.${name}` : name}
-      issues={props.issues}
-      disabled={props.disabled}
-    />
-  );
+  ) => {
+    const parentOptions = props.options[props.name];
+    return (
+      <Fields
+        key={key}
+        rollSpec={props.rollSpec}
+        rootValue={props.rootValue}
+        modifierContext={props.modifierContext}
+        schema={schema}
+        value={value}
+        name={name}
+        change={change}
+        options={
+          /^\d+$/.test(name) && parentOptions
+            ? { ...props.options, [name]: parentOptions }
+            : props.options
+        }
+        path={props.path ? `${props.path}.${name}` : name}
+        issues={props.issues}
+        disabled={props.disabled}
+      />
+    );
+  };
 }
 // Structured schemas get an explicit "Add" control while optional and absent;
 // scalars render their input directly. The raw-roll schema counts as structured.
@@ -263,6 +270,7 @@ function RollFields(props: FieldProps & { roll: z.ZodObject }) {
   const modifiers =
     recorded &&
     nested(
+      // Safe cast: a roll schema's modifiers field is a Zod schema.
       roll.shape.modifiers as z.ZodType,
       recorded.modifiers,
       'modifiers',
@@ -341,14 +349,20 @@ function UnionFields(props: FieldProps & { base: z.ZodDiscriminatedUnion }) {
         value={typeof selected === 'string' ? selected : ''}
         choices={variants.map((option) => {
           const value = String(
+            // Safe cast: a discriminated union's discriminator is a string
+            // literal on every option.
             (option.shape[discriminator] as z.ZodLiteral<string>).value,
           );
           return { value, label: activityLabel(value) };
         })}
         disabled={disabled}
         onChange={(selected) => {
+          // Safe cast: ChoiceCards only offers the values mapped from these
+          // variants' discriminator literals, so one variant matches.
           const option = variants.find(
             (option) =>
+              // Safe cast: a discriminated union's discriminator is a string
+              // literal on every option.
               (option.shape[discriminator] as z.ZodLiteral<string>).value ===
               selected,
           )!;
@@ -406,12 +420,14 @@ function ObjectFields(props: FieldProps & { base: z.ZodObject | z.ZodRecord }) {
       ? { ...props.options, sourceId: knownSources }
       : props.options,
   });
+  // Safe cast: a Zod object's shape holds Zod schemas.
   const fields: [string, z.ZodType][] =
     base instanceof z.ZodObject
       ? (Object.entries(base.shape) as [string, z.ZodType][])
       : base.keyType instanceof z.ZodEnum
         ? base.keyType.options.map((key) => [
             String(key),
+            // Safe cast: a Zod record's value type is a Zod schema.
             (base.valueType as z.ZodType).optional(),
           ])
         : [];
@@ -457,7 +473,7 @@ function ArrayFields(props: FieldProps & { base: z.ZodArray }) {
     ...props,
     modifierContext: props.modifierContext === true || name === 'modifiers',
   });
-  const values = Array.isArray(value) ? (value as unknown[]) : [];
+  const values: unknown[] = Array.isArray(value) ? value : [];
   // Entries without a domain identity keep a stable local key across edits,
   // so removing one entry unmounts exactly that entry's fields (and any
   // malformed text they hold) instead of shifting state onto the next row.
@@ -467,6 +483,8 @@ function ArrayFields(props: FieldProps & { base: z.ZodArray }) {
   keys.current.length = values.length;
   const entryKey = (entry: unknown, index: number) =>
     scalarText(record(entry).eventId ?? record(entry).itemId) ||
+    // Safe cast: keys.current was just sized to values.length, and index
+    // comes from values.map.
     keys.current[index]!;
   return (
     <fieldset className="min-w-0 space-y-3 rounded-md border p-3">
@@ -474,6 +492,7 @@ function ArrayFields(props: FieldProps & { base: z.ZodArray }) {
       {values.map((entry, index) => (
         <div key={entryKey(entry, index)} className="space-y-2">
           {nested(
+            // Safe cast: a Zod array's element is a Zod schema.
             base.element as z.ZodType,
             entry,
             String(index),
@@ -503,6 +522,7 @@ function ArrayFields(props: FieldProps & { base: z.ZodArray }) {
         variant="outline"
         disabled={disabled}
         onClick={() =>
+          // Safe cast: a Zod array's element is a Zod schema.
           change([...values, initial(base.element as z.ZodType, name)])
         }
       >

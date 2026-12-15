@@ -26,6 +26,7 @@ export function activityWarning(
     'drill-limit': 'Drill Militia is normally available once per Activity.',
     treasury: 'The militia does not have enough funds for the calculated cost.',
   };
+  // Safe cast: String.split returns at least one element, even for ''.
   return (
     reasons[code] ??
     ruleMessage(code, true) ??

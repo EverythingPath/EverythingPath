@@ -30,6 +30,7 @@ export function EventChecks({
       ...(view.options.characterId ?? []),
       ...(view.options.cacheId ?? []),
     ].find((target) => check.checkId.includes(`:${target.value}:`));
+    // Safe cast: split(':') never returns an empty array, so at(-1) is set.
     const kind = check.checkId.includes(':sabotage:')
       ? 'Sabotage'
       : ({

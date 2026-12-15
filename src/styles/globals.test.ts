@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
@@ -94,4 +94,66 @@ test('[styles.sticky] the body clips its overflow and never becomes a scroll con
     /html body\[data-scroll-locked\]\s*\{\s*overflow:\s*clip\s*!important/,
   );
   expect(css).toMatch(/html\s*\{[^}]*overflow-y:\s*scroll/);
+});
+
+// Tailwind's automatic source detection would otherwise read test titles,
+// fixtures, docs and rules data as class candidates: in #408 a test titled
+// with "blur" emitted a real `.blur` utility. Each candidate below appears
+// only in this file or in a probe file written for this test, so compiling
+// the real stylesheet exactly as the app does must emit none of them.
+const probes = [
+  { file: null, candidate: 'tracking-[0.4242em]' },
+  { file: 'docs/tailwind-source-probe.md', candidate: 'tracking-[0.4243em]' },
+  {
+    file: 'convex/data/tailwind-source-probe.js',
+    candidate: 'tracking-[0.4244em]',
+  },
+];
+
+test('[styles.sources] tests, docs and Convex data are never scanned for utility candidates', async () => {
+  const root = join(__dirname, '..', '..');
+  const from = join(__dirname, 'globals.css');
+  const written = probes.flatMap(({ file }) =>
+    file ? [join(root, file)] : [],
+  );
+  probes.forEach(({ file, candidate }) => {
+    if (file) writeFileSync(join(root, file), `'${candidate}'\n`);
+  });
+  try {
+    // The plugin caches its scanner per file, base and `optimize`; an
+    // explicit `optimize` keeps this compile apart from compiledStyles()'.
+    const result = await postcss([
+      tailwind({ base: root, optimize: false }),
+    ]).process(readFileSync(from, 'utf8'), { from });
+    expect(result.css).toMatch(/\.corner-brackets/);
+    // Emitted, a selector would read `.tracking-\[0\.4242em\]`.
+    const emitted = probes.filter(({ candidate }) =>
+      result.css.includes(candidate.slice(-8, -1)),
+    );
+    expect(emitted).toEqual([]);
+  } finally {
+    for (const file of written) rmSync(file, { force: true });
+  }
+});
+
+test('[styles.setup] the pinned Setup footer reserves clearance on both document and rail scrolling', async () => {
+  const css = await compiledStyles();
+  const selectors: string[] = [];
+  postcss.parse(css).walkRules((rule) => {
+    if (
+      rule.nodes.some(
+        (node) =>
+          node.type === 'decl' &&
+          node.prop === 'scroll-padding-bottom' &&
+          node.value === '5rem',
+      )
+    )
+      selectors.push(...rule.selectors);
+  });
+  expect(selectors).toEqual(
+    expect.arrayContaining([
+      "html:has([data-setup-layout='wide'])",
+      "[data-rail-host]:has([data-setup-layout='wide'])",
+    ]),
+  );
 });

@@ -7,12 +7,28 @@ import {
 } from './activity-economy-messages';
 import { missionCodeMessage } from './activity-mission-messages';
 import type { StagedActionChoice } from '~/lib/weekly-draft-facts';
+import { abilityKeys, abilityLabels } from '~/lib/character-sheet-abilities';
 type Summary = Pick<
   Extract<PhaseView, { phase: 'summary' }>,
   'adjustments' | 'options' | 'eventMessages'
 >;
+// A departed Character flags the staged choice until it is resubmitted (#316).
+export const reviewRequirementMessage =
+  'A character left the campaign. Review this choice before continuing.';
+
+// A value the week's rules read that a companion's sheet can't calculate.
+const unresolvedAbilityMessages = Object.fromEntries(
+  abilityKeys.map((ability) => [
+    `unresolved-${ability}`,
+    `${abilityLabels[ability]} can’t be calculated from this character’s sheet yet. Supply it on the sheet before confirming the week.`,
+  ]),
+);
+
 const messages: Record<string, string> = {
   ...economyMessages,
+  ...unresolvedAbilityMessages,
+  'unresolved-hit-dice':
+    'Hit Dice can’t be calculated from this character’s sheet yet. Supply them on the sheet, or enter a roster Hit Dice override, before confirming the week.',
   'upkeep:attrition:roll': 'Enter the attrition Loyalty roll.',
   'upkeep:attrition-training:roll': 'Enter the attrition training roll.',
   'upkeep:notoriety-training:roll': 'Enter the Notoriety training loss roll.',
@@ -46,6 +62,7 @@ const messages: Record<string, string> = {
   'from-role': 'Choose the officer role to leave.',
   'duplicate-role': 'This character already holds the selected officer role.',
   character: 'Choose an available character.',
+  review: reviewRequirementMessage,
   'officer-pc': 'Officer roles normally go to player characters.',
   'officer-role-limit': 'This character would hold more than one officer role.',
   'manager-limit':
@@ -157,13 +174,14 @@ function requiredRoll(code: string) {
 function earlierPhasesMessage(code: string) {
   const match = /^persistent:earlier-phases:(.+)$/.exec(code);
   if (!match) return null;
-  const names = match[1]!
-    .split('+')
-    .flatMap((phase) =>
-      phase in phaseLabels
-        ? [phaseLabels[phase as keyof typeof phaseLabels]]
-        : [],
-    );
+  // Safe cast: the regex's one capture group `(.+)` always participates
+  // when exec succeeds.
+  const phases = match[1]!;
+  const names = phases.split('+').flatMap((phase) => {
+    if (!(phase in phaseLabels)) return [];
+    // Safe cast: the `in` check above proves phase is a key of phaseLabels.
+    return [phaseLabels[phase as keyof typeof phaseLabels]];
+  });
   return `Earlier phases still need preparation: ${names.join(', ')}.`;
 }
 

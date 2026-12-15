@@ -328,7 +328,7 @@ export function SetupOrders() {
             <Button
               type="button"
               variant="outline"
-              aria-pressed={!!economy?.orders[i]?.receipt}
+              aria-pressed={Boolean(economy?.orders[i]?.receipt)}
               onClick={() =>
                 setValue(
                   `state.militiaSnapshot.economy.orders.${i}.receipt`,

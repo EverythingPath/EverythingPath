@@ -86,7 +86,7 @@ export function SetupField({
               onValueChange={(value) =>
                 field.onChange(value === null && omitEmpty ? undefined : value)
               }
-              aria-invalid={!!fieldState.error}
+              aria-invalid={Boolean(fieldState.error)}
               aria-describedby={fieldState.error ? `${id}-error` : undefined}
             />
           )}

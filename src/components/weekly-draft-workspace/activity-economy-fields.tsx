@@ -290,6 +290,7 @@ function CacheFields(fields: Fields<'secure_cache'>) {
         value={choice.mode ?? null}
         otherLabel="Other"
         onSelect={(next) =>
+          // Safe cast: the options are detail.modes, which are cache modes.
           edits.setCacheMode(next as 'place' | 'retrieve', detail.cache)
         }
         onClear={() => edits.clear('mode')}
@@ -406,6 +407,7 @@ function OrderFields(fields: Fields<'special_order'>) {
         value={choice.mode ?? null}
         otherLabel="Other"
         onSelect={(next) =>
+          // Safe cast: the options are detail.modes, which are order modes.
           edits.setOrderMode(next as 'purchase' | 'enchantment', detail.item)
         }
         onClear={() => edits.clear('mode')}

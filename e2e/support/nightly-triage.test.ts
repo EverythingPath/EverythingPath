@@ -14,6 +14,12 @@ it.each(['new', 'open', 'closed'] as const)(
     const key = `${failureCatalog[1]!.key}:${'a'.repeat(20)}`;
     const summary = JSON.stringify({ failures: [key] });
     try {
+      // The fake gh uses require; pin it to CommonJS so a "type": "module"
+      // package.json above TMPDIR can't make Node load it as ESM.
+      await writeFile(
+        join(directory, 'package.json'),
+        JSON.stringify({ type: 'commonjs' }),
+      );
       await writeFile(join(directory, 'nightly-summary.json'), summary);
       await writeFile(
         join(directory, 'history.zip'),

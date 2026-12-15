@@ -80,6 +80,8 @@ export function FantasyDatePicker({
     }
 
     const handlePointerDown = (event: PointerEvent) => {
+      // Safe cast: pointer events dispatched to the document always target a
+      // Node.
       if (!rootRef.current?.contains(event.target as Node)) {
         setIsOpen(false);
       }

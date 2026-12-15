@@ -1,4 +1,8 @@
 @import 'tailwindcss';
+/* Only UI code is markup: tests, docs and rules data emit stray utilities (#408). */
+@source not '../../**/*.{test,spec}.{ts,tsx}';
+@source not '../../{tests,e2e,docs,.agents,.claude,convex}';
+@source not '../../**/*.md';
 @import 'tw-animate-css';
 
 /* tw-animate-css's default enter/exit keyframes also animate
@@ -57,6 +61,9 @@
    Week frame tightens its chrome so the editor keeps room and its footer or
    strip stays pinned. */
 @custom-variant short (@media (max-height: 520px));
+/* Touch devices have no hover, so a label that waits for the pointer
+   (the collapsed militia rail) is shown another way. */
+@custom-variant touch (@media (hover: none));
 
 :root {
   /* Base color values */
@@ -222,8 +229,19 @@ html body[data-scroll-locked] {
 /* From 768px Setup's footer (Next, Start militia week) sticks to the bottom
    of the viewport (#138 §3). Focus scrolls the detail pane's controls clear
    of it. */
-html:has([data-setup-layout='wide']) {
+html:has([data-setup-layout='wide']),
+[data-rail-host]:has([data-setup-layout='wide']) {
   scroll-padding-bottom: 5rem;
+}
+
+/* From 768px the Character Sheet's summary row is pinned under the top bar
+   (sheet-summary.tsx sets the top padding). Focus also keeps a control's
+   bottom edge clear of the viewport: WebKit reveals only a text input's
+   caret line, leaving its padding and border below the edge. */
+@media (width >= 48rem) {
+  html:has([data-sheet-summary]) {
+    scroll-padding-bottom: 1rem;
+  }
 }
 
 .scanlines::before {

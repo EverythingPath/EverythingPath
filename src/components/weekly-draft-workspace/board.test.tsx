@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { createWeeklyDraft } from '~/lib/weekly-draft';
 import { createMemoryDraftAuthority } from '~/lib/memory-draft-persistence';
 import { workspaceSourceSchema } from '~/lib/weekly-workspace-source';
@@ -14,7 +14,9 @@ import type { WorkspaceGateway } from './gateway';
 import type { Phase } from './types';
 import { CampaignWorkspaceProvider } from './campaign-workspace-provider';
 import { useWeeklyDraftWorkspace } from './use-weekly-draft-workspace';
-import { CanonicalWorkspaceScreen, WeeklyWorkspaceBoard } from './board';
+import { WeeklyWorkspaceBoard } from './board';
+import { MaintenanceBanner } from '~/components/campaign-shell/maintenance-banner';
+import type { MigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import {
   pinnedConfirm,
   expectSameConfirm,
@@ -33,10 +35,21 @@ const factory = vi.fn<(...args: unknown[]) => WorkspaceGateway | null>();
 vi.mock('./gateway', () => ({
   createConvexWorkspaceGateway: (...args: unknown[]) => factory(...args),
 }));
+const maintenance = vi.fn<() => MigrationMaintenance>(() => ({
+  kind: 'ready',
+  readOnly: false,
+  message: '',
+}));
+vi.mock('~/components/use-initial-migration-maintenance', () => ({
+  useInitialMigrationMaintenance: () => maintenance(),
+}));
 const convex = {};
 vi.mock('convex/react', () => ({
   useConvex: () => convex,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+}));
+vi.mock('~/components/historical-week/use-recent-history', () => ({
+  useRecentHistory: () => ({ status: 'idle', weeks: [], retry: vi.fn() }),
 }));
 vi.mock('next/link', () => ({
   default: ({
@@ -226,30 +239,6 @@ test('[shell.phase] address phase changes move this player without rebuilding th
   ).toHaveAttribute('href', '/campaigns/campaign/history');
   view.unmount();
   expect(factory).toHaveBeenCalledTimes(1);
-});
-
-test('[shell.standalone] the standalone screen hosts one owner with the same links', async () => {
-  const gateway = fixture();
-  factory.mockImplementation(() => gateway);
-  render(<CanonicalWorkspaceScreen campaign="campaign" phase="upkeep" />);
-  await screen.findByRole('heading', { name: 'Week 4 · Upkeep' });
-  expect(factory).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('link', { name: 'Open militia' })).toHaveAttribute(
-    'href',
-    '/campaigns/campaign/militia',
-  );
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Officers' }));
-  expect(
-    screen.getByRole('link', { name: 'Characters & officers' }),
-  ).toHaveAttribute('href', '/campaigns/campaign/characters');
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'History' }));
-  expect(
-    screen.getByRole('link', { name: 'All finished weeks' }),
-  ).toHaveAttribute('href', '/campaigns/campaign/history');
-  // No setup notes were recorded, so there is no notes button.
-  expect(
-    screen.queryByRole('button', { name: 'Setup notes' }),
-  ).not.toBeInTheDocument();
 });
 
 test('[shell.failed] a failed week offers a page-local retry that rebuilds the Workspace', async () => {
@@ -897,4 +886,149 @@ test('[feedback.confirming] the initiator stays on Confirming… with the old we
   expect(
     within(notice()).getByRole('link', { name: 'Open in Finished weeks' }),
   ).toHaveAttribute('href', '/campaigns/campaign/history?week=4');
+});
+
+// ---- App-wide editing availability (#258). The shell's banner says why;
+// the board only disables its write controls and keeps the week readable.
+
+function withMaintenance(kind: MigrationMaintenance['kind'], message: string) {
+  maintenance.mockReturnValue({ kind, readOnly: kind !== 'ready', message });
+}
+afterEach(() => {
+  withMaintenance('ready', '');
+  vi.unstubAllGlobals();
+});
+/** The board beside the shell's banner, with every send to the authority counted. */
+function hostWithBanner(
+  gateway: WorkspaceGateway,
+  sends: (...args: unknown[]) => void,
+) {
+  factory.mockImplementation(() => ({
+    ...gateway,
+    transport: (...args) => {
+      const transport = gateway.transport(...args);
+      return {
+        ...transport,
+        send: (...sendArgs) => {
+          sends(...sendArgs);
+          return transport.send(...sendArgs);
+        },
+      };
+    },
+  }));
+  return (
+    <CampaignWorkspaceProvider
+      campaignId="campaign"
+      active
+      openingPhase="upkeep"
+    >
+      <MaintenanceBanner />
+      <WeeklyWorkspaceBoard campaignId="campaign" phase="upkeep" />
+    </CampaignWorkspaceProvider>
+  );
+}
+
+test('[maintenance.loading] while availability is checked the week is readable, its fields are off and phase navigation works', async () => {
+  withMaintenance('loading', 'Checking whether editing is available.');
+  const sends = vi.fn();
+  render(hostWithBanner(fixture(), sends));
+  await screen.findByRole('heading', { name: 'Week 4 · Upkeep' });
+  expect(
+    screen.getByText('Checking whether editing is available.'),
+  ).toBeVisible();
+  expect(
+    screen.getByRole('textbox', { name: 'Attrition Loyalty roll' }),
+  ).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Event' }));
+  await screen.findByRole('heading', { name: 'Week 4 · Event' });
+  expect(
+    screen.getByRole('textbox', { name: 'Event chance roll' }),
+  ).toBeDisabled();
+  expect(sends).not.toHaveBeenCalled();
+});
+
+test('[maintenance.ready] with editing available there is no notice and a roll saves', async () => {
+  const sends = vi.fn();
+  render(hostWithBanner(fixture(), sends));
+  await screen.findByRole('heading', { name: 'Week 4 · Upkeep' });
+  expect(screen.queryByText(/editing/i)).not.toBeInTheDocument();
+  const die = screen.getByRole('textbox', { name: 'Attrition Loyalty roll' });
+  expect(die).toBeEnabled();
+  await act(async () => {
+    fireEvent.change(die, { target: { value: '7' } });
+    fireEvent.blur(die);
+  });
+  await waitFor(() => expect(feedback()).toBe('saved'));
+  expect(sends).toHaveBeenCalled();
+});
+
+test('[maintenance.paused] maintenance shows its message, keeps saved values visible and disables saving and Confirm with that reason', async () => {
+  withMaintenance('maintenance', 'Editing is paused for maintenance.');
+  const gateway = fixture({ confirmable: true });
+  factory.mockImplementation(() => gateway);
+  render(host({ phase: 'summary' }));
+  await screen.findByRole('heading', { name: 'Week 4 · Review & confirm' });
+  expect(expectSameConfirm()).toBeDisabled();
+  expect(
+    screen.getAllByText('Editing is paused for maintenance.').length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryByRole('button', { name: /retry|reload/i }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Event' }));
+  await screen.findByRole('heading', { name: 'Week 4 · Event' });
+  expect(
+    screen.getByRole('textbox', { name: 'Event chance roll' }),
+  ).toBeDisabled();
+});
+
+test('[maintenance.reload] a page that must reload stays disabled with a Reload page button; pressing it reloads once and sends nothing', async () => {
+  const sends = vi.fn();
+  const reload = vi.fn();
+  vi.stubGlobal('location', { ...window.location, reload });
+  const view = render(hostWithBanner(fixture(), sends));
+  await screen.findByRole('heading', { name: 'Week 4 · Upkeep' });
+  expect(
+    screen.getByRole('textbox', { name: 'Attrition Loyalty roll' }),
+  ).toBeEnabled();
+  withMaintenance(
+    'reload_required',
+    'Reload this page before saving. Unsaved changes will be discarded.',
+  );
+  view.rerender(hostWithBanner(fixture(), sends));
+  expect(
+    screen.getByRole('textbox', { name: 'Attrition Loyalty roll' }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole('heading', { name: 'Week 4 · Upkeep' }),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      'Reload this page before saving. Unsaved changes will be discarded.',
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(sends).not.toHaveBeenCalled();
+});
+
+test('[maintenance.unavailable] an unchecked availability keeps the saved week readable and offers Reload page', async () => {
+  withMaintenance(
+    'unavailable',
+    'Editing availability could not be checked. Reload to try again.',
+  );
+  const reload = vi.fn();
+  vi.stubGlobal('location', { ...window.location, reload });
+  render(hostWithBanner(fixture(), vi.fn()));
+  await screen.findByRole('heading', { name: 'Week 4 · Upkeep' });
+  expect(
+    screen.getByRole('textbox', { name: 'Attrition Loyalty roll' }),
+  ).toBeDisabled();
+  expect(
+    screen.getByText(
+      'Editing availability could not be checked. Reload to try again.',
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
+  expect(reload).toHaveBeenCalledTimes(1);
 });

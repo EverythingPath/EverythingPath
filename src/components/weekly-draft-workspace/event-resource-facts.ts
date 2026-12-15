@@ -58,7 +58,8 @@ const RESOURCE_FAMILIES: readonly EventResourceFamily[] = [
 export function isResourceFamily(
   type: string | null,
 ): type is EventResourceFamily {
-  return RESOURCE_FAMILIES.includes(type as EventResourceFamily);
+  const families: readonly (string | null)[] = RESOURCE_FAMILIES;
+  return families.includes(type);
 }
 
 const acknowledgementHints: Record<EventResourceFamily, string> = {

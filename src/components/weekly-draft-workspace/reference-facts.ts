@@ -72,9 +72,17 @@ export function referenceFacts(
   preview: CanonicalResolutionPreview,
   views: PhaseView[],
 ): ReferenceFacts {
+  // Safe cast: both callers pass derivePhaseReadiness views, one per phase in
+  // phaseOrder, which includes 'upkeep'.
   const upkeep = views.find((view) => view.phase === 'upkeep')!;
+  // Safe cast: both callers pass derivePhaseReadiness views, one per phase in
+  // phaseOrder, which includes 'activity'.
   const activity = views.find((view) => view.phase === 'activity')!;
+  // Safe cast: both callers pass derivePhaseReadiness views, one per phase in
+  // phaseOrder, which includes 'event'.
   const event = views.find((view) => view.phase === 'event')!;
+  // Safe cast: both callers pass derivePhaseReadiness views, one per phase in
+  // phaseOrder, which includes 'persistent'.
   const persistent = views.find((view) => view.phase === 'persistent')!;
   const after = preview.finalPlan?.after;
   return {
@@ -120,6 +128,8 @@ export function referenceFacts(
                     (team) => team.teamId === target.teamId,
                   )?.name ?? 'Unavailable team'
                 );
+              // Safe cast: each non-team eventTargetSchema variant is a strict
+              // object with exactly one id field beside `kind`.
               const [field, id] = Object.entries(target).find(
                 ([key]) => key !== 'kind',
               )!;

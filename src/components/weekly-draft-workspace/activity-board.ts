@@ -112,6 +112,8 @@ export function activityPickerGroups(
       ? view.teamRoster.filter(
           (team) =>
             team.teamType !== null &&
+            // Safe cast: includes only compares; a team type outside types
+            // yields false.
             types.includes(team.teamType as (typeof types)[number]) &&
             isTeamReady(view, team, slot),
         )
@@ -172,6 +174,8 @@ export function activityTeamOptions(
           (anyType ||
             (types !== null &&
               team.teamType !== null &&
+              // Safe cast: includes only compares; a team type outside types
+              // yields false.
               types.includes(team.teamType as (typeof types)[number]))) &&
           isTeamReady(view, team, slot),
       },
@@ -283,6 +287,8 @@ export function teamEdit(slot: Slot, teamId: string | null) {
 // Writes or clears the check roll within the choice's own rolls.
 export function checkRollEdit(slot: Slot, roll: RawRoll | null) {
   return detailEdit(slot, (choice) => {
+    // Safe cast: rolls is a plain object of named rolls; only its own entries
+    // are copied.
     const rolls = { ...(choice.rolls as Record<string, unknown>) };
     if (roll) rolls.check = roll;
     else delete rolls.check;

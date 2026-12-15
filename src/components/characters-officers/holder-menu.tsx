@@ -70,6 +70,8 @@ export function HolderMenu({
   useEffect(() => {
     if (!expanded) return;
     const onPointerDown = (event: PointerEvent) => {
+      // Safe cast: pointer events dispatched to the document always target a
+      // Node.
       if (!root.current?.contains(event.target as Node)) setOpen('closed');
     };
     // Escape from inside is handled below. This catches it when focus has
@@ -125,7 +127,8 @@ export function HolderMenu({
     );
     if (items.length === 0) return;
     event.preventDefault();
-    const index = items.indexOf(document.activeElement as HTMLElement);
+    const focusable: readonly (Element | null)[] = items;
+    const index = focusable.indexOf(document.activeElement);
     const step = event.key === 'ArrowDown' ? 1 : -1;
     items[(index + step + items.length) % items.length]?.focus();
   }

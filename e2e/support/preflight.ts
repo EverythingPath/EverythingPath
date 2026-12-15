@@ -17,6 +17,24 @@ export type SafeTargets = {
   previewKey: string;
 };
 
+/**
+ * CI on GitHub Actions, from a trusted event and a non-bot actor, testing
+ * the reviewed commit. In CI, preflight refuses anything else; outside it,
+ * CI-only options are refused (deadline.ts).
+ */
+export function isTrustedGitHubRun(environment: Environment) {
+  return (
+    Boolean(environment.CI) &&
+    environment.GITHUB_ACTIONS === 'true' &&
+    ['push', 'workflow_dispatch', 'pull_request', 'schedule'].includes(
+      environment.GITHUB_EVENT_NAME ?? '',
+    ) &&
+    !environment.GITHUB_ACTOR?.endsWith('[bot]') &&
+    Boolean(environment.GITHUB_SHA) &&
+    environment.E2E_REVIEWED_SHA === environment.GITHUB_SHA
+  );
+}
+
 function reject(reason: PreflightReason): never {
   throw new HarnessFailure({ kind: 'preflight', reason });
 }
@@ -24,25 +42,15 @@ function reject(reason: PreflightReason): never {
 export function validateE2ETargets(
   environment: Environment,
   declaration: unknown,
+  backend: 'preview' | 'local' = 'preview',
 ): SafeTargets {
   const parsed = resourceSchema.safeParse(declaration);
   if (!parsed.success) reject('invalid resource declaration');
   const resources = parsed.data;
   if (environment.E2E_TRUSTED_EXECUTION !== 'true')
     reject('trusted execution must be explicitly enabled');
-  if (environment.CI) {
-    if (
-      environment.GITHUB_ACTIONS !== 'true' ||
-      !['push', 'workflow_dispatch', 'pull_request', 'schedule'].includes(
-        environment.GITHUB_EVENT_NAME ?? '',
-      ) ||
-      environment.GITHUB_ACTOR?.endsWith('[bot]') ||
-      !environment.GITHUB_SHA ||
-      environment.E2E_REVIEWED_SHA !== environment.GITHUB_SHA
-    ) {
-      reject('CI requires a trusted workflow for the reviewed commit');
-    }
-  }
+  if (environment.CI && !isTrustedGitHubRun(environment))
+    reject('CI requires a trusted workflow for the reviewed commit');
   for (const name of inheritedSelectors)
     if (environment[name]) reject(`${name} must not be inherited`);
   const { publishableKey, secretKey } = validateClerkKeys(
@@ -50,6 +58,8 @@ export function validateE2ETargets(
     resources,
   );
   const previewKey = environment.CONVEX_DEPLOY_KEY ?? '';
+  if (backend === 'local' && !previewKey)
+    return { resources, publishableKey, secretKey, previewKey: '' };
   if (
     !/^preview:[a-z0-9-]+:[a-z0-9-]+\|[^\s|]+$/.test(previewKey) ||
     !previewKey.startsWith(`preview:${resources.team}:${resources.project}|`)
@@ -58,7 +68,12 @@ export function validateE2ETargets(
       'Convex credential must be a preview creation key for the declared project',
     );
   }
-  return { resources, publishableKey, secretKey, previewKey };
+  return {
+    resources,
+    publishableKey,
+    secretKey,
+    previewKey: backend === 'local' ? '' : previewKey,
+  };
 }
 
 // The Clerk part of the preflight: trusted execution, test keys for the

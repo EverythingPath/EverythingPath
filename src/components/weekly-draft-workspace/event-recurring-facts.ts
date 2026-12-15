@@ -61,7 +61,8 @@ const RECURRING_FAMILIES: readonly EventRecurringFamily[] = [
 export function isRecurringFamily(
   type: string | null,
 ): type is EventRecurringFamily {
-  return RECURRING_FAMILIES.includes(type as EventRecurringFamily);
+  const families: readonly (string | null)[] = RECURRING_FAMILIES;
+  return families.includes(type);
 }
 
 const acknowledgementHints: Record<EventRecurringFamily, string> = {

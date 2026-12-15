@@ -38,11 +38,12 @@ export function ActivityReceipt({
   const acknowledgement = choice.acknowledgements?.find(
     (item) => item.acknowledgementId === choice.receipt?.acknowledgementId,
   );
+  const values: { receivedDay: number | null; outcome: string } = {
+    receivedDay: choice.receipt?.receivedDay ?? startDay,
+    outcome: acknowledgement?.outcome ?? '',
+  };
   const form = useForm({
-    values: {
-      receivedDay: choice.receipt?.receivedDay ?? startDay,
-      outcome: acknowledgement?.outcome ?? '',
-    } as { receivedDay: number | null; outcome: string },
+    values,
     resolver: zodResolver(receiptInput),
   });
   return (

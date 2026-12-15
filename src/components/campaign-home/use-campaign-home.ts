@@ -1,7 +1,8 @@
 'use client';
+import { useHadAccess } from '~/components/campaign-shell/use-had-access';
 import { useEffect, useRef, useState } from 'react';
 import type { Doc } from '@convex/_generated/dataModel';
-import { campaignQuery } from '~/lib/sharedQueries';
+import { useCampaignQuery } from '~/lib/sharedQueries';
 import { campaignPath } from '~/lib/campaign-routes';
 import { useNavigationGuard } from '~/components/campaign-shell/navigation-guard';
 import { useSession } from '~/components/campaign-shell/session';
@@ -22,9 +23,11 @@ export function useCampaignHomeList(): CampaignHomeList {
   const session = useSession();
   const organization =
     session.kind === 'member' ? session.organization : undefined;
-  const query = campaignQuery(organization?.id, organization !== undefined);
+  const query = useCampaignQuery(organization?.id, organization !== undefined);
+  const list = classifyList(session, query);
+  const hadAccess = useHadAccess(organization?.id, list.kind === 'ready');
   return {
-    list: classifyList(session, query),
+    list: list.kind === 'no_access' ? { ...list, hadAccess } : list,
     retry: () => {
       void query.refetch();
     },

@@ -253,7 +253,10 @@ function eventTreeLayout(
   const order: LocatedEvent[] = [];
   const visit = (entry: LocatedEvent) => {
     order.push(entry);
-    for (const child of childrenOf(entry)) visit(byId.get(child.eventId)!);
+    for (const child of childrenOf(entry))
+      // Safe cast: childrenOf reads entry.tree, and located added every event
+      // of each tree it took an entry from to byId.
+      visit(byId.get(child.eventId)!);
   };
   const roots = located.filter(
     (entry) => !('parentEventId' in entry.event.origin),
@@ -395,6 +398,8 @@ export function eventTreeBlocks<
 
   function status(entry: LocatedEvent, surplus: boolean): EventBlockStatus {
     const id = entry.event.eventId;
+    // Safe cast: eventTreeLayout puts every located event in order, and
+    // factsById has an item for each entry of order.
     const item = factsById.get(id)!;
     if (accepted && !accepted.has(id)) return 'preparing';
     if (!active.has(id)) return surplus ? 'needs_repair' : 'not_used';
@@ -443,10 +448,15 @@ export function eventTreeBlocks<
   }
   function block(entry: LocatedEvent, repair: Repair): EventBlock<Item> {
     const id = entry.event.eventId;
+    // Safe cast: block only receives located entries, all of which order and
+    // so factsById hold.
     const item = factsById.get(id)!;
     const isSurplus = repair.surplus(id);
     const current = status(entry, isSurplus);
-    const children = childrenOf(entry).map((child) => byId.get(child.eventId)!);
+    const children = childrenOf(entry).map(
+      // Safe cast: a child comes from entry.tree, whose events byId all holds.
+      (child) => byId.get(child.eventId)!,
+    );
     // Active children, then restorable inactive ones.
     const nested: Pick<EventBlock<Item>, 'children' | 'hidden'> = {
       children: [],

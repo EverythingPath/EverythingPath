@@ -68,7 +68,7 @@ export function SetupNotes() {
             {...field}
             id={id}
             rows={5}
-            aria-invalid={!!fieldState.error}
+            aria-invalid={Boolean(fieldState.error)}
             aria-describedby={fieldState.error ? `${id}-error` : undefined}
           />
           {fieldState.error && (

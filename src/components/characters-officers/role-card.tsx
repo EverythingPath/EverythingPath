@@ -95,7 +95,7 @@ export function RoleCardView({
               >
                 {holder.name}
               </span>
-              {holder.counts && holder.contribution !== null && (
+              {holder.contribution !== null && (
                 <span className="text-muted-foreground text-sm">
                   {holder.contribution}
                 </span>

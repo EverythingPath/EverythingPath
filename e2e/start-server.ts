@@ -1,3 +1,4 @@
+import { readRunClock } from './support/deadline';
 import { command, loadRun } from './support/process';
 
 const run = await loadRun();
@@ -9,14 +10,13 @@ environment.NODE_OPTIONS = '--dns-result-order=ipv4first';
 try {
   await command(
     'production application server',
-    [
-      'start',
-      '--hostname',
-      'localhost',
-      '--port',
-      new URL(run.baseURL).port,
-    ],
-    { cwd: run.workspace, env: environment, timeout: 1_050_000 },
+    ['start', '--hostname', 'localhost', '--port', new URL(run.baseURL).port],
+    // Lives until the run's hard deadline; Playwright stops it before then.
+    {
+      cwd: run.workspace,
+      env: environment,
+      timeoutMs: readRunClock({ run }).serverLifetimeMs,
+    },
   );
 } catch {
   // Playwright normally terminates the server during teardown. The command

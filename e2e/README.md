@@ -8,6 +8,159 @@ journey, and issue #29 adds shared Action Slot staging. Normal runs verify exist
 them. Session sign-in and Clerk testing tokens are the expected authentication
 writes.
 
+## Local Convex on this machine
+
+Use Docker and the same declared Clerk development cohorts to keep development
+E2E database I/O off Convex Cloud:
+
+```bash
+pnpm test:e2e:local --preflight
+pnpm test:e2e:local --workers 2 --budget-minutes 40
+pnpm test:e2e:local --suite mandatory --suite focused --group sheet --workers 2
+pnpm test:e2e:local --suite nightly --workers 2 --budget-minutes 45
+pnpm test:e2e:local --suite release --budget-minutes 40
+pnpm test:e2e:local --journey character-attacks.spec.ts
+```
+
+The local wrapper takes the same `--suite`, `--group` and `--journey` options
+as Cloud runs (see [Suites](#suites-752)), with the same scope line, required
+results, checkpoint and interruption counts.
+
+The local wrapper defaults to `e2e/.private/resources.json` and
+`e2e/.private/test-secrets.env`; override either with `--resources` or `--secrets`.
+It opts this reviewed checkout into trusted execution. Install the browsers
+with `pnpm exec playwright install chromium firefox webkit` (and their OS
+dependencies). Docker must be running and able to pull the pinned image in
+`scripts/local-convex/backend.ts` on first use.
+
+The local preflight also checks that the Docker daemon answers and the pinned
+image is present, pulling it if not (setup stage `local-backend`); it starts no
+container.
+
+Every non-preflight run starts a new loopback-only Docker backend and removes
+its container and anonymous volume after the run, including ordinary failures
+and interruptions. Startup (image check, every Docker call, the readiness wait
+and the instance check) ends by the browser stop point less a 30-second cleanup
+reserve, and at once on Ctrl+C or SIGTERM; it then removes the container it
+created within that reserve and fails as `environment (timeout)` or
+`environment (terminated)` with a line naming the cause. Removing the
+container is its own cleanup step (`local-backend`): if `docker rm` fails, the
+run reports `E2E cleanup failed: local-backend (...)` and still deletes the
+temporary directory with `convex.env` and `local-admin.key`. It uses the same production web build, real Clerk sign-in,
+fixture capabilities, production denylist, cohort isolation and browser journeys
+as the Cloud harness. Release qualification uses the local instance's admin key
+and checks its instance name before sending that key. No Convex Cloud deploy
+key is needed; an existing declared preview key is validated but discarded.
+Clerk requests still go to the dedicated development app.
+
+The resource declaration keeps `team`, `project` and `previewName` for compatibility;
+`previewName` names the local fixture namespace and exclusive slot. Each run has
+a separate generated backend instance name. Development's persistent backend
+and database are never used by E2E. Private temporary files live under the repo
+parent's `.ep-tmp/local-e2e/`; safe reports remain in `e2e-artifacts/`.
+
+For a clean orchestration worktree, add `--backend local` to
+`scripts/orchestration/e2e-branch.sh`; it combines with any suite or journey
+selection, for example
+`scripts/orchestration/e2e-branch.sh /abs/worktree --backend local --suite focused --group sheet`
+or `scripts/orchestration/e2e-branch.sh /abs/worktree --backend local --journey private-character.spec.ts`.
+The generic `pnpm test:e2e` and CI continue to use Cloud previews unless
+explicitly passed `--backend local`; CI runs every suite on Cloud. Remaining
+Cloud preview runs still consume Cloud database I/O.
+
+After a machine crash or SIGKILL, or a reported `local-backend` cleanup
+failure, inspect `docker ps -a --filter label=dev.everythingpath.local-convex`
+and the slot lock before recovery. Remove only the abandoned `ep-e2e-...`
+container with `docker rm -f -v <name>`, then, after a crash, its run directory
+under `.ep-tmp/local-e2e/` (it holds that backend's `convex.env` and
+`local-admin.key`) and the stale lock after checking no run process remains. Do
+not remove an `ep-dev-...` volume; it contains persistent development data.
+
+### Reuse a prepared environment (#754)
+
+A diagnostic run can skip the deploy (about 16 s) and the production build
+(about 32 s) by reusing the environment an earlier `--reuse` run prepared:
+
+```bash
+pnpm test:e2e:local --journey character-attacks.spec.ts --reuse
+scripts/orchestration/e2e-branch.sh /abs/worktree --backend local --suite focused --group sheet --reuse
+pnpm test:e2e:local --discard-prepared   # remove it
+```
+
+- **Diagnosis only.** `--reuse` needs `--backend local` and a diagnostic
+  selection: `--journey`, `--suite nightly --journey`, or `--suite focused
+--group ...` alone. It is a usage error before any setup with mandatory, live,
+  the whole nightly suite, release, `--preflight` (the queue's preflight), a
+  Cloud preview, `CI` or `--outer-deadline-epoch`. A run that reused an
+  environment records `"preparation": "reused"` in `report.json` and
+  `progress.json`; its result line, and the wrapper's summary line, end with
+  `preparation: reused (diagnostic, not qualifying)`; it never writes
+  `GITHUB_OUTPUT`; and it exits **5** even when every result passed, so it can
+  never satisfy a gate ("Done: exit 0" in the orchestration runbook). A `--reuse`
+  run that found nothing reusable prepares afresh: that run's evidence is
+  fresh, and its environment is kept for the next one.
+- **What is kept.** `<repo parent>/.ep-tmp/e2e-prepared/<previewName>-<12 hex
+of the checkout path's SHA-256>/` (mode 0700): `record.json` (0600, no secret)
+  and `workspace/` (the sources, `node_modules` and the built `.next`), plus the
+  stopped `ep-e2e-...` container with its volume and loopback ports. No process
+  survives a run: the container is `docker stop`ped, and `next start` runs from
+  the kept build each run under Playwright, which the reap step stops as usual.
+- **When it is reused.** The record holds the reuse fingerprint, the target
+  (hashes of the resource declaration and publishable key, the slot and the
+  Clerk host), the worker count, the release state (always none: release runs
+  never keep an environment), the backend image, instance and URLs, the Write
+  Gate epoch and the preparation time. A run reuses it only when every part
+  matches (its worker count may be lower), it is less than 24 hours old, the
+  container passes the ownership, image and loopback-port checks, starts,
+  answers with its instance name, still reports the recorded epoch (a read bounded by the browser stop point and 30 s), and the sources still match after the wait; an edit made while it resumed means it is not reused.
+  Otherwise the run removes it (label-checked `docker rm -f -v`, then the
+  directory), prints `preparing afresh (<part> changed)`, and prepares a new one.
+  A run without `--reuse` discards any kept environment for its checkout and
+  slot.
+- **The reuse fingerprint** hashes the same files as the run's source
+  fingerprint, **except top-level `e2e/*.spec.ts`**; the effective build
+  environment (the sorted names of the deploy and build variables, plus the
+  values of `NODE_ENV`, `NEXT_PUBLIC_*`, `CI` and `E2E_FORCE_FAILURE`; secret and
+  per-run values never enter it); the actual Node and pnpm versions; and the
+  installed dependencies (`node_modules/.modules.yaml`,
+  `node_modules/.pnpm/lock.yaml` and the `.pnpm` package directory names). A
+  file patched by hand in `node_modules` is not detected. The full source
+  fingerprint stays the run's evidence only. Excluding specs is safe because
+  nothing built or deployed imports one (`support/source-evidence.test.ts`
+  checks every import); a reused workspace gets exactly the checkout's specs,
+  edited, deleted and renamed ones included.
+- **Every run, reused or not,** repeats trusted execution, the preflight and
+  read-only Clerk checks, the Docker and image check, the slot lock, a new
+  private directory and admin key file, a fresh fixture session and cohort
+  capabilities bound before any worker starts, the generated-bindings check,
+  each worker's epoch read, per-test `resetCase` with the isolation canary,
+  the identity projection and fresh role storage.
+- **Ownership.** The key includes the checkout and slot, so the slot lock,
+  taken first, excludes other runs; under it the run marks the record `in-use`
+  with its lock token. A record another run left `in-use` is discarded if its
+  container is stopped (a crash or reboot), and refused if it is running, with
+  `E2E setup failed: prepared-environment (validation)`; nothing is removed
+  automatically then. Check `docker ps` and `pgrep -af e2e/run`, then use
+  `--discard-prepared`.
+- **Kept only after a clean run.** Cleanup runs `processes`,
+  `release-admin-key`, `local-backend` (stop, keeping the container, only after
+  a whole run with no survivors, no interruption, no case left behind by a
+  failed cleanup, the Write Gate epoch it was prepared with, and no env or key
+  file or Clerk secret in the workspace; otherwise remove it),
+  `temporary-directory` (the run's `convex.env`, `local-admin.key`,
+  `fixture-config.json` and `run.json`), `prepared-environment` and `slot-lock`.
+  The record becomes `ready` only after the private files are gone; if their
+  deletion fails, the environment is discarded. A journey that failed with its
+  cleanups intact keeps the environment: that is the diagnosis case. If the
+  wrapper had to SIGKILL the runner, the record stays `in-use` with a running
+  container, so the next `--reuse` run refuses it until you recover by hand.
+
+Code generation for the merge gate (`scripts/orchestration/codegen.sh`) pushes
+to an empty disposable database, so it does not check a schema change against
+existing documents; a real deploy remains that check.
+
+The sections below describe the Cloud preview path unless stated otherwise.
+
 ## Declared resources
 
 Copy `e2e/resources.example.json` to an ignored location such as
@@ -61,15 +214,29 @@ E2E_TRUSTED_EXECUTION=true pnpm test:e2e \
 
 E2E_TRUSTED_EXECUTION=true pnpm test:e2e \
   --resources /absolute/path/to/resources.json \
-  --secrets /absolute/path/to/test-secrets.env
+  --secrets /absolute/path/to/test-secrets.env [--workers N] [--budget-minutes M]
+```
+
+On this machine, run it through the orchestration wrapper, which also keeps the
+safe evidence and leaves no private file behind (`--workers` and
+`--budget-minutes` pass through; see
+[Local budget and shutdown](#local-budget-and-shutdown-729-2026-10-15)):
+
+```bash
+scripts/orchestration/e2e-branch.sh /absolute/path/to/worktree \
+  --resources /absolute/path/to/resources.json --workers 2 --budget-minutes 40
 ```
 
 The first command performs only local validation and Clerk GET requests. The
 second **deletes and recreates the declared named preview**, deploys once, builds,
-creates fresh ignored role storage and runs the eight Chromium tablet journeys at 1194×834 with
+creates fresh ignored role storage and runs the selected suites (mandatory by
+default; see [Suites](#suites-752)) on Chromium tablet at 1194×834 with
 touch enabled. It starts one Playwright worker per declared cohort, at most three
 and at most one per two available CPUs, unless `--workers N` asks for up to the
-declared number; a single cohort runs exactly serially. Local runs acquire an
+declared number; a single cohort runs exactly serially. `--budget-minutes M`
+(5 to 120, default 17.5) sets the run's time budget; CI instead passes its job's
+deadline as `--outer-deadline-epoch S`, which the runner refuses outside
+trusted GitHub CI (the preflight's conditions). Local runs acquire an
 exclusive slot lock under `e2e/.private`; CI must additionally serialize by the
 preview name across machines. After an ungraceful process termination, verify no
 run still owns the slot before removing its exact stale lock directory (see
@@ -102,13 +269,21 @@ E2E setup failed: deployment (exit-1)
 
 Stages, in order: `arguments` (options and usage), `resources` (declaration,
 secrets file and target validation), `workers` (cohort worker count),
-`clerk-verification` (read-only Clerk checks), `source-root` (the working
+`clerk-verification` (read-only Clerk checks), `local-backend` (`--backend
+local` only: Docker and the pinned image), `source-root` (the working
 directory), `private-directory` (`e2e/.private`), `slot-lock`,
-`temporary-directory`, `source-snapshot` (source fingerprint, workspace copy and
-recheck), `environment` (private Convex env file), `port`, `run-file`,
+`temporary-directory`, `prepared-environment` (with `--reuse`, the kept
+environment's record, resumption and checks; without it, discarding any kept
+one; see [Reuse a prepared environment](#reuse-a-prepared-environment-754)),
+`source-snapshot` (source fingerprint, workspace copy and
+recheck), `environment` (private Convex env file, or the local backend's
+startup), `port`, `run-file`,
 `evidence` (the deployment command's run-file read and first `stages.log`
 write), `deployment` (preview recreation, deploy, fixture binding and web
-build), `generated-bindings`, `preview-binding` and `artifact-directory`. From
+build), `generated-bindings`, `preview-binding` and `artifact-directory`, and in
+the release suite `release-qualification`, `release-admin-key` and
+`release-evidence` (see
+[Release qualification suite](#release-qualification-suite-753)). From
 `deployment` on, `stages.log` and `timings.jsonl` in the evidence directory also
 record each command, including the nested fixture binding and `production web
 build` steps, as before.
@@ -132,8 +307,10 @@ stderr is never forwarded (runner commands pipe it through the allowlisted
 had no recognized code, so reproduce that stage locally to learn more.
 
 If cleanup fails too, the original failure stays first and a line such as
-`E2E cleanup also failed: temporary-directory (EACCES)` follows. Both cleanups
-always run, so a failed temporary-directory removal cannot keep the slot locked.
+`E2E cleanup also failed: temporary-directory (EACCES)` follows. Every cleanup
+(`processes`, `release-admin-key`, `local-backend`, `temporary-directory`,
+`prepared-environment`, `slot-lock`) always runs, so a failed temporary-directory removal cannot keep
+the slot locked, and a failed local backend removal cannot keep its credentials.
 
 An existing slot lock stops the run before any preview or build work:
 
@@ -184,6 +361,268 @@ Before removing a lock by hand, check `docker ps` for a running gate container
 (and `pgrep -af 'e2e/run.ts'` for a native run). Remove only that exact lock
 directory, and only when no gate owns it.
 
+## Suites (#752)
+
+The owner approved splitting the routine browser suite on 2026-10-16 (#752's
+coverage map). [`support/matrix.ts`](support/matrix.ts) defines every suite,
+its journeys and its projects; the runner and reporter check a run against
+exactly the results its selection requires (`requiredTests`), so a missing,
+skipped, retried or extra journey still fails it.
+
+| Suite                                                                | Journeys                                                                                                                                                                                                                                                                                                                                                              | Projects                                                                                |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **mandatory** (default; every application change and `E2E required`) | authentication; `access`; `character-sheet` without its Attack Routines; `complete-week`; the Workspace Upkeep core (save recovery, shared week edits, and zero, a blank clear and a 0.07 gp deposit reaching the player); Drill's rolls and Maximum Rank exception; `membership-loss` (D-9). **7 required results.**                                                 | `authentication`, `mandatory`                                                           |
+| **focused** `shell`                                                  | `campaign-home`, `campaign-sections`, `week-links`, `character-navigation`, `private-character` (thin lifecycle)                                                                                                                                                                                                                                                      | `focused-shell`                                                                         |
+| **focused** `legal`                                                  | `legal-notices`                                                                                                                                                                                                                                                                                                                                                       | `focused-legal`                                                                         |
+| **focused** `setup-corrections`                                      | `existing-militia`, `character-ledger`, the Workspace Upkeep setup part                                                                                                                                                                                                                                                                                               | `focused-setup-corrections`                                                             |
+| **focused** `sheet`                                                  | `sheet-selections`, `sheet-classes`, `animal-companion`, `character-attacks` (split from `character-sheet`)                                                                                                                                                                                                                                                           | `focused-sheet`                                                                         |
+| **focused** `week-upkeep`                                            | Workspace notoriety, settlement touch, Upkeep layout, and the Upkeep week-frame part                                                                                                                                                                                                                                                                                  | `focused-week-upkeep`                                                                   |
+| **focused** `week-activity`                                          | Workspace Activity, recovery Activity, `realtime-action-slot`                                                                                                                                                                                                                                                                                                         | `focused-week-activity`                                                                 |
+| **focused** `week-event-review`                                      | Workspace recovery through Event, Event/review layout, persistent events                                                                                                                                                                                                                                                                                              | `focused-week-event-review`                                                             |
+| **focused** `week-confirmation`                                      | racing Confirmations                                                                                                                                                                                                                                                                                                                                                  | `focused-week-confirmation`                                                             |
+| **live** integration                                                 | the persistence and Confirmation contracts, `character-move`, `account-deletion`                                                                                                                                                                                                                                                                                      | `canonical-confirmation`, `canonical-persistence`, `live`                               |
+| **release** qualification                                            | `catalog-release` (see [Release qualification](#release-qualification-suite-753))                                                                                                                                                                                                                                                                                     | `release-qualification`                                                                 |
+| **nightly**                                                          | mandatory, every focused group and live, plus the compatibility projects: WebKit tablet (every journey it ran before, with `character-attacks` beside `character-sheet`), Chromium phone (access and its three split journeys, with access's nightly extension) and Firefox desktop (the same four, `existing-militia` and `complete-week`). **64 required results.** | all of the above but release, then `webkit-tablet`, `chromium-phone`, `firefox-desktop` |
+
+Every routine journey belongs to exactly one of mandatory, a focused group and
+live, and runs there on Chromium tablet. Projects carry their journeys' exact
+titles as `grep` patterns, because one file can hold journeys of several
+suites (`canonical-workspace.spec.ts`). The Upkeep journey's setup and
+week-frame parts share its `workspaceUpkeep` case: case ownership is per
+project, and they never run in the core's project. `character-attacks` has its
+own `characterAttacks` case, because WebKit runs it beside `character-sheet`.
+Since #754 a new case no longer adds to the fixture config (see
+[Fixture contract](#fixture-contract)).
+
+### Run a suite
+
+```bash
+# mandatory (the default)
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --workers 2
+# mandatory plus the focused groups a brief names, and live integration, in one run
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --workers 2 \
+  --suite mandatory --suite focused --group sheet --group week-activity --suite live
+# a focused group, or live integration, alone
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --suite focused --group shell
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --suite live
+# nightly: everything but release
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --workers 2 --suite nightly --budget-minutes 45
+# release qualification
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --suite release
+# one journey (a diagnosis, or a test-only fix under D-10): its exact title or its file
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --journey private-character.spec.ts
+# a nightly-only failure: the journey in every nightly project that runs it
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --suite nightly --journey access.spec.ts
+# any of these against a disposable local Convex Docker backend instead of a Cloud preview
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --backend local --suite focused --group sheet
+scripts/orchestration/e2e-branch.sh /abs/worktree --resources R --backend local --journey private-character.spec.ts
+```
+
+`pnpm test:e2e` and `pnpm test:e2e:local` take the same `--suite`, `--group`
+and `--journey` options, and selection, scope, results and checkpoints are the
+same on either backend ([Local Convex on this machine](#local-convex-on-this-machine)).
+`--suite` and `--group` repeat; `nightly` and `release` run alone; `focused`
+needs at least one `--group`, and a `--group` needs `focused`; `--journey`
+(repeatable, a title or a routine journey file) excludes `--group` and every
+suite but `nightly`, and runs each journey in its suite's project.
+`--suite nightly --journey` (focused diagnosis) instead runs each journey in
+every nightly project that runs it: its routine project, each compatibility
+project that lists it, and access's nightly extension. It requires exactly
+those results, for example `--suite nightly --journey character-sheet.spec.ts`
+requires 3 (authentication, `mandatory`, `webkit-tablet`), and its scope reads
+`nightly journey (<title>)`. A plain `--journey` run skips the compatibility
+projects and the extension, so it cannot reproduce a nightly-only failure.
+Anything else is a usage error before any setup. `--nightly` is gone; use
+`--suite nightly`.
+
+**Scope.** Every run states its exact scope. Before deploying, the runner
+prints `E2E scope: <scope>; <n> required results.`, for example `E2E scope:
+mandatory + focused (sheet, week-activity) + live; 18 required results.`, and
+its last line is `E2E <scope> browser results: passed` (or `failed or
+missing`). `report.json` and `progress.json` record the selection (`suite`),
+and the wrapper's summary line ends with `; scope: <scope>, <n> required
+results`, rebuilt from the closed suite and journey names.
+
+### When each suite runs (D-8, D-15)
+
+CI runs mandatory on every pull request and push to `main` (`E2E required`) and
+nightly at 02:23 UTC, both on Cloud previews. The focused and live triggers are **a documented mapping,
+not wired into CI**: the orchestrator names the groups, and live integration,
+that a change touches in its brief, and they run in the same run as mandatory.
+A focused pass never replaces mandatory. Data-only curation (catalog or
+curation data with no application, harness or schema change) needs no browser
+suite.
+
+| A change touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Add                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `src/components/campaign-home`, `campaign-shell`, `campaign-sections`, `character-navigation`; `src/app/characters`; `src/lib/campaign-routes.ts`, `src/lib/app-navigation.ts`; Character navigation in Convex (`convex/character.ts`)                                                                                                                                                                                                                                                                                                                                                                            | `shell`             |
+| `src/components/legal`, `src/lib/catalog/legal-page-data.ts`, the legal notices' data shape, `src/proxy.ts` (Clerk middleware). Notice text from data-only curation does not.                                                                                                                                                                                                                                                                                                                                                                                                                                     | `legal`             |
+| `src/components/militia-setup`, `characters-officers`, `militia-corrections`; `convex/canonicalSetup.ts`, `convex/canonicalLedger.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `setup-corrections` |
+| `src/components/character-sheet` (selections, classes, Spells, Companions, Attack Routines), `src/lib/character-sheet*.ts`, `convex/characterSheet*.ts` (private sheets too), `convex/companionRelationships.ts`                                                                                                                                                                                                                                                                                                                                                                                                  | `sheet`             |
+| `src/components/weekly-draft-workspace` Upkeep, week frame and reference panel files (`upkeep-*`, `choice-cards`, `use-choice-card-drag`, `week-frame`, `reference-facts`, `roll-total-field`, `whole-number-field`, `transfer-form`), `src/lib/rules-upkeep.ts`, `src/lib/gp-money.ts`                                                                                                                                                                                                                                                                                                                           | `week-upkeep`       |
+| `weekly-draft-workspace` Activity files (`activity-*`, `use-activity-board`), `src/lib/rules-activity.ts`, `src/lib/activity-slot-removal.ts`; team corrections in `militia-corrections` (`realtime-action-slot` follows a team to another device)                                                                                                                                                                                                                                                                                                                                                                | `week-activity`     |
+| `weekly-draft-workspace` Event, persistent and review files (`event-*`, `persistent-*`, `summary-*`, `use-recovery-cost`), `src/lib/event-occurrence-preparation.ts`, `src/lib/rules-event-*.ts`, `src/lib/rules-persistent-events.ts`                                                                                                                                                                                                                                                                                                                                                                            | `week-event-review` |
+| Confirmation: `confirm-control`, `summary-confirm-guard`, `summary-review-block`, `store`, `src/lib/weekly-confirmation*.ts`, `convex/lib/canonicalConfirmation.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                               | `week-confirmation` |
+| Weekly draft persistence, Confirmation or history (`convex/canonicalDraft*.ts`, `convex/canonicalHistory.ts`, `convex/lib/canonicalDraft*.ts`, `src/lib/convex-draft-persistence.ts`, `src/lib/weekly-draft-persistence*.ts`, `src/lib/draft-target-reader.ts`)                                                                                                                                                                                                                                                                                                                                                   | `live`              |
+| Character moves, departures, account or container deletion (`convex/characterMoves.ts`, `convex/lib/characterMove*.ts`, `convex/organizationDepartures.ts`, `convex/accountDeletions.ts`, `convex/campaignDeletions.ts`, `convex/organizationDeletions.ts`, `convex/lib/lifecycleDriver.ts`)                                                                                                                                                                                                                                                                                                                      | `live`              |
+| Their shared dependencies: authorization and access helpers (campaign, membership and identity checks: `convex/lib/characterAccess.ts`, `convex/lib/canonicalDraftPersistenceAuthority.ts`, `convex/organizationMembership.ts`, `convex/lib/characterOwnership.ts`); **any** `convex/schema.ts` change; the Character Sheet calculation boundary and the militia facts moves and releases recompute (`src/lib/character-sheet.ts`, `convex/lib/characterSheet*.ts`, `convex/lib/militiaCharacterFacts.ts`); lifecycle dependencies (ownership, Companion relationships, the membership directory, scheduled jobs) | `live`              |
+| Any change aimed at Convex runtime limits (pagination, transaction size, scheduling)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `live`              |
+| The release artifact or operator (`scripts/catalog-release.ts`, `scripts/catalog/release*`), `convex/lib/catalogFixturePolicy.ts`, or the picker's catalog-choice path; before any release activation; #413                                                                                                                                                                                                                                                                                                                                                                                                       | `release`           |
+
+Checks that moved out of mandatory run only when these triggers fire, and
+nightly (D-8). The pagination guard in convex-test (#755) does not certify
+production read and write accounting, the real scheduler or OCC contention;
+only a real deployment checks those.
+
+### Which suites must pass (D-10, D-11)
+
+| Change                                                                                                                                                                      | Required on the current revision                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Test-only fix** to a journey (its spec, or a helper only it uses)                                                                                                         | **That journey**, rerun with `--journey` on the new revision (`--suite nightly --journey` for a nightly failure). The earlier complete run's other results stand only if the application source fingerprint is unchanged. Report the original failure and each rerun's revision, scope and outcome. (D-10) |
+| Application change                                                                                                                                                          | Mandatory plus the focused groups the brief names, in one run; add live when the brief touches its triggers. Rerun failed journeys directly to diagnose.                                                                                                                                                   |
+| **Harness change**: runner, wrapper, authentication or core fixtures (`e2e/support/*`, `e2e/fixtures/*`, `convex/e2eFixtures.ts`, `playwright.config.ts`, the CI workflows) | The mandatory suite **and a complete run of every suite**: every focused group, live, nightly's compatibility projects and release. One smoke journey per suite is not enough (D-11 = no).                                                                                                                 |
+| Release pipeline or operator change                                                                                                                                         | Release qualification, plus whatever the application rule requires                                                                                                                                                                                                                                         |
+| Data-only curation                                                                                                                                                          | None                                                                                                                                                                                                                                                                                                       |
+| PRD completion (#713) and #413 activation                                                                                                                                   | All suites, complete, on the qualifying revision                                                                                                                                                                                                                                                           |
+
+Every requirement above needs a **fresh** preparation: a run on a reused
+environment (`--reuse`, exit 5) is a diagnosis and never satisfies one (see
+[Reuse a prepared environment](#reuse-a-prepared-environment-754)).
+
+### Budgets (D-12, D-17)
+
+- **Nightly** runs everything but release, so its CI budget is raised from
+  17.5 to **45 minutes** (`budget_seconds: 2700` in `e2e-nightly.yaml`, a
+  48-minute job): enough for the Chromium full regression (mandatory, focused
+  and live, estimated at about 15-17 minutes at two workers) and the
+  compatibility projects every night. That estimate still holds as an upper
+  bound: the whole nightly suite, compatibility projects included, passed 64/64
+  in 16 min 31 s on the local Docker backend (see below). Locally, pass
+  `--budget-minutes 45`.
+- **Mandatory: placeholder.** CI keeps **17.5 minutes** for now
+  (`budget_seconds: 1050` in `e2e.yaml`, marked PROVISIONAL); this is not a
+  measured budget. D-17 requires measuring the new mandatory suite on GitHub
+  against Cloud, which is not possible during the Convex Cloud freeze. The
+  budget is set once such a GitHub run exists: the orchestrator sets it to that
+  measurement × about 1.6 plus installation (likely about 10 minutes), and the
+  job's `timeout_minutes` to the budget plus 2.5 minutes.
+
+  For context only, the orchestrator measured on the local Docker backend
+  (one machine, 2 workers, `e2e/.private/resources.json`, wall time from the
+  runner's start to its last line, setup included). The old 33-result
+  mandatory suite (feature head 7b76d89e) passed 33/33 in 10 min 06 s. Since
+  #752, mandatory passed 7/7 in 2 min 44 s, nightly 64/64 in 16 min 31 s and
+  release 2/2 in 2 min 24 s. These numbers cannot set the CI budget: local
+  runs leave out the Cloud preview deploy and Cloud call latency.
+
+- The release suite and local runs, on either backend, keep the 17.5-minute
+  default; any suite can pass `--budget-minutes`.
+
+### Coverage removed or reduced
+
+Moved journeys keep every assertion in their new suite. These are the
+assertions #752 removed from every browser suite, with the tests that cover
+each below the browser and the owner's approved reduction:
+
+| Removed                                                                                                                                               | Covered by, and the reduction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `canonical-cutover`, deleted (D-1)                                                                                                                    | `convex/acceptedCampaign.integration.test.ts` "[retirement.preserve] accepted campaign confirms through one authority and stale paths cannot change successor or history"; `convex/legacyRetirement.integration.test.ts` "[retirement.reject] retired writes reject stale clients even without a cutover control row"; `convex/canonicalHistory.integration.test.ts` "[rules.P86.listing] finished-week listing returns distinct effective weeks latest-first with dates, chain counts and compact headlines". **Reduction R-1:** no browser renders an accepted campaign's Week 9 and then Week 10. No run supplies the rules catalog's `live.cutover` service evidence any more. |
+| `private-character`: "edits save with no campaign and survive a reload" and "another member and an outsider see what a missing Character shows" (D-2) | `character-sheet-page.test.tsx` "an independent private URL loads and edits the sheet without a campaign or organization"; `convex/privateCharacters.integration.test.ts` "an owner creates and edits a private Full Character without an organization or campaign" and "private links disclose nothing to another owner, campaign member, outsider or signed-out caller, including through legacy writers"; `src/app/characters/characters-route.test.tsx` "a missing, deleted or returned private character reads the same: not available, with Back and no retry". **Reduction R-2:** no browser reloads a private sheet (`character-sheet` reloads a campaign sheet).          |
+| `week-links`: "the GM stays on its own phase" (D-5)                                                                                                   | `src/lib/campaign-routes.test.ts` "opens every supported Phase View locally and falls back to Upkeep" (a phase is local to its URL). **Reduction R-3.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Workspace Upkeep 1e: typed text, the range advisory and the required-value error (D-6)                                                                | `whole-number-field.test.tsx` "[rules.P81.digits] digit entry rejects invalid text, keeps zero, and emits an explicit clear with styled required feedback"; `roll-total-field.test.tsx` "[rules.WEEK-14.total-input] malformed text is blocked before any write, zero is accepted with a range advisory, and blank clears through the caller". **Reduction R-4** (local only). Zero and a blank clear reaching the player stay in the mandatory core; the clipboard paste moved to the week-frame part.                                                                                                                                                                            |
+| Workspace Upkeep 1f: empty and too-precise transfer amounts (D-6)                                                                                     | `upkeep-transfers.test.tsx` "[rules.UPK-10.amount-errors] empty and malformed amounts keep their own message in the field and send nothing" and "[rules.UPK-10.add] a deposit or withdrawal is added in gp as exact copper with no character to choose"; `src/lib/gp-money.test.ts` "empty input differs from malformed, too-precise or oversized gp". **Reduction R-4** (local only). The 0.07 gp deposit updating the player's Treasury stays in the mandatory core.                                                                                                                                                                                                             |
+
+Split, not removed (D-7): the Upkeep journey's setup (1a) moved to
+`setup-corrections`, and its week frame, reference panel, History failure and
+responsive sweep (1i, 1j) to `week-upkeep`; `character-sheet`'s Attack
+Routines (1.11) moved to `character-attacks` in `sheet` and on WebKit nightly.
+The Upkeep core records `test.step` timings for its phases.
+
+## Release qualification suite (#753)
+
+A separate suite with its own mode qualifies a Catalog Release on the freshly
+recreated preview. It never runs inside the mandatory or nightly suites, and
+those never run against an active release: every run recreates the preview,
+and only a release-mode run activates one.
+
+For this suite, set `EP_CATALOG_DIR` to an absolute path to a trusted
+`everythingpath-catalog` checkout prepared for this application's schema
+and calculator. Its `catalog:fixture` command needs the verified source
+bundle. The runner checks for the command before preparing a deployment.
+Ordinary application suites run without this checkout.
+
+```bash
+export EP_CATALOG_DIR=/absolute/path/to/everythingpath-catalog
+scripts/orchestration/e2e-branch.sh /absolute/path/to/worktree \
+  --resources /absolute/path/to/resources.json --suite release
+# or, directly:
+E2E_TRUSTED_EXECUTION=true pnpm test:e2e --resources /absolute/path/to/resources.json \
+  --secrets /absolute/path/to/test-secrets.env --suite release
+```
+
+`--suite release` runs alone and uses one worker, the first cohort.
+It also refuses a temporary directory under `/tmp`: the key file lives there,
+so run it through `e2e-branch.sh`, whose `TMPDIR` is `.ep-tmp/e2e-*`.
+After the usual recreation, deployment and binding, the runner starts
+[`e2e/qualify-release.ts`](qualify-release.ts)
+([`release-qualification.ts`](support/release-qualification.ts)) before any
+browser, in this order:
+
+1. **Seed** the `catalogRelease` case: a fixture campaign with two Characters
+   that keep fixture provenance and no ordinary campaign or private Character,
+   so the activation sentinel (`convex/lib/catalogFixturePolicy.ts`) holds
+   without any bypass. The second Character already holds the admitted feat
+   (through its global identity, which the case installs once per preview), so
+   reconciliation evaluates a Character the release changes.
+2. **Build** the artifact once per run after `catalog:pin` confirms the
+   pinned calculator. The catalog project's `catalog:fixture` command
+   verifies the pinned Skill Focus (Acrobatics) file against its digest
+   and builds a release containing that one feat under the run's temporary
+   directory. It receives the schema, calculation identity and output
+   directory. The runner keeps its private run file, credentials and
+   deployment arguments out of the builder's environment and arguments.
+3. **Get the admin key** once, through the preview-key exchange the installed
+   Convex CLI makes ([`preview-admin-key.ts`](support/preview-admin-key.ts)):
+   `POST https://api.convex.dev/api/deployment/authorize_preview` with the
+   preview deploy key and the CLI's own payload. The exchange is pinned to the
+   installed `convex` version (a unit test reads the CLI's source) and fails
+   closed on any other version, an HTTP error, or a response that isn't this
+   run's preview: its URL must equal the URL preview creation bound
+   (`https://<name>(.<region>)?.convex.cloud`) under the deployment's own
+   name, and a `deploymentType`, when present, must be `preview`. A refusal
+   names only a fixed sub-reason (`response-json`, `response-schema` with
+   `path:code` issues, `response-deployment-type`, `response-url` with three
+   booleans), which of the CLI response type's own field names the response
+   has, and a count of any other key names, never a value. The release
+   operator accepts the same two URL forms for its named deployment (owner
+   decision 2026-10-16). Convex doesn't document it; the owner accepted that for
+   previews only (2026-10-15). Production (#413) uses an owner-held deployment
+   key. The key is written mode 600 to `release-admin.key` in the run's private
+   directory and is never printed or kept in evidence.
+4. **Operate**: `catalog:release prepare`, `reconcile` (rerun while it stops at
+   its step limit, until ready), `activate --fixture-only --target-kind preview`
+   and `active`, which must report the built release number and artifact
+   fingerprint. The key reaches the operator only through `--admin-key-file`;
+   the operator's environment has no deploy key, Clerk key or key path.
+5. **Delete** the key file whatever happened. The runner then proves it gone
+   before the browsers start (`release-admin-key`), removes it again at cleanup,
+   and `e2e-branch.sh` lists any `release-admin.key` in the worktree or a
+   surviving run `TMPDIR` as a leftover. Playwright workers never receive the
+   key, its path or the run metadata naming it.
+6. **Record** `release-qualification.json` (run ID, readiness and work counts,
+   the seeded Characters' work, the active release) and
+   `release-qualification.md`, the comment text for #753, #318 and #729, in the
+   safe evidence directory. The console prints one summary line.
+
+The browser project then runs only
+[`catalog-release.spec.ts`](catalog-release.spec.ts): on a fixture-campaign
+Fighter, the owner takes the admitted Skill Focus (Acrobatics) from the feat
+picker (which offers the read's catalog choices, global and release-projected
+definitions included, beside the sheet's own) and both members' sheets show Acrobatics go from +0 to +3. Journeys that
+create ordinary private Characters (`private-character`,
+`character-navigation`) can't run while a release is active and are not in this
+suite. The qualifying run is the orchestrator's, with owner approval.
+
 ## Fixture contract
 
 `fixtures/catalog.ts` versions the domain keys. `smoke` provides a rank-1 militia,
@@ -194,19 +633,136 @@ reusing a case across different tests of a project fails. Worker N always uses
 cohort `worker-N`, and Playwright never runs two workers with the same index at
 once, so a cohort is never shared. A retry may run on another worker and cohort;
 it resets its case before creating any browser context and restores that cohort's
-role storage. Cleanup is best effort; reset and next-run preview recreation provide
+role storage. Cleanup is best effort; reset and a fresh preparation provide
 correctness, and the isolation canary below turns a leftover campaign into a
-failure instead of a silently changed campaign list.
+failure instead of a silently changed campaign list. A cleanup Convex rejected
+with a write conflict (for example with the draft retirement a Confirmation
+schedules) runs up to three times, 0.5 s then 1 s apart; `cleanupCase` is one
+transaction that deletes whatever is left of the case, so repeating it is safe.
+No retry starts once the browsers must stop or the run is cancelled, and Ctrl+C
+ends the wait at once. Any other failure, including a timeout and a Write Epoch
+change, is not repeated. If cleanup still fails, the warning names the case,
+the cohort and the attempts. The composed bound of one case's cleanup is in
+[Narrow fixture retries](#narrow-fixture-retries-754).
+
+The Character Sheet journey (`character-sheet.spec.ts`) is required on Chromium
+tablet and on nightly WebKit tablet. Its `characterSheet` case is provisioned
+automatically by a normal `pnpm test:e2e` run: the deployment callback runs
+`bind-preview.ts`, which mints the run's fixture session and cohort
+capabilities (below) and binds the resulting config. Before
+the journey, `support/fixtures.ts` calls `e2eFixtures:resetCase`, which creates a
+PC and initializes its Character Sheet. Cleanup removes the owned graph.
+No separate `e2e:provision --bootstrap` step is needed for this case; that command
+manages the Clerk users, organizations and memberships, not journey cases.
+The private-character journey (`private-character.spec.ts`) runs on the same
+projects with its own `privateCharacter` case, provisioned the same way. Its
+reset grants the cohort's users private Character Sheets; its reset and cleanup
+delete the private sheets they created and withdraw the grant. The two journeys
+cannot share a case: each browser test must declare a distinct case key.
+The navigation journey (`character-navigation.spec.ts`, #297) uses its own
+`characterNavigation` case on Chromium tablet and nightly WebKit tablet. It
+starts with a Full Character in a campaign without a militia, grants private
+creation for the cohort, and proves No campaign grouping, campaign creation,
+independent sheet URLs and origin links, private non-disclosure, fixed phone
+tabs and the absent-militia explanation. Reset and cleanup remove its campaign
+and private sheet graphs. This adds one mandatory result and two nightly
+results.
+The membership-loss journey (`membership-loss.spec.ts`, #706) uses its own
+`membershipLoss` case on the same projects. Its reset seeds a Full Character
+owned by the cohort player in a campaign without a militia and grants private
+sheets. During the journey `e2eFixtures:loseMembership` removes the player's
+organization membership in Convex through the same removal as the signed
+provider event; the Clerk membership itself is untouched, as normal runs never
+change Clerk memberships. Reset and cleanup restore the Convex membership,
+remove the departure and delete the returned private sheet. This adds one
+mandatory result and two nightly results. Browser execution remains the
+external harness's responsibility.
+The account-deletion journey (`account-deletion.spec.ts`, #708) uses its own
+`accountDeletion` case on the same projects. Its reset seeds a Full Character
+in a campaign without a militia, owned by a departing member: a Convex account
+in the cohort's member organization with no Clerk user and no session. During
+the journey `e2eFixtures:deleteAccount` deletes that account through the same
+deletion as the signed `user.deleted` event. The cohort's Clerk users, their
+Convex accounts and every membership are untouched, so no later journey or run
+depends on what it deletes; a real deletion of a cohort user is never
+attempted, because the harness never creates or repairs Clerk users. Reset and
+cleanup remove the departing account and its deletion record.
+The move journey (`character-move.spec.ts`, #316, #703, #711) uses its own
+`characterMove` case with `familiarDemo`: a Full Character with an active
+familiar of the same owner in a campaign without a militia, plus private
+sheets for the cohort. The owner leaves the campaign and joins it again with
+both, so the journey needs no second campaign. Cleanup deletes the private
+sheets the move created.
+Four more journeys (#729) close browser claims that had never run, each on its
+own case on the same projects. `sheet-selections.spec.ts` (`sheetSelections`)
+adds two representative feats to a Fighter, orders them by keyboard and checks
+the sheet blocks' places and widths (#304, #306, #313, #320).
+`sheet-classes.spec.ts` (`sheetClasses`) records a Wizard cantrip on the
+Spells page at three widths (#315) and switches both levels of a two-level
+Rogue to Unchained rules together (#583). `animal-companion.spec.ts` (`animalCompanion`) creates a Druid's
+animal companion and sets up its progression at three widths (#325). Those
+three start like the move case: one Full sheet in a campaign without a
+militia. `legal-notices.spec.ts` (`legalNotices`, a bare campaign) reads the
+public legal page from the footer and signed out, and checks every notice's
+text verbatim; its expectations come from the committed notice inputs (`support/legal-notices.ts`), so it follows the
+Section 15 Registry as it grows. The preview has no Catalog Release, so no
+journey can select admitted Catalog content yet. The #729 journeys add six
+mandatory and twelve nightly results; the matrices then required 33 and 61
+results. Since #752 the mandatory suite requires 7 and nightly 64 (see
+[Suites](#suites-752)).
+
+**Capabilities (#754).** Every run, a reused one included, mints a fresh
+random `session` ID and one capability per cohort its workers use (32 random
+bytes in base64url) and binds them as `E2E_FIXTURE_CONFIG` before any worker
+starts; `--workers 2` gets two. Binding replaces the whole config, so an earlier
+run's session and capabilities are refused. They live only in the run's private
+`fixture-config.json` and `run.json` (mode 0600), which cleanup deletes, and never
+reach a browser or a prepared environment. The config no longer grows with the
+number of cases: three cohorts take about 1.7 KiB of Convex's 8 KiB value cap
+(about 470 bytes each), and `bind-preview.ts` still refuses a config over the cap
+before binding it (`support/capabilities.test.ts`).
+
+A fixture call's arguments carry the capability, so they reach the Convex CLI
+on **stdin, never argv**, where any local user could read them (`ps`,
+`/proc/<pid>/cmdline`). The per-case capabilities before #754 were exposed that
+way. `support/convex-run-stdin.mjs` reads the JSON (at most 1 MiB), checks it is
+one object and hands the installed CLI exactly `[node, cli, run, function, json,
+...flags]`; replacing `process.argv` in JavaScript does not change the kernel's
+command line. It also sets `CI=true` and removes `VERCEL` in its own process only, so the CLI never sends a crash report (which could carry the arguments) to Sentry. Admin authentication is unchanged (the `--env-file`). Its own
+refusals print fixed text and exit 86 (arguments) or 87 (the CLI could not
+load), before the CLI does any network I/O. `support/fixture-arguments.test.ts`
+runs the real pinned CLI against a loopback server and checks the actual argv
+and command lines, and that reports stay secret-free for oversized stdin, an
+import failure, CLI failures and an early pipe closure.
+
+**What replaces per-case capabilities, and what is lost.** Every call checks E2E
+mode, the deployment binding and denylist, version, namespace, the session and
+the cohort's capability (compared in constant time). The case key comes from a
+closed list, and each function keeps its own case limits; every case graph is
+found through its `(namespace, workerKey, caseKey)` index, cohort identities come
+only from the authorized cohort, and the isolation canary stays. Before, changing
+only `caseKey` invalidated the capability; now a cohort's capability authorizes
+every valid case of that cohort, cleanup included, so the token no longer catches
+a mistaken case. The harness therefore passes the campaign its reset returned
+(`expectedCampaignId`) with its inspections, cleanup, `loseMembership` and
+`deleteAccount`, and the server refuses (`E2E fixture case mismatch`) when that
+campaign exists and belongs to another case; a campaign a later reset replaced
+passes. The canonical persistence operations already check their `campaignId`.
+**Independent per-case revocation is not kept:** per-case capabilities were never
+revoked singly, and each worker process already held all of its cohort's case
+capabilities (`run.json` held every cohort's), so they never separated callers.
 
 `e2eFixtures` exposes only internal functions: `seedIdentityProjection`,
-`resetCase`, `inspectCase`, `cleanupCase`. The harness sends every `resetCase`
+`resetCase`, `inspectCase`, `cleanupCase`, the membership-loss journey's
+`loseMembership` and the account-deletion journey's `deleteAccount`. The
+harness sends every `resetCase`
 (including `canonicalPersistenceFixtures:resetAndInitialize`) the cases its
 running test owns (`isolatedWith`). In the same transaction, the isolation canary
 fails the reset, rolling it back, if the cohort's member organization holds any
 other campaign or its outsider organization holds any campaign. Every call verifies E2E mode, the bound
 deployment URL against `CONVEX_CLOUD_URL`, the production denylist, namespace,
-catalog version, worker and a separate capability for the case. Capabilities are
-generated for the new run and never sent to a browser. Copying E2E flags to another
+catalog version, session and the cohort's capability (above). Capabilities are
+generated for each run and never sent to a browser. Copying E2E flags to another
 deployment fails the URL binding. Do not manually rebind fixture config to
 production: deployment administrators are outside this harness's trust boundary.
 Clerk projections are worker-owned and cannot overwrite unrelated users. Graph
@@ -224,10 +780,19 @@ mutation hooks, fake authentication or hidden staging endpoints are provided.
 
 Only upload the current `e2e-artifacts/<previewName>/<runId>/`, with 30-day retention. The custom
 reporter keeps safe assertion messages, test outcomes and timings; auth setup
-errors are replaced with a fixed diagnostic. Each completed attempt is atomically
-checkpointed in `progress.json`, so an outer deadline retains the first failure
-even if `onEnd` cannot write the final report. Its status remains `running` and
-can never satisfy the aggregate gate. Each attempt's `steps` time the
+errors are replaced with a fixed diagnostic. `progress.json` is the run's durable
+checkpoint, rewritten atomically: the planned tests (`planned`: id, project, file
+and sanitized title) when the run begins, each attempt as it starts (`started`)
+and each attempt's evidence as it ends (`evidence`, keyed by `testId`). So an
+outer deadline retains the first failure, and what ran, even if `onEnd` cannot
+write the final report. While the run lasts its status is `running`; at the end
+it becomes `finished` or `interrupted` (SIGINT or the global timeout) with three
+lists: `completed` (each with its latest attempt's status), `interrupted` (an
+attempt started but never ended, or ended as interrupted) and `unstarted`.
+Playwright's `onEnd` writes that final status; if Playwright never reached it, the
+runner writes `interrupted` once Playwright and every process it started have
+exited, and prints the three counts. No checkpoint can satisfy the aggregate
+gate. Each attempt's `steps` time the
 journey's own `test.step` phases: the sanitized title path, `start` and
 `duration` in milliseconds, and `passed`, `failed` or `interrupted` (a timeout
 ended the attempt inside the step, so `duration` is null and `start` shows how
@@ -240,10 +805,36 @@ they record none. `stages.log` records stage outcomes;
 `timings.jsonl` adds command correlation IDs, timestamps and elapsed milliseconds
 without command arguments, environment values or provider output;
 `diagnostics.log` retains allowlisted application/service error categories (such
-as schema validation, authentication, rate limits and connection failures) without
-provider payloads. Failed multiplayer contexts retain application-page
-screenshots. A first CI retry retains an action/screenshot trace with **network,
-headers, cookies, storage, snapshots, source and evaluation payloads removed**.
+as a failed schema validation, authentication, rate limits, connection failures,
+a Convex write conflict, a fixture graph over the cleanup limit and the
+isolation canary) without provider payloads. A failed attempt retains a full-page screenshot of every
+role's application page, wherever it is (sign-in, provider and blank pages are
+not kept), with Clerk's components and the app's account block masked, and an
+`observation` per page: its path, `h1`, visible alerts, statuses, named
+regions, region-level error text and open dialogs with their text, leaving
+those surfaces out. Text is sanitized before it is bounded: tokens, keys,
+whole or cut JWTs, emails and URLs are removed, and everything from a
+credential key (`token`, `secret`, `password`, `key` and the like, any case)
+to the end of the text is replaced: a quoted key in any escaping, and an
+unquoted one before `=` or `:`, also when written with `\uXXXX` or `\xXX`
+escapes. No value is parsed, so none can leak in part. A value after a
+credential keyword and a space is judged by its look: prose words stay
+("session token expired"), opaque values go (16 or more characters of
+`[A-Za-z0-9._~+/=-]`, or 8 or more with a digit or symbol). Any standalone
+run of 32 or more such characters is redacted whatever precedes it; document
+IDs in a page path show as `[id]`. Each screenshot and page read gets 5 s,
+and the server view below is recorded before any page and gets 20 s, well
+inside the 60 s shutdown reserve. A failed `characterMove` or
+`membershipLoss` attempt also records the server's view of its case
+(`e2eFixtures:inspectMoves`, read-only and scoped like `inspectCase`): each
+Character's latest move (state, scan phase, progress, cancellation reason,
+origin), the membership-loss departure's failed steps with their last failure,
+its next scheduled driver run and how the last one ended, and the Write Gate
+the driver checks; the server sanitizes its failure text before capping it
+at 4 KiB. A first CI retry retains an action-only trace, recorded without
+screenshots or snapshots, with **screencast frames, network, headers,
+cookies, storage, snapshots, source and evaluation payloads removed**: trace
+frames are not masked, so the masked failure screenshots show the pages.
 Video is off. Traces consequently have less detail than raw Playwright traces.
 Retry passes remain failed. Private role storage, raw traces, env files and the
 temporary workspace are removed on normal completion/failure and excluded from
@@ -312,10 +903,9 @@ The `E2E access` workflow runs on pull requests targeting `main`, pushes to `mai
 and manual dispatches. Merge-queue execution is deferred. The stable aggregate check is **E2E required**. It always
 runs after the access job and accepts only a successful job with an explicit
 verified result output. Failed, cancelled, neutral, skipped or absent upstream
-results fail closed. The reporter independently requires the named authentication
-setup, access journey, existing-militia journey, character/officer ledger
-journey, complete-week journey, and realtime Action Slot journey, each with exactly
-one passing attempt. Skips, expected failures, quarantine annotations, focused runs, global errors and retry passes
+results fail closed. The reporter independently requires every result of the
+mandatory suite (see [Suites](#suites-752)), each with exactly one passing
+attempt. Skips, expected failures, quarantine annotations, focused runs, global errors and retry passes
 cannot satisfy it. `forbidOnly` rejects focused tests before execution.
 
 Only repository-owner actors and rerun actors can use service credentials; PRs
@@ -332,11 +922,18 @@ scripts before submitting them. Branch patterns alone do not establish trust.
 Do not move service keys to repository or organization secrets. Revisit this
 policy before giving other contributors write access.
 
-The runner budgets 17.5 minutes across preview/build/browser execution. CI also
-shares one 17.5-minute deadline across setup, installation and execution, with
-interrupt then forced termination. Artifact upload has a separate one-minute cap.
-The browser job has twenty minutes including installation and artifact finalization;
-the aggregate has one minute, keeping those jobs' execution budget at twenty-one.
+Each caller sets its suite's budget (`budget_seconds`, see
+[Budgets](#budgets-d-12-d-17)): 17.5 minutes for mandatory, 45 for nightly.
+CI shares that one deadline (`E2E_DEADLINE`, from the job's start)
+across setup, installation and execution, with interrupt then forced
+termination 5 s later. The runner receives it (`--outer-deadline-epoch`) and
+ends its own run 30 s earlier, its browsers a minute before that, so the report
+and the final checkpoint are written before the interrupt (see
+[Local budget and shutdown](#local-budget-and-shutdown-729-2026-10-15)). Locally
+the runner budgets 17.5 minutes from its own start (`--budget-minutes`). Artifact upload has a separate one-minute cap.
+The mandatory browser job has twenty minutes (`timeout_minutes`) including
+installation and artifact finalization, the nightly job 48; the aggregate has one
+minute, keeping the mandatory jobs' execution budget at twenty-one.
 GitHub queue and environment approval wait time are outside job execution limits.
 A hard job cancellation may prevent evidence finalization, and never passes the gate.
 
@@ -394,7 +991,7 @@ field-associated errors. It saves an intentional manager-limit exception with
 an explanatory team note and checks the advisory warning. All observations use
 production UI roles, labels and text, including reload and campaign switching.
 No fixture inspection API is used to assert application behavior. The required
-result evaluator rejects runs that omit this journey.
+result evaluator rejects a run of its suite that omits this journey.
 
 Live verification on 2026-09-09 passed authentication and both journeys on their
 first attempts against the recreated local preview and a production web build.
@@ -468,19 +1065,29 @@ lint, all 320 tests, and the three build-boundary checks also passed.
 
 ## Nightly compatibility matrix (#30)
 
-Run the same isolated harness with `--nightly`. The default command and **E2E
-required** retain the eight mandatory Chromium tablet journeys. Nightly selects:
+Run the same isolated harness with `--suite nightly`. Since #752 nightly runs the
+mandatory suite, every focused group and live integration on Chromium tablet as
+a full regression, plus the compatibility projects below (see
+[Suites](#suites-752)); the table shows the selection #30 introduced, and
+`canonical-cutover` has since been deleted. Nightly selects:
 
 | Project         | Viewport | Journeys                                                                                             |
 | --------------- | -------- | ---------------------------------------------------------------------------------------------------- |
-| Chromium tablet | 1194×834 | All eight, plus navigation/form/persistence and reconnect steps                                      |
-| WebKit tablet   | 1194×834 | All eight critical journeys                                                                          |
+| Chromium tablet | 1194×834 | All twelve, plus navigation/form/persistence and reconnect steps                                     |
+| WebKit tablet   | 1194×834 | All twelve critical journeys                                                                         |
 | Firefox desktop | 1440×900 | Access and the three journeys split from it, existing-militia initialization, complete week          |
 | Chromium phone  | 390×844  | Access with focused navigation, form layout, reload and cross-layout edits; the three split journeys |
 
 The journeys split from access are campaign home, campaign sections and week
-links (see [Access split](#access-split)). Nightly requires 38 first-attempt
-results and the mandatory run 20.
+links (see [Access split](#access-split)). The private-character journey checks
+owner creation, editing and deletion, including refusal of access by another
+player. The Character navigation journey checks owned groups, independent campaign
+sheets and origin Back within one organization. Cross-organization behavior is
+covered by Convex and hook tests. The membership-loss journey checks that a
+player who leaves the organization loses its campaign at once while another
+member keeps working, and gets their Character back under No campaign. Nightly
+requires 64 first-attempt results and the mandatory run 7 (#752), including
+authentication.
 
 The access journey's nightly extension creates a character, checks that form
 controls fit the viewport, reloads the saved record, edits at the alternate
@@ -497,7 +1104,7 @@ checked within each project; screenshot and trace filenames include the project 
 cross-browser evidence cannot overwrite earlier failures. Contexts inherit actual
 project viewport, touch and mobile settings. Desktop uses keyboard staging.
 Authentication runs once with fresh sessions, then each browser gets independent
-contexts. Nightly requires all 15 selected tests (including authentication) with
+contexts. Nightly requires all 17 selected tests (including authentication) with
 exactly one successful first attempt, using the mandatory gate's no-skip,
 no-quarantine, secret, reset, retry and sanitized-artifact policies.
 
@@ -797,7 +1404,82 @@ identities, first-attempt acceptance, individual test and assertion deadlines,
 one-worker fixture isolation, preview authorization and redaction remain unchanged.
 No incomplete run becomes a pass; the complete gate must still be rerun and verified.
 
+## Local budget and shutdown (#729, 2026-10-15)
+
+The first full #729 run (one worker, the 17.5-minute budget) was cut off after
+13 results: the runner's deadline terminated Playwright before `onEnd`, so no
+report was written and `progress.json` stayed `running`. The server, still
+shutting down after the wrapper had copied and deleted the evidence, then
+re-created `e2e-artifacts` with one `stages.log` line. Four clocks had started
+at different times (the runner's, Playwright's `globalTimeout`, the
+application server's and CI's). Now:
+
+- **One deadline.** The runner computes it once, at its start
+  (`support/deadline.ts`): the budget (`--budget-minutes M`, 5 to 120, default
+  17.5) from that moment. It stores `deadline` and `browserStopAt` (one minute
+  earlier) in the run file. Setup must finish by `browserStopAt`; Playwright's
+  `globalTimeout` ends there, and the runner sends Playwright's process group
+  SIGINT there too, as Ctrl+C would. The minute left covers interrupted tests,
+  fixture teardown, the server's 10 s graceful shutdown and the report. At
+  `deadline` whatever still runs is terminated. The application server's
+  lifetime ends at `deadline`. The runner prints the budget, stop point and
+  deadline before deploying. In CI the deadline comes from the workflow's
+  own 17.5-minute budget, which starts with the job:
+  `--outer-deadline-epoch "$E2E_DEADLINE"` puts the runner's deadline 30 s
+  before the workflow's interrupt (`outerDeadlineReserveMs`), time to
+  terminate, reap and finalize; the workflow kills 5 s after its interrupt.
+  `--budget-minutes` and `--outer-deadline-epoch` exclude each other, and the
+  outer deadline is refused outside trusted GitHub CI, so it cannot bypass the
+  local budget's 5–120-minute bounds.
+- **Process groups.** Each command the harness starts leads its own process
+  group. When the command's process exits, anything left in its group gets
+  SIGTERM once and SIGKILL 5 s later, and the command settles only once the
+  group is empty (before, the SIGKILL was cancelled when the direct child
+  closed). A SIGINT or SIGTERM to the runner interrupts the browser stage
+  the same way as its stop point, and terminates it if it is still running a
+  minute later. Shutdown starts when the command's process exits, not when its
+  pipes close, which a descendant holding them could delay until the timeout;
+  the pipes are drained afterwards (`support/process-group.ts`). A finished
+  command no longer creates the evidence directory: only a starting command
+  may, so a late `failed` line cannot re-create it.
+- **Every run process.** Playwright starts other groups itself: browsers and
+  the application server, whose wrapper starts `next start` in another. The
+  runner marks every process it starts (`E2E_RUN_TOKEN`, a fresh UUID) and,
+  once the browser stage has ended, stops and awaits every marked process
+  (Linux `/proc`, so locally and in CI) before it finalizes the checkpoint.
+  The same step runs first among its cleanups. If a process survives SIGKILL,
+  the runner keeps the temporary workspace, the slot lock and the unfinalized
+  checkpoint, and reports `E2E cleanup also failed: processes`.
+- **Wrapper order.** `scripts/orchestration/e2e-branch.sh` marks every process
+  of the run (`E2E_PROCESS_TOKEN`, which the runner forwards) and, on exit or
+  on INT/TERM, runs: stop (Ctrl+C to the runner's process group), wait and reap
+  (the runner, then every marked process, with SIGTERM and SIGKILL after a
+  grace), finalize and print the result, copy the evidence, delete. Finalizing
+  and the summary line are `e2e/finalize-evidence.ts` from the script's own
+  checkout, the same `finalizeProgress` the runner uses: Playwright's result
+  or, for an incomplete run, the completed (passed and failed), interrupted
+  and unstarted tests. If a marked process survives SIGKILL, it finalizes,
+  copies and deletes nothing, keeps the slot guard, prints the survivors and
+  the recovery steps, and exits 3.
+  `scripts/orchestration/e2e-branch.test.sh` checks this with a stub runner.
+- **Per-test limits.** The global budget changes none of these. Five tests
+  used 83–90 % of their limits with one local worker (used/limit, seconds):
+  Confirmation contract 271/300, settlement/rank (notoriety) 26/30,
+  persistent events 71/80, racing Confirmations 49/55 and Upkeep 108/130. With
+  parallel workers on GitHub's 4-vCPU runner (#198), journeys took about 1.6
+  times their local time, and local runs have no retry. Each limit is
+  now 1.6 times its run-1 time, rounded up to 5 s: 440, 45, 115, 80 and 175 s.
+  This supersedes those five limits above; the limits still catch a hang, not
+  a slowdown. Every other test limit is unchanged. Full run 2 (two local
+  workers) then used 90 % of the team recovery journey's limit (112/125 s) and
+  82 % of the persistence contract's (245/300 s); by the same rule they are
+  now 180 and 395 s.
+
 ## Accepted campaign regression (#91)
+
+#752 deleted `canonical-cutover` (owner decision D-1, reduction R-1); see
+[Coverage removed or reduced](#coverage-removed-or-reduced). What follows is
+its history.
 
 The mandatory matrix still contains ten journeys (nineteen for nightly).
 The `canonical-cutover` project now verifies the supported post-cutover path:
@@ -853,15 +1535,23 @@ complete isolation unit: its organizations are disjoint from every other cohort'
   cases (see Fixture contract). A second test in the cohort, a failed cleanup or
   a campaign created outside the fixtures fails the next reset in that cohort.
   Convex tests prove that the canary rejects each kind of foreign campaign and
-  rolls the reset back.
+  rolls the reset back. After a cleanup finally failed, each later reset the
+  canary refuses in that cohort still fails, reported as `fixture resetCase:
+blocked by leftover case <case> in worker-N, ...`, so a cascade reads as one
+  cause; the case's own next reset removes it and clears the note.
 - **Evidence.** Each attempt in `progress.json` and `report.json` records
   `workerKey` (`null` for authentication, which prepares all cohorts). The
   console line names the cohort too.
-- **Order.** Projects are listed longest first (Confirmation, persistence,
-  Workspace, then the access-heavy browser projects, and cutover last), so the
-  parallel critical path stays close to the longest single test.
+- **Order.** Projects are listed longest first, so the parallel critical path
+  stays close to the longest single test. Since #752: the Confirmation and
+  persistence contracts, `live`, the focused groups and `mandatory` by their
+  longest journeys, then the compatibility projects (`support/matrix.ts`).
 
 ### Workspace journeys
+
+Since #752 the first part is split again: its Setup and its week frame,
+reference panel and responsive sweep are journeys of their own in focused
+groups, sharing its case (see [Suites](#suites-752)); the rest is history.
 
 `canonical-workspace` was one 242–255 s journey. It is now five independent
 tests, split at its four existing reset boundaries. Each test owns a canonical
@@ -874,7 +1564,7 @@ race part uses only fresh pages with their own controls, as before.
 
 | Journey                                                                                                      | Case                        | Starting state                                                                          |
 | ------------------------------------------------------------------------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------- |
-| players prepare shared Upkeep with independent navigation and save recovery                                  | `workspaceUpkeep`           | New and mid-campaign setup through the UI, then `initializeUpkeep` (week 4)             |
+| players prepare shared Upkeep with independent navigation and save recovery                                  | `workspaceUpkeep`           | `resetCase`, then plain `initializeUpkeep` (week 4); setup moved out (#752)             |
 | players choose the nearest settlement at maximum notoriety and resolve team conditions                       | `workspaceNotoriety`        | `resetCase`, then `initializeUpkeep` with choices, maximum notoriety and a missing team |
 | players recover a team at an adjusted cost and confirm a week through Activity and Event                     | `workspaceRecovery`         | `resetCase`, then `initializeUpkeep` with choices                                       |
 | players review and buy off carried persistent events before confirming the week                              | `workspacePersistent`       | `resetCase`, then `initializeUpkeep` with persistent events                             |
@@ -884,6 +1574,8 @@ race part uses only fresh pages with their own controls, as before.
 | Activity fits landscape sizes, pans by touch and follows a correction and a Confirmation from another device | `workspaceActivity`         | `resetCase`, then plain `initializeUpkeep` like `workspaceConfirmation`                 |
 | a finger pan over the settlement cards scrolls and chooses nothing, and a tap chooses                        | `workspaceSettlementTouch`  | `resetCase`, then `initializeUpkeep` like `workspaceNotoriety`                          |
 | Drill shows its notoriety and Training rolls only when its check needs them, with a maximum-rank exception   | `workspaceDrillRolls`       | `resetCase`, then plain `initializeUpkeep` like `workspaceActivity`                     |
+| players set up a new and an existing militia while the other member follows and the outsider is refused      | `workspaceUpkeep`           | New and mid-campaign setup through the UI (#752: split from the Upkeep journey)         |
+| the Upkeep week frame, reference panel and a failed History stay usable at every size                        | `workspaceUpkeep`           | `resetCase`, then plain `initializeUpkeep` (#752: split from the Upkeep journey)        |
 | players stage, move and clear Activity choices for a recovered team and see a stale replacement rejected     | `workspaceRecoveryActivity` | `resetCase`, then `initializeUpkeep` with choices and the adjusted recovery             |
 
 Each later step started with the same reset and seed, so the database state is
@@ -951,7 +1643,8 @@ now has its own case, a 60 s limit like the other split-out journeys, and
   and its expected totals (35 gp, the 20 gp recovery and the 5 gp
   adjustment) are unchanged.
 
-Both are mandatory, like every Workspace journey. The moved checks were
+Both were mandatory then, like every Workspace journey (since #752 only the
+Upkeep core and Drill are; see [Suites](#suites-752)). The moved checks were
 already in the required gate, and splitting a journey does not make its
 checks optional. They add two required results to each matrix.
 A two-worker run on four pinned CPUs (`PDnriH`) took 20.9 s for the
@@ -1001,14 +1694,43 @@ organizations, as before: they sign in the same identities concurrently and
 share Clerk's rate limits. Their previews are separate. The CI concurrency group
 serializes only CI runs.
 
-### Not yet changed: fixture-call overhead
+### Fixture-call overhead
 
 Every fixture operation (`fixtureCall` and `canonicalPersistenceFixtureCall` in
 `support/process.ts`) spawns one Convex CLI process through `command()`. Each
 spawn takes about 1.0–1.4 s, which is roughly 150 calls and 18 % of nightly
 browser time. The canary adds no call because it runs inside the reset. A
 persistent guarded client could save an estimated 100–130 s. Measure that before
-replacing the spawns.
+replacing the spawns. Getting such a client the preview's admin credential
+needs a separate design (#751): with only the preview creation key, the one
+route is an undocumented Convex endpoint.
+
+Each fixture write used to look up the Write Gate epoch with its own CLI call
+first: in the two-worker run 5 of #729, 129 of 313 fixture calls were these
+lookups (140 s of 508 s). Since #751 a worker reads the epoch once per session
+(`fixture write epoch` appears once per worker in `timings.jsonl`) and passes
+it with every fixture write; inspections carry none. Fixture writes never move
+the epoch, and the server still rejects a stale one inside each write's
+transaction (`convex/lib/writeGate.ts`). Only a write that the server rejects
+makes the worker read the epoch again, never one ended by a timeout or signal:
+
+- **Unchanged epoch.** The write's own failure stands.
+- **Moved epoch, ordinary write.** The test fails with `E2E fixture write
+epoch changed during the session (fixture resetCase: read 0, now 1); ...`,
+  and every later fixture write in that worker fails the same way without
+  running. Inspections still run.
+- **Moved epoch, cleanup.** Cleanup is retried once with the new epoch, so no
+  worker is left with its case, and the attempt still fails with the same
+  message, ending "the case was cleaned up with the new epoch" or, if the
+  retry failed too, that the cohort's next reset fails its isolation check.
+  A worker's cleanup after its session saw the move uses the new epoch
+  directly. Each worker finds the move on its own next write or cleanup.
+- **Moved on purpose.** No journey moves the epoch today. One that does (for
+  example by migrating the preview) must call `refreshWriteEpoch(run)`
+  afterwards, which adopts the current epoch and clears a failed session.
+
+Playwright replaces a worker after a failed test; the replacement reads the
+epoch afresh. The failure has already made the run red.
 
 The automatic `ownedCase` and `comparisonCase` fixtures return the campaign
 their reset created. Journeys therefore no longer reset the same case a second
@@ -1023,6 +1745,47 @@ for a serial-only `canonical-cutover` race, since fixed (contract clients read
 their token from a tab the journey never navigates). The canary never fired in
 either run. Still to verify: a deliberate two-tests-on-one-cohort drill that
 turns the canary red, and five consecutive parallel nightlies with no flakes.
+
+### Narrow fixture retries (#754)
+
+This host has no local DNS cache, so a fixture call could fail on glibc's 5 s
+resolver timeout ("service connection failed"). The harness now retries only
+what is provably safe; nothing is ever classified from the CLI's own fetch:
+
+- **Reads after a transport failure.** The read set is the fixtures' declared
+  queries: `e2eFixtures:inspectCase`, `e2eFixtures:inspectMoves` and the epoch
+  read `initialMigration:clientStatus`. A read is retried when the CLI exited on
+  its own with `service connection failed` or `service rate limit reached`
+  among its fixed diagnostics, and none that means the call was refused
+  (fixture authorization, identity ownership, schema or argument validation, a
+  missing function, authentication or issuer, 401, 403).
+  `canonicalPersistenceFixtures:inspect` is a mutation that only reads by
+  convention, which Convex does not enforce, so it is not in the set.
+- **Any call whose process never started.** A spawn the kernel refused with
+  `EAGAIN`, `EMFILE` or `ENFILE`: nothing reached the CLI, let alone Convex. The
+  harness's other failures before network I/O (an evidence write, the CLI
+  package read, the stdin wrapper's exit 86) are not transient, so they are not
+  retried.
+- **Never a mutation that started.** The Write Gate epoch rejects stale writers
+  but does not deduplicate, and `changeSource`, `blockSuccessor`,
+  `resetAndInitialize`, `resetCase`, `initialize`, `initializeUpkeep`,
+  `acceptedCampaign` and `appendHistory` are not safe to replay. Replaying a
+  mutation would first need operation IDs and results stored in the same
+  transaction, surviving resets.
+
+At most two retries, after 0.5–1 s and then 1.5–3 s (uniform jitter), and only
+when the wait ends before the browsers' stop point; SIGINT or SIGTERM ends the
+wait and starts nothing more. A retried write sends the same `writeEpoch`, and a
+server rejection takes the epoch path above. Each retry adds a line such as
+`fixture inspectCase: retry 1 (read transport)` to `stages.log`.
+
+**Cleanup's composed bound.** `retryCleanup` runs a case's cleanup at most three
+times (write conflicts only), and `writeFixture` sends one more cleanup with the
+new epoch after the server rejected a stale one, which ends the sequence. So at
+most **4 `cleanupCase` executions** reach Convex, and with two spawn retries per
+call at most **12 `cleanupCase` processes** start. `support/fixture-retries.test.ts`
+drives that worst case, and committed-but-response-lost, duplicate delivery,
+stale epochs and cancellation.
 
 ## WebKit Clerk redirect loop and fresh role sessions (#187, 2026-09-27)
 

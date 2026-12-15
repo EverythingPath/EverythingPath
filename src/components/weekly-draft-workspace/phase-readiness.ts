@@ -37,6 +37,8 @@ export function derivePhaseReadiness(
   const views = phaseOrder.map((phase) =>
     phaseView(phase, draft, source, preview, event),
   );
+  // Safe cast: phaseOrder includes 'summary', and phaseView returns a view of
+  // the phase it was given.
   const summary = views.find((view) => view.phase === 'summary')!;
   const phases: PhaseReadiness[] = views.map((view) => ({
     phase: view.phase,

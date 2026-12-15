@@ -1,15 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export async function select(
-  page: Page,
-  within: Locator,
-  label: string,
-  option: string,
-) {
-  await within.getByRole('combobox', { name: label, exact: true }).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
-}
-
 // The campaign list/home selects a row (its address changes to the
 // campaign's home); campaign pages use the top-bar campaign switcher, which
 // opens the chosen campaign's home (CAMP-01). Either way the helper ends on
@@ -22,12 +12,20 @@ export function campaignRows(page: Page) {
 
 export async function selectCampaign(page: Page, name: string) {
   const rows = campaignRows(page);
-  const switcher = page.getByRole('combobox', { name: 'Active campaign' });
+  const switcher = page.getByRole('combobox', { name: 'Where you are' });
   await expect
     .poll(async () => (await rows.count()) + (await switcher.count()), {
       message: 'the campaign list or a campaign page is shown',
     })
     .toBeGreaterThan(0);
+  // Until access loads, a campaign page's phone switcher shows its area's
+  // placeholder (place-picker.tsx), not the open campaign; reading it then
+  // would choose the open campaign again, which changes nothing.
+  if (/^\/campaigns\/[^/]+\/./.test(new URL(page.url()).pathname))
+    await expect(
+      switcher,
+      'the switcher names the open campaign once access has loaded',
+    ).not.toHaveText(/^(Campaigns|Characters)$/);
   if ((await rows.count()) > 0) {
     const row = rows.getByRole('link').filter({ hasText: name });
     await expect(row).toHaveCount(1);
@@ -55,9 +53,9 @@ export async function expectSelectedCampaign(page: Page, name: string) {
 
 // Three places offer a campaign's screens, and each is chosen only where it
 // is the sole owner of that destination:
-// - Campaign pages: the one visible "Campaign sections" navigation (top bar
-//   or phone bottom bar) for week, history, militia and characters. Setup is
-//   not a section item there; its link sits in page content (an empty state).
+// - Militia pages: the visible rail or phone page strip offers the weekly
+//   screens and Characters & officers. The officers destination names
+//   that ledger; the campaign Characters list is exercised separately.
 // - The campaign list/home (`/campaigns` and `/campaigns/<id>`): no shell
 //   sections exist, so the selected campaign's home content owns every
 //   destination (#189). The week is its Continue week link, which opens the
@@ -68,7 +66,7 @@ export async function expectSelectedCampaign(page: Page, name: string) {
 // Exactly one link must match in the chosen owner; duplicates fail loudly.
 export async function openCampaignSection(
   page: Page,
-  section: 'week' | 'history' | 'militia' | 'characters' | 'setup',
+  section: 'week' | 'history' | 'militia' | 'officers' | 'setup',
 ) {
   const home = /^\/campaigns(?:\/[^/]+)?\/?$/.test(
     new URL(page.url()).pathname,
@@ -83,9 +81,9 @@ export async function openCampaignSection(
           : `a[href$="/${section}"]:visible`,
       );
   } else {
-    const shell = page
-      .getByRole('navigation', { name: 'Campaign sections', exact: true })
-      .locator('visible=true');
+    const shell = page.locator(
+      'nav[aria-label="Militia pages"]:visible, nav[aria-label="Pages"]:visible',
+    );
     await expect(shell, 'a campaign page is shown').toHaveCount(1);
     link =
       section === 'setup'
@@ -97,49 +95,5 @@ export async function openCampaignSection(
   await link.click();
   await expect(page).toHaveURL(
     new RegExp(`/campaigns/[^/]+/${section}(?:\\?|$)`),
-  );
-}
-
-export function actionSlot(page: Page, number: number) {
-  return page.getByRole('group', {
-    name: `Activity Slot ${number}`,
-    exact: true,
-  });
-}
-
-export async function visiblePlace(
-  page: Page,
-  action: string,
-  slot: number,
-  input: 'keyboard' | 'tap' = 'keyboard',
-) {
-  const card = page.getByRole('group', {
-    name: `Action Choice: ${action}`,
-    exact: true,
-  });
-  const button = card.getByRole('button', {
-    name: `Stage ${action} in Activity Slot ${slot}`,
-    exact: true,
-  });
-  if (input === 'tap') await button.tap();
-  else {
-    await button.focus();
-    await button.press('Enter');
-  }
-  await expect(actionSlot(page, slot)).toContainText(action);
-}
-
-export async function expectSharedState(
-  observers: { player: string; state: Locator }[],
-  expected: string | RegExp,
-  domainObject: string,
-) {
-  await Promise.all(
-    observers.map(async ({ player, state }) => {
-      await expect(
-        state,
-        `${player}: ${domainObject} should show ${String(expected)}`,
-      ).toHaveText(expected);
-    }),
   );
 }

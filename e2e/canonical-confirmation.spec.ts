@@ -47,7 +47,9 @@ test('shared Confirmation contract commits reviewed weeks in isolated Convex', a
   ownedCase,
   comparisonCase,
 }) => {
-  test.setTimeout(300_000);
+  // 271 s of 300 s with one local worker (#729 run 1): 1.6× that, the slowdown
+  // GitHub's 4-vCPU runner showed under parallel workers (#198).
+  test.setTimeout(440_000);
   const { run, url, comparison, connect } = await prepareContract(
     players,
     comparisonCase!,
