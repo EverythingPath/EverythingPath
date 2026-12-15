@@ -1,14 +1,12 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { z } from 'zod';
 import { sumRanksBySkill } from '~/lib/character-sheet-skills';
-import { classifyWriteFailure, refusalReason } from '~/lib/write-outcome';
 import { listFieldWarnings } from './class-level-warnings';
-import type { SaveStatus } from './save-status';
 import type { useCharacterSheet } from './use-character-sheet';
-import { useSheetFormState } from './use-sheet-form-state';
+import { useSheetValueForm } from './use-sheet-value-form';
 
 type Controller = ReturnType<typeof useCharacterSheet>;
 type Sheet = NonNullable<Controller['sheet']>;
@@ -133,68 +131,14 @@ function useSheetTextFieldForm({
   normalize: (value: string) => string;
   save: (value: string) => Promise<unknown>;
 }) {
-  const state = useSheetFormState({
+  return useSheetValueForm({
     incoming: { value },
     isOwnChange,
     resolver: zodResolver(z.object({ value: schema })),
-    draftPolicy: 'fields',
     // Blur validates this cell while the player is already moving to the next.
     shouldFocusError: false,
+    normalize: ({ value }) =>
+      schema.safeParse(value).success ? { value: normalize(value) } : null,
+    write: ({ value }) => write(value),
   });
-  const { form, expected, latest } = state;
-  const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' });
-  const busy = useRef(false);
-
-  async function save(): Promise<'saved' | 'failed'> {
-    if (busy.current) return 'failed';
-    busy.current = true;
-    const source = latest.current.source;
-    let outcome: 'saved' | 'failed' = 'failed';
-    try {
-      await form.handleSubmit(async (values) => {
-        const submitted = { value: normalize(values.value) };
-        expected.current = JSON.stringify(submitted);
-        setStatus({ kind: 'saving' });
-        try {
-          await write(submitted.value);
-          const current = form.getValues();
-          const next =
-            latest.current.source === source
-              ? submitted
-              : latest.current.source;
-          form.reset(next, { keepDirtyValues: false });
-          form.reset(
-            schema.safeParse(current.value).success &&
-              normalize(current.value) === submitted.value
-              ? submitted
-              : current,
-            { keepDefaultValues: true, keepDirtyValues: false },
-          );
-          setStatus({ kind: 'saved' });
-          outcome = 'saved';
-        } catch (error) {
-          expected.current = null;
-          const failure = classifyWriteFailure(error);
-          setStatus({
-            kind: 'error',
-            message:
-              failure.kind === 'rejected'
-                ? `Changes weren't saved${refusalReason(failure.message)} Your edits are kept. Save to try again.`
-                : 'Changes may not have been saved. Your edits are kept. Check them, then Save to try again.',
-          });
-        }
-      })();
-      return outcome;
-    } finally {
-      busy.current = false;
-    }
-  }
-
-  return {
-    form,
-    status,
-    save,
-    hasRemoteChange: state.hasRemoteChange,
-    dismissRemoteChange: state.dismissRemoteChange,
-  };
 }
