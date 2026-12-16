@@ -61,7 +61,7 @@ const catalog: CharacterSheetCatalogEntry[] = [
   maximum(channel, 7, 'uses'),
   { ...maximum(fist, 3, 'uses'), ruleIdentity: 'pf1/2ausI8g6SsmbOpgF' },
   { ...feature(kick), detail: { kind: 'feat' } },
-  { ...feature(shield), detail: { kind: 'feat', repeatable: 'newChoice' } },
+  { ...feature(shield), detail: { kind: 'feat', repeatable: 'unreviewed' } },
   maximum('classFeat_divineAnger', 4),
   boost(rage, 'extraRage'),
   boost(channel, 'extraChannel'),
@@ -313,7 +313,7 @@ test('different shields share one conditional increase while the feat is active'
     chosen(tactics, '5: Close · ' + feat),
   ];
   const shields = ['Heavy shield', 'Light shield'].map(
-    (choice): SheetEntry => ({
+    (choice): Extract<SheetEntry, { kind: 'feat' }> => ({
       _id: choice,
       catalogEntryId: shield,
       active: true,
