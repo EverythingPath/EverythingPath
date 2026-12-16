@@ -25,4 +25,4 @@ The [E2E access workflow](../../.github/workflows/e2e.yaml) retains `access / br
 
 ## Local checks
 
-With app dependencies installed, run `python3 -B scripts/orchestration/ci-routing.test.py` for offline event and API fixtures, also included in `pnpm -s test:workflow`. Run `pnpm -s test e2e/support/ci-workflow.test.ts tests/initial-migration-writers.test.ts` for browser provisioning, permissions and migration checks. Run `actionlint` on the workflow files. These checks do not dispatch Actions.
+With app dependencies installed, run `python3 -B scripts/orchestration/ci-routing.test.py` for offline event and API fixtures. The `pnpm -s test:workflow` suite includes these fixtures and the [local verification](local-verification.md) and [catalog compatibility](catalog-compatibility.md) regressions. They use disposable repositories and synthetic catalog inputs. Run `pnpm -s test e2e/support/ci-workflow.test.ts tests/initial-migration-writers.test.ts` for browser provisioning, permissions and migration checks. Run `actionlint` on the workflow files. These checks do not dispatch Actions.

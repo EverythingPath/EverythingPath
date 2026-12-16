@@ -30,13 +30,16 @@ pnpm invocation above.
 
 ## What runs
 
-- `--base <ref>` resolves to a commit. The verifier checks the installed
-  engine against `packages.lock.json` and runs `test:affected` over the
-  committed change, working changes and untracked files.
+- `--base <ref>` resolves to a commit. The verifier checks the engine and
+  any installed host tools against `packages.lock.json` and runs
+  `test:affected` over the committed change, working changes and untracked files.
 - Selector exit 3, changed pins, code outside the graph, ignored inputs in
   the graph directories, paths needing Git quoting or changed code with no
   selected tests trigger the full Vitest suite. Other selector errors stop
   the command. An empty successful selection skips Vitest explicitly.
+  The verifier recognizes browser-only resource and secret filenames and
+  archived cutover records under `e2e/.private/` by name. Unknown ignored
+  files there still trigger a full run without reuse.
 - `--full` selects the whole suite directly. Use it for changes involving
   computed paths, directory scans or imports the selector might miss,
   including when other changed files already selected some tests.
@@ -65,8 +68,9 @@ selector, test command, mode and expected files, installed dependency contents
 and links, system, runtime binaries and environment. It normalizes checkout
 paths and excludes transient session identifiers and scratch directory names.
 Vite output caches and pnpm install timestamps are excluded. Input changes
-during a run invalidate the result. A missing or modified engine stops the
-command. Check it with `pnpm -s packages:check`.
+during a run invalidate the result. A missing or modified engine or a
+modified installed host tool stops the command. Check the engine with
+`pnpm -s packages:check` or both packages with `pnpm -s packages:check --host`.
 
 The private directory `${XDG_CACHE_HOME:-$HOME/.cache}/everythingpath-verify-local`
 holds at most 256 digest slots. A collision replaces an older entry. Each slot

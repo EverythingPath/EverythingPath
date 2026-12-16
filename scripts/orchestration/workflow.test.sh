@@ -15,5 +15,7 @@ tests=(
   lane-lock.test.sh
   codegen.test.sh
   ci-routing.test.py
+  catalog-compatibility.test.py
+  verify-local.test.py
 )
 run_lanes "$LANES" "$here" "$run_tmp" "${tests[@]}"

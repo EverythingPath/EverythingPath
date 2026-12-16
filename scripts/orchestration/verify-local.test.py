@@ -13,6 +13,7 @@ SCRIPT = Path(__file__).resolve().parents[1]/'verify-local.py'
 FIRST = 'src/a path; echo unsafe.test.ts'
 SECOND = 'tests/second.test.ts'
 ENGINE = 'src/lib/installed.ts'
+TOOL = 'scripts/orchestration/admission.sh'
 PNPM = """#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -61,8 +62,11 @@ class LocalVerification(unittest.TestCase):
         pnpm.chmod(0o700)
         self.git('init', '-q')
         self.write('scripts/verify-local.py', SCRIPT.read_text())
-        self.write('.git/info/exclude', f'/node_modules\n/{ENGINE}\n.env.local\n/src/ignored.ts\n')
-        self.write('packages.lock.json', json.dumps({'engine': {'files': {ENGINE: sha256(b'engine').hexdigest()}}}))
+        self.write('.git/info/exclude', f'/node_modules\n/{ENGINE}\n/{TOOL}\n.env.local\n/src/ignored.ts\n/e2e/.private/\n')
+        self.write('packages.lock.json', json.dumps({
+            'engine': {'files': {ENGINE: sha256(b'engine').hexdigest()}},
+            'tools': {'files': {TOOL: sha256(b'tool').hexdigest()}},
+        }))
         self.write('pnpm-lock.yaml', 'locked')
         self.install()
         self.write(FIRST, 'first')
@@ -177,6 +181,27 @@ class LocalVerification(unittest.TestCase):
         self.options.pop('change_test')
         self.verify()
         self.assertTrue(self.tests)
+
+    def test_installed_host_tools_and_browser_evidence(self):
+        self.verify()
+        self.write(TOOL, 'tool')
+        self.verify()
+        self.assertEqual(self.tests[0][-1], FIRST)
+        for name in ['resources.json', 'test-secrets.env', 'prod-cutover-2026-09-24/run/log.json']:
+            self.write('e2e/.private/' + name, 'browser only')
+        self.assertIn('reused', self.verify())
+        self.write(TOOL, 'tampered')
+        self.assertIn('modified tools', self.verify(status=1))
+        self.assertFalse(self.tests)
+        self.write(TOOL, 'tool')
+        self.options['passed'] = [FIRST, SECOND]
+        for name in ['unknown.json', 'prod-cutover-2026-09-24/hidden.ts']:
+            path = 'e2e/.private/' + name
+            self.write(path, 'unknown')
+            output = self.verify()
+            self.assertIn('falling back', output)
+            self.assertIn('reuse disabled', output)
+            (self.app/path).unlink()
 
     def test_failures_never_reused(self):
         self.verify()

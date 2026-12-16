@@ -13,6 +13,12 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 GRAPH = ('src', 'convex', 'scripts', 'tests', 'e2e')
+# Browser wrapper configuration and archived cutover evidence are outside
+# Vitest's e2e/support tests. Recognize names only, never read private data.
+BROWSER_ONLY = re.compile(
+    r'e2e/\.private/(?:resources(?:-1-cohort)?\.json|test-secrets\.env|'
+    r'(?:dev-cutover|legacy-retirement|prod-cutover|prod-gap-check)-\d{4}-\d{2}-\d{2}/'
+    r'.+\.(?:env|html|json|jsonl|log|md|py|pyc|ts\.private|zip))')
 TEST = re.compile(r'(?:src/.*\.test\.tsx?|(?:convex|tests|e2e/support)/.*\.test\.ts)', re.S)
 SELECT = ['pnpm', '-s', 'test:affected', '--base']
 TEST_COMMAND = ['pnpm', '-s', 'test', '--reporter=default',
@@ -52,17 +58,24 @@ def snapshot(base):
     head = git('rev-parse', 'HEAD', 'HEAD^{tree}').splitlines()
     files = paths('ls-files', '-z', '--cached', '--others', '--exclude-standard')
     ignored = paths('ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', *GRAPH)
-    installed = json.loads(Path('packages.lock.json').read_bytes())['engine']['files']
-    for name, expected in installed.items():
-        path = ROOT/name
-        if (path.resolve() != path or not path.is_relative_to(ROOT) or
-                not path.is_file() or file_hash(path) != expected):
-            raise SystemExit('verify:local: missing or modified engine sources. Check pnpm packages:check.')
-    extra = ignored - installed.keys()
+    packages = json.loads(Path('packages.lock.json').read_bytes())
+    extra = {name for name in ignored if not BROWSER_ONLY.fullmatch(name) or Path(name).is_symlink()}
+    # postinstall restores engine. Only shared hosts install tools (--host).
+    content = {}
+    for package in ('engine', 'tools'):
+        for name, expected in packages[package]['files'].items():
+            path = ROOT/name
+            if package == 'tools' and not path.exists() and not path.is_symlink():
+                continue
+            if (path.resolve() != path or not path.is_relative_to(ROOT) or
+                    not path.is_file() or file_hash(path) != expected):
+                flag = ' --host' if package == 'tools' else ''
+                raise SystemExit(f'verify:local: missing or modified {package} sources. Check pnpm packages:check{flag}.')
+            extra.discard(name)
+            content[name] = (path.stat().st_mode & 0o111, expected)
     # A skip-worktree or assume-unchanged entry can hide a changed import.
     extra.update(line[2:] for line in paths('ls-files', '-v', '-z') if not line.startswith('H '))
     files.update(str(p) for p in Path('.').glob('.env*') if p.is_file())
-    content = {}
     for name in sorted(files):
         path = Path(name)
         if path.is_symlink():
