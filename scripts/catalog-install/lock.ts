@@ -163,8 +163,7 @@ export async function inspectUpgrade(
   const { baseRelease, compatibility, releaseNumber, artifactFingerprint } =
     artifact.manifest;
   if (
-    !baseRelease ||
-    baseRelease.artifactFingerprint !== expectedBase ||
+    baseRelease?.artifactFingerprint !== expectedBase ||
     releaseNumber <= baseRelease.releaseNumber
   )
     throw new CatalogInstallError(

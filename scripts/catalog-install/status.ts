@@ -174,12 +174,12 @@ async function status() {
     issues,
     unknown,
   };
-  console.log(JSON.stringify(report, null, 2));
+  process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   if (issues.length) process.exitCode = 1;
 }
 status().catch(() => {
-  console.error(
-    'Cannot inspect the local revisions. Check the Git checkouts, package lock and tool versions.',
+  process.stderr.write(
+    'Cannot inspect the local revisions. Check the Git checkouts, package lock and tool versions.\n',
   );
   process.exitCode = 1;
 });

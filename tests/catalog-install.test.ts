@@ -297,7 +297,7 @@ it('uses only the configured HTTPS host for a private download and rejects redir
 });
 
 it('inspects an upgrade against its base without accepting it as a fresh install', async () => {
-  const { artifact, reportPath } = await fixture({ comparison: true });
+  const { artifact, report, reportPath } = await fixture({ comparison: true });
   const files = await localPair(options().path);
   const base = '1'.repeat(64);
   expect(await inspectUpgrade(files, base)).toMatchObject({
@@ -305,11 +305,14 @@ it('inspects an upgrade against its base without accepting it as a fresh install
     artifactFingerprint: artifact.manifest.artifactFingerprint,
   });
   await expect(inspectUpgrade(files, '2'.repeat(64))).rejects.toThrow('base');
-  await expect(updateCatalog(options())).rejects.toThrow();
-  await writeFile(reportPath, '{}');
+  await expect(updateCatalog(options())).rejects.toThrow('standalone release');
+  await writeFile(
+    reportPath,
+    JSON.stringify({ ...report, rows: [{ subject: 'mismatch' }] }),
+  );
   await expect(
     inspectUpgrade(await localPair(options().path), base),
-  ).rejects.toThrow();
+  ).rejects.toThrow('does not match');
 });
 
 it('inspects only the offline bytes, leaving a missing cache untouched', async () => {
@@ -331,5 +334,5 @@ it('inspects only the offline bytes, leaving a missing cache untouched', async (
   await expect(readFile(empty)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(
     inspectUpgrade(await localPair(options().path), '1'.repeat(64)),
-  ).rejects.toThrow();
+  ).rejects.toThrow('base');
 });
