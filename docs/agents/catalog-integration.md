@@ -6,6 +6,21 @@ and the isolated trial. One writer per checkout. Follow [standing decisions](orc
 for host limits, sources and permissions. Publishing branches or issues, changing
 the app catalog lock and operating production need separate authorization.
 
+## Starting or resuming
+
+Set `EP_CATALOG_DIR` to the trusted private catalog checkout and `EP_APP_DIR`
+to the application checkout. Read the catalog's `AGENTS.md` and
+`docs/catalog-import/workflow.md` for curation, or the engine's `AGENTS.md`
+for a calculator change. In an older worktree, check the repository's main
+branch for updated guidance without switching a checkout under review.
+
+On the shared host read the relevant record in
+`${EP_ORCH:-$HOME/repos/everythingpath/ep-orch}/continuous-catalog/`.
+Use one private Markdown file per capability. Elsewhere, use the agreed
+private batch directory. Compare revisions using the inspection command below.
+An active authoring checkout can be dirty or pinned to an earlier contract.
+Verify that pin in a clean checkout before diagnosing a rules failure.
+
 ## Handoff
 
 Use one private batch entry per missing capability. Keep a stable key, affected
