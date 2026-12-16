@@ -165,12 +165,12 @@ export function resolveTraining(
   );
   for (const { entry, catalog } of options) {
     if (entry.kind !== 'classFeature') continue;
-    const index = catalog.ruleValues?.findIndex(
+    const index = (catalog.ruleValues ?? []).findIndex(
       (value) =>
         value.kind === 'dailyMaximumIncrease' &&
         value.perTrainingBonus === 'selectedGroup',
     );
-    if (index === undefined || index < 0) continue;
+    if (index < 0) continue;
     const { training, feat } = tacticsChoice(entry.state.choice);
     const level = groups.get(training);
     if (!level || !feats.includes(feat)) continue;
@@ -180,10 +180,19 @@ export function resolveTraining(
       host: feat === 'Stunning Fist' ? fistId : undefined,
       group: training.slice(training.indexOf(': ') + 2),
       feat,
-      bonus:
-        1 +
-        Math.floor((Math.min(fighterLevel, 17) - level) / 4) +
-        (gloves ? 2 : 0),
+      bonus: trainingBonus(fighterLevel, level, gloves),
     };
   }
+}
+
+function trainingBonus(
+  fighterLevel: number,
+  learnedAt: number,
+  gloves: boolean,
+) {
+  return (
+    1 +
+    Math.floor((Math.min(fighterLevel, 17) - learnedAt) / 4) +
+    (gloves ? 2 : 0)
+  );
 }

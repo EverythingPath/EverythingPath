@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { resolveTraining } from './character-sheet-training';
 import type { RuleValue } from './character-sheet';
 import { normalize } from './character-sheet-prerequisite-schema';
 
@@ -355,9 +356,7 @@ export type RuleValueEvaluation =
  */
 export type RuleValueContext = {
   activeEntries: readonly RuleValueEntry[];
-  training?: ReturnType<
-    typeof import('./character-sheet-training').resolveTraining
-  >;
+  training?: ReturnType<typeof resolveTraining>;
   channelAbilities?: readonly { key: string; name: string }[];
   rows: (entry: RuleValueEntry) => readonly RuleValueSource[];
   /**
