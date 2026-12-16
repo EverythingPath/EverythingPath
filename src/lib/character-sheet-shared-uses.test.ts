@@ -15,6 +15,8 @@ const rage = 'classFeat_rage';
 const blood = 'classFeat_bloodrage';
 const channel = 'classFeat_channelEnergy';
 const fist = 'classFeat_stunningFist';
+const tactics = 'pf1-content/0DhYC502Ty1xs0pQ';
+const kick = 'pf1-content/79sRm1nWZCNIFIaJ';
 const training = 'pf1/RzEzudurxQFirFoF';
 const gloves = 'pf1-content/HmiOKJhLVpLqTc9v';
 const paladin = 'pf1/tHObxrPeyhimmz9V';
@@ -56,28 +58,24 @@ const catalog: CharacterSheetCatalogEntry[] = [
   maximum(rage, 12),
   maximum(blood, 12),
   maximum(channel, 7, 'uses'),
-  maximum(fist, 3, 'uses'),
+  { ...maximum(fist, 3, 'uses'), ruleIdentity: 'pf1/2ausI8g6SsmbOpgF' },
+  { ...feature(kick), detail: { kind: 'feat' } },
   maximum('classFeat_divineAnger', 4),
   boost(rage, 'extraRage'),
   boost(channel, 'extraChannel'),
   feature(paladin),
   feature(training),
   { ...feature(gloves), detail: { kind: 'item' } },
-  feature('tactics', {
+  feature(tactics, {
     kind: 'dailyMaximumIncrease',
     key: fist,
     amount: 1,
-    perTrainingBonus: 'unarmedStrike',
+    perTrainingBonus: 'selectedGroup',
     oncePerSource: true,
   }),
   baseClass('fighter', 'Fighter', [
     { classLevel: 5, catalogEntryId: training },
-    { classLevel: 9, catalogEntryId: 'tier2' },
   ]),
-  {
-    ...feature('tier2'),
-    detail: { kind: 'classFeature', parentFeature: training },
-  },
   {
     ...baseClass('cleric', 'Cleric', [
       { classLevel: 1, catalogEntryId: 'domains' },
@@ -115,7 +113,7 @@ const row = (
   const base = { _id: catalogEntryId + index, catalogEntryId, active: true };
   if (catalogEntryId === gloves)
     return { ...base, kind: 'item', state: { kind: 'item' } };
-  if (catalogEntryId.startsWith('extra'))
+  if (catalogEntryId.startsWith('extra') || catalogEntryId === kick)
     return { ...base, kind: 'feat', state: { kind: 'feat' } };
   return { ...base, kind: 'classFeature', state: { kind: 'classFeature' } };
 };
@@ -169,29 +167,30 @@ test('Rage only joins when granted and a domain alone gives its own rounds', () 
     { value: 8 },
   ]);
 });
-test.each([
-  ['Close', false, 5],
-  [' Monk ', true, 7],
-  ['Natural', true, 7],
-  ['Axes', true, 3],
-  ['', true, 3],
-] as const)('training %s with gloves %s', (choice, worn, want) => {
-  const pick: SheetEntry = {
-    _id: 'pick',
-    catalogEntryId: training,
-    active: true,
-    kind: 'classFeature',
-    state: { kind: 'classFeature', choice },
-    grantKey: { source: 'fighter', classLevel: 5, entry: training },
-  };
-  expect(
-    sheet(
-      [fist, 'tactics', ...(worn ? [gloves, gloves] : [])],
-      Array(9).fill('fighter'),
-      [pick],
-    ),
-  ).toMatchObject([{ value: want }]);
-});
+test.each([cleric, inquisitor])(
+  'a standalone %s power never receives Extra Rage',
+  (family) => {
+    const levels = Array(8).fill(family);
+    expect(sheet([domain, 'extraRage'], levels)).toEqual([
+      expect.objectContaining({ key: rage, value: 8 }),
+    ]);
+    expect(sheet([blood, domain, 'extraRage', 'extraRage'], levels)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: blood, value: 24 }),
+        expect.objectContaining({ key: rage, value: 8 }),
+      ]),
+    );
+    expect(sheet([rage, domain, 'extraRage'], levels)).toMatchObject([
+      { value: 26 },
+    ]);
+    const both = sheet([blood, rage, domain, 'extraRage'], levels);
+    expect(both).toMatchObject([
+      { value: 12 },
+      { value: 20 },
+      { key: 'extraRage', value: 6 },
+    ]);
+  },
+);
 
 const domainAt = (level: number) => ({
   ...row(domain, level),
@@ -242,26 +241,64 @@ test('Rage requires a resolved domain and excludes Druid levels', () => {
   ]);
 });
 
-test('overlapping training groups never stack and a later group starts at one', () => {
-  const pick = (
-    entry: string,
-    classLevel: number,
-    choice: string,
-  ): SheetEntry => ({
-    _id: 'pick-' + classLevel,
-    catalogEntryId: entry,
+function chosen(id: string, choice: string): SheetEntry {
+  return {
+    _id: id + '-pick',
+    catalogEntryId: id,
     active: true,
     kind: 'classFeature',
     state: { kind: 'classFeature', choice },
-    grantKey: { source: 'fighter', classLevel, entry },
-  });
-  const levels = Array(9).fill('fighter');
-  const second = pick('tier2', 9, 'Natural');
-  expect(sheet([fist, 'tactics'], levels, [second])).toMatchObject([
-    { value: 4 },
+    ...(id === training && {
+      grantKey: { source: 'fighter', classLevel: 5, entry: id },
+    }),
+  };
+}
+test.each([
+  [9, '5: Close', '5: Close · Stunning Fist', false, 2],
+  [9, '5: Axes', '5: Axes · Stunning Fist', true, 4],
+  [13, '5: Axes; 9: Close', '9: Close · Stunning Fist', false, 2],
+  [17, '5: Natural; 13: Bows', '13: Bows · Stunning Fist', false, 2],
+  [20, '5: Monk', '5: Monk · Stunning Fist', false, 4],
+] as const)(
+  'Fighter %i, %s with %s and gloves %s',
+  (level, groups, choice, worn, amount) => {
+    const result = sheet(
+      [fist, ...(worn ? [gloves, gloves] : [])],
+      Array(level).fill('fighter'),
+      [chosen(training, groups), chosen(tactics, choice)],
+    );
+    expect(result).toMatchObject([
+      { value: 3, training: { amount, feat: 'Stunning Fist' } },
+    ]);
+  },
+);
+test.each([
+  ['Close', 'Stunning Fist'],
+  ['Close', '5: Close · Stunning Fist'],
+  ['5: Close', 'Stunning Fist'],
+  ['5: Close', '5: Close · Punishing Kick'],
+  ['5: Close', '5: Axes · Stunning Fist'],
+  ['5: Close', '9: Close · Stunning Fist'],
+  ['5: Close', '5: Close · Dodge'],
+  ['5: Axes; 9: Close', '9: Close · Stunning Fist'],
+])('no benefit for missing, stale or unavailable %s / %s', (groups, choice) => {
+  const result = sheet([fist, gloves], Array(9).fill('fighter'), [
+    chosen(training, groups),
+    chosen(tactics, choice),
   ]);
-  expect(
-    sheet([fist, 'tactics'], levels, [second, pick(training, 5, 'Close')]),
-  ).toMatchObject([{ value: 5 }]);
-  expect(sheet([fist, gloves], levels, [second])).toMatchObject([{ value: 3 }]);
+  expect(result).toMatchObject([{ value: 3 }]);
+  expect(result[0]).not.toHaveProperty('training');
+});
+test('one owned recipient without a tracked maximum gets only its conditional bonus', () => {
+  const result = sheet([fist, kick], Array(9).fill('fighter'), [
+    chosen(training, '5: Close'),
+    chosen(tactics, '5: Close · Punishing Kick'),
+  ]);
+  expect(result).toMatchObject([
+    { value: 3 },
+    {
+      value: null,
+      training: { amount: 2, group: 'Close', feat: 'Punishing Kick' },
+    },
+  ]);
 });

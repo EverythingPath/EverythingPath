@@ -183,8 +183,8 @@ export const dailyMaximumIncreaseRuleValueSchema = z.strictObject({
   kind: z.literal('dailyMaximumIncrease'),
   /** Opt in to one daily allowance, even with multiple eligible abilities. */
   shared: z.enum(['extraRage', 'extraChannel']).optional(),
-  /** Multiply the increase by the highest applicable training bonus. */
-  perTrainingBonus: z.literal('unarmedStrike').optional(),
+  /** Legacy records remain readable. Only an explicit association applies. */
+  perTrainingBonus: z.enum(['unarmedStrike', 'selectedGroup']).optional(),
   key: ruleValueKeySchema,
   amount: ruleValueAmountSchema,
   ...increaseFields,
@@ -290,6 +290,15 @@ export const dailyMaximumSchema = z.strictObject({
   key: z.string(),
   unit: z.enum(dailyMaximumUnits),
   value: z.number().nullable(),
+  /** The base stays in value. A bonus without a tracked base has no total. */
+  training: z
+    .strictObject({
+      sourceId: z.string(),
+      group: z.string(),
+      feat: z.string(),
+      amount: z.number(),
+    })
+    .optional(),
   /** On the only host the total includes this bonus. Otherwise the feat
    * owns a separate total. The same destinations keep their spending keys. */
   pool: z
@@ -346,6 +355,9 @@ export type RuleValueEvaluation =
  */
 export type RuleValueContext = {
   activeEntries: readonly RuleValueEntry[];
+  training?: ReturnType<
+    typeof import('./character-sheet-training').resolveTraining
+  >;
   channelAbilities?: readonly { key: string; name: string }[];
   rows: (entry: RuleValueEntry) => readonly RuleValueSource[];
   /**
@@ -512,6 +524,9 @@ function increaseKey(
   value: IncreaseRuleValue,
   { keys, shared = false }: IncreaseFilter,
 ) {
+  // Conditional uses never change the unconditional maximum.
+  if (value.kind === 'dailyMaximumIncrease' && value.perTrainingBonus)
+    return undefined;
   const pool = value.kind === 'dailyMaximumIncrease' ? value.shared : undefined;
   if (shared !== Boolean(pool)) return undefined;
   const key = pool ?? value.key;
@@ -726,18 +741,53 @@ export function resolveDailyMaxima(ctx: RuleValueContext): DailyMaximum[] {
   );
   const joinedTo = joinMaxima(maxima);
   const joining = new Set([...joinedTo.values()].flat());
-  const totals = maxima.flatMap((maximum) =>
-    joining.has(maximum)
-      ? []
-      : [
-          joinedMaximum(ctx, {
-            maximum,
-            joined: joinedTo.get(maximum) ?? [],
-            increases: increases(maximum.ruleValue.key),
-          }),
-        ],
+  const totals: DailyMaximum[] = [];
+  const hosts: DailyMaximum[] = [];
+  for (const maximum of maxima) {
+    if (joining.has(maximum)) continue;
+    const total = joinedMaximum(ctx, {
+      maximum,
+      joined: joinedTo.get(maximum) ?? [],
+      increases: increases(maximum.ruleValue.key),
+    });
+    totals.push(total);
+    // A joining power can supply its own rounds in the absence of its
+    // host, but that does not make it an Extra Rage destination.
+    if (!maximum.ruleValue.joins) hosts.push(total);
+  }
+  applyTraining(ctx, totals);
+  return applySharedUses(ctx, totals, hosts);
+}
+
+function applyTraining(ctx: RuleValueContext, rows: DailyMaximum[]) {
+  if (!ctx.training) return;
+  const { entryId, index, host, group, feat, bonus } = ctx.training;
+  const entry = ctx.activeEntries.find((row) => row.sheetEntryId === entryId);
+  const rule = entry?.ruleValues[index];
+  if (!entry || rule?.kind !== 'dailyMaximumIncrease') return;
+  const result = ctx.evaluate(entry, index);
+  if (result.kind !== 'value') return;
+  const training = {
+    sourceId: entryId,
+    group,
+    feat,
+    amount: result.value * bonus,
+  };
+  const tracked = rows.find(
+    (row) =>
+      row.entryId === host && row.key === rule.key && row.unit === 'uses',
   );
-  return applySharedUses(ctx, totals);
+  if (tracked) tracked.training = training;
+  else
+    rows.push({
+      entryId,
+      ruleValueIndex: index,
+      key: 'abundantTactics',
+      unit: 'uses',
+      value: null,
+      training,
+      sources: [{ entryId, name: entry.name }],
+    });
 }
 
 type SharedKey = NonNullable<DailyMaximum['pool']>['key'];
@@ -787,13 +837,17 @@ function addSharedAllowance(host: DailyMaximum, allowance: DailyMaximum) {
 
 // One allowance per feat, divided at play time. Count destinations only
 // after suppression and joining. Never duplicate a bonus across two hosts.
-function applySharedUses(ctx: RuleValueContext, rows: DailyMaximum[]) {
+function applySharedUses(
+  ctx: RuleValueContext,
+  rows: DailyMaximum[],
+  hosts: DailyMaximum[],
+) {
   const shared = listIncreases(ctx, 'dailyMaximumIncrease', { shared: true });
   for (const key of ['extraRage', 'extraChannel'] as const) {
     const { counted, notCounted } = shared(key);
     const first = counted[0];
     if (!first) continue;
-    const { unit, targets, host } = sharedDestinations(ctx, rows, key);
+    const { unit, targets, host } = sharedDestinations(ctx, hosts, key);
     if (!targets.length) continue;
     const entry = ctx.activeEntries.find(
       (e) => e.sheetEntryId === first.source.entryId,
