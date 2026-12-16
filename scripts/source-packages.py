@@ -71,13 +71,19 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true', help='verify installed files offline')
     mode.add_argument('--pin', choices=['engine', 'tools'], help='adopt a reviewed packages/<name> commit')
+    parser.add_argument('--revision', help='exact local engine commit for isolated adoption')
     parser.add_argument('--host', action='store_true', help='also restore shared-host resource controls')
     args = parser.parse_args()
+    if args.revision is not None and (args.pin != 'engine' or not re.fullmatch('[a-f0-9]{40}', args.revision)):
+        parser.error('--revision requires --pin engine and a full commit')
     lock = json.loads(LOCK.read_text()) if LOCK.exists() else {}
     if args.pin:
         name = args.pin
-        commit = git('rev-parse', '--verify', f'refs/heads/packages/{name}^{{commit}}').decode().strip()
+        commit = args.revision or git('rev-parse', '--verify', f'refs/heads/packages/{name}^{{commit}}').decode().strip()
         files = hashes(sources(name, commit))
+        if name == 'engine' and (not files.get('src/lib/character-sheet.ts') or
+                                 git('ls-files', '--', *files)):
+            raise SystemExit('Expected an engine export disjoint from tracked application files.')
         lock[name] = dict(commit=commit, files=files)
         LOCK.write_text(json.dumps(lock, indent=2) + '\n')
         marker = '# Installed source packages (scripts/source-packages.py)'

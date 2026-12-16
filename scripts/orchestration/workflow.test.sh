@@ -10,6 +10,7 @@ LANES=2
 tests=(
   e2e-branch.test.sh
   light-lane.test.py
+  adopt-engine.test.py
   lanes.test.sh
   lane-lock.test.sh
   codegen.test.sh
