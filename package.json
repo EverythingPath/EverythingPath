@@ -17,6 +17,7 @@
     "check:clones": "jscpd --min-tokens 60 --min-lines 8 --format typescript,tsx,javascript --ignore '**/fixtures/**,convex/_generated/**' --reporters console --no-tips src scripts convex tests e2e",
     "test:artifacts": "node --test scripts/check-artifacts.test.mjs",
     "test:affected": "node --import tsx scripts/affected-tests.ts",
+    "verify:local": "python3 -B scripts/verify-local.py",
     "test:workflow": "bash scripts/orchestration/workflow.test.sh",
     "check:convex-generated": "bash scripts/check-convex-generated.sh",
     "dev": "tsx scripts/local-convex/dev.ts",
