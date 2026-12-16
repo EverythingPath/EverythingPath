@@ -67,6 +67,8 @@ contents (including locks and local environment files), comparison commit,
 selector, test command, mode and expected files, installed dependency contents
 and links, system, runtime binaries and environment. It normalizes checkout
 paths and excludes transient session identifiers and scratch directory names.
+The verifier drops pnpm's copy of its own command line so a fresh
+`--force` pass can be reused without that flag.
 Vite output caches and pnpm install timestamps are excluded. Input changes
 during a run invalidate the result. A missing or modified engine or a
 modified installed host tool stops the command. Check the engine with

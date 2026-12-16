@@ -30,7 +30,13 @@ def say(message):
 
 
 def app_environment():
-    return {k: v for k, v in os.environ.items() if k != 'EP_CATALOG_DIR'}
+    env = os.environ.copy()
+    env.pop('EP_CATALOG_DIR', None)
+    if env.get('npm_lifecycle_event') == 'verify:local':
+        # pnpm includes wrapper arguments like --force and --require-catalog
+        # here. Child scripts get their own command. We key on that below.
+        env.pop('npm_lifecycle_script', None)
+    return env
 
 
 def git(*args):

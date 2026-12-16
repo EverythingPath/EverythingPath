@@ -151,6 +151,16 @@ class LocalVerification(unittest.TestCase):
         self.verify()
         self.assertTrue(self.tests)
 
+    def test_pnpm_wrapper_flags_do_not_change_vitest_inputs(self):
+        wrapper = 'python3 -B scripts/verify-local.py --base HEAD'
+        self.env.update(npm_lifecycle_event='verify:local', npm_lifecycle_script=wrapper+' --force')
+        self.verify('--force')
+        self.env['npm_lifecycle_script'] = wrapper
+        self.assertIn('reused', self.verify())
+        self.env['npm_lifecycle_script'] = wrapper+' --require-catalog'
+        self.assertIn('reused', self.verify('--require-catalog'))
+        self.assertEqual(self.calls[-1][1], 'catalog:compatibility')
+
     def test_dirty_and_installed_inputs(self):
         self.verify()
         self.write('untracked', 'content')
