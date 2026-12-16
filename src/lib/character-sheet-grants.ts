@@ -773,32 +773,35 @@ function candidateFamilies(graph: GrantGraph, optionOf: readonly string[]) {
   return [...families].sort();
 }
 
-// APG Rage subdomain: stack the levels of classes that actually selected
-// the domain. A second class alone says nothing about its domain choice.
 const rageDomain = 'pf1/8aFTPx0YF8gKMOYN';
 const cleric = 'pf1/SjFqQceVeVBzBwgn';
 const inquisitor = 'pf1/Fv3FbmXptuDRiL5y';
+
+function isRageDomainClass(option: OptionClass | undefined) {
+  return (
+    option?.kind === 'class' &&
+    (option.family === cleric || option.family === inquisitor)
+  );
+}
+
+// APG Inquisitor, Domain. The two classes must share one domain, which
+// can be another choice. Both class levels count towards the active Rage power.
 function rageDomainLevels(
   graph: GrantGraph,
   classes: ReadonlyMap<string, OptionClass>,
 ) {
-  const selected = new Set<string>();
+  const levels = (family: string) => graph.classCounts.get(family) ?? 0;
   for (const [id, option] of classes) {
     const row = graph.nodes.get(id)?.row;
     if (
-      option.kind === 'class' &&
+      isRageDomainClass(option) &&
       row?.counting &&
       'catalogEntryId' in row.entry &&
       graph.catalog.get(row.entry.catalogEntryId)?.ruleIdentity === rageDomain
     )
-      selected.add(option.family);
+      return { cleric: levels(cleric), inquisitor: levels(inquisitor) };
   }
-  return {
-    cleric: selected.has(cleric) ? (graph.classCounts.get(cleric) ?? 0) : 0,
-    inquisitor: selected.has(inquisitor)
-      ? (graph.classCounts.get(inquisitor) ?? 0)
-      : 0,
-  };
+  return { cleric: 0, inquisitor: 0 };
 }
 
 /**
@@ -903,8 +906,16 @@ function assignOptionClass(
 function levelledRowsReach(
   graph: GrantGraph,
   optionClass: OptionClass | undefined,
+  definition: CharacterSheetCatalogEntry,
 ) {
   if (graph.levelled === 'structure') return 20;
+  if (graph.levelled === 'withheld') return 0;
+  if (definition.ruleIdentity === rageDomain) {
+    const { rageLevels } = graph.levelled;
+    return isRageDomainClass(optionClass)
+      ? rageLevels.cleric + rageLevels.inquisitor
+      : 0;
+  }
   return optionClass?.kind === 'class'
     ? (graph.classCounts.get(optionClass.family) ?? 0)
     : 0;
@@ -993,15 +1004,7 @@ function addNestedGrants(graph: GrantGraph) {
     if (!definition) continue;
     node.ancestry = getGrantAncestry(graph, entry._id);
     const optionClass = assignOptionClass(graph, { node, definition });
-    const reach =
-      definition.ruleIdentity === rageDomain &&
-      typeof graph.levelled !== 'string'
-        ? optionClass?.kind === 'class' &&
-          (optionClass.family === cleric || optionClass.family === inquisitor)
-          ? graph.levelled.rageLevels.cleric +
-            graph.levelled.rageLevels.inquisitor
-          : 0
-        : levelledRowsReach(graph, optionClass);
+    const reach = levelledRowsReach(graph, optionClass, definition);
     const inheritedLevel =
       'grantKey' in entry ? entry.grantKey?.classLevel : undefined;
     for (const child of readGrantsRows(graph, definition, inheritedLevel))

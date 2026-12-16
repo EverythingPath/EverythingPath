@@ -4039,6 +4039,55 @@ const otherChannelPowers = new Set([
   'pf1/DedAsizvoKxZAlbH', // Healing Fire
 ]);
 
+// Unarmed strikes belong to Close, Monk and Natural. Later choices
+// start at +1 when granted. Overlapping groups use the best bonus.
+const weaponTraining = 'pf1/RzEzudurxQFirFoF';
+const unarmedGroups = new Set(['close', 'monk', 'natural']);
+
+function unarmedTrainingLevel(
+  entry: SheetEntry,
+  catalog: CharacterSheetCatalogEntry,
+) {
+  if (entry.kind !== 'classFeature') return undefined;
+  if (
+    catalog.ruleIdentity !== weaponTraining &&
+    !(
+      catalog.detail?.kind === 'classFeature' &&
+      catalog.detail.parentFeature === weaponTraining
+    )
+  )
+    return undefined;
+  const choice = entry.state.choice?.trim().toLowerCase();
+  return choice && unarmedGroups.has(choice)
+    ? entry.grantKey?.classLevel
+    : undefined;
+}
+
+function unarmedTrainingBonus(
+  available: readonly {
+    entry: SheetEntry;
+    catalog: CharacterSheetCatalogEntry;
+  }[],
+  fighterLevel: number,
+) {
+  let bonus = 0;
+  let dueling = false;
+  for (const { entry, catalog } of available) {
+    if (
+      entry.kind === 'item' &&
+      catalog.ruleIdentity === 'pf1-content/HmiOKJhLVpLqTc9v'
+    )
+      dueling = true;
+    const level = unarmedTrainingLevel(entry, catalog);
+    if (level !== undefined)
+      bonus = Math.max(
+        bonus,
+        1 + Math.floor((Math.min(fighterLevel, 17) - level) / 4),
+      );
+  }
+  return bonus && dueling ? bonus + 2 : bonus;
+}
+
 /**
  * The rule values of one calculation's counting entries (as
  * `sourceCatalogModifiers` reads its entries) and how each amount is
@@ -4081,37 +4130,10 @@ function ruleValueContext({
   const available = counting.filter(
     ({ entry }) => !modifierSuppression({ sheetEntryId: entry._id }, options),
   );
-  // Unarmed strikes belong to Close, Monk and Natural. Later choices
-  // start at +1 when granted. Overlapping groups use the best bonus.
-  const training = 'pf1/RzEzudurxQFirFoF';
-  let unarmedBonus = 0;
-  let dueling = false;
-  for (const { entry, catalog } of available) {
-    if (
-      entry.kind === 'item' &&
-      catalog.ruleIdentity === 'pf1-content/HmiOKJhLVpLqTc9v'
-    )
-      dueling = true;
-    if (
-      entry.kind !== 'classFeature' ||
-      entry.grantKey?.classLevel === undefined ||
-      !(
-        catalog.ruleIdentity === training ||
-        (catalog.detail?.kind === 'classFeature' &&
-          catalog.detail.parentFeature === training)
-      )
-    )
-      continue;
-    const choice = entry.state.choice?.trim().toLowerCase();
-    if (choice !== 'close' && choice !== 'monk' && choice !== 'natural')
-      continue;
-    const levels = Math.min(options.classLevels?.fighter ?? 0, 17);
-    unarmedBonus = Math.max(
-      unarmedBonus,
-      1 + Math.floor((levels - entry.grantKey.classLevel) / 4),
-    );
-  }
-  if (unarmedBonus && dueling) unarmedBonus += 2;
+  const unarmedBonus = unarmedTrainingBonus(
+    available,
+    options.classLevels?.fighter ?? 0,
+  );
   const channelAbilities = available.flatMap(({ entry, catalog, name }) => {
     if (entry.kind !== 'classFeature') return [];
     const key =
@@ -4173,20 +4195,43 @@ function ruleValueContext({
     perDayKinds.has(ruleValue.kind) ? perDayOptions : options;
   function suppressed(entry: RuleValueEntry, ruleValueIndex: number) {
     const ruleValue = entry.ruleValues[ruleValueIndex];
-    return (
-      ruleValue !== undefined &&
-      ((ruleValue.kind === 'dailyMaximum' &&
-        ruleValue.joins &&
-        ragePower !== undefined &&
-        byEntryId.get(entry.sheetEntryId)?.catalog.ruleIdentity ===
-          'pf1/HJMvo9iDrDwjLAgM' &&
-        entry.sheetEntryId !== ragePower.entry._id) ||
-        suppressedBeforeEvaluation(
-          ruleValue,
-          entry.sheetEntryId,
-          optionsFor(ruleValue),
-        ))
+    if (!ruleValue) return false;
+    if (
+      ruleValue.kind === 'dailyMaximum' &&
+      ruleValue.joins &&
+      ragePower !== undefined &&
+      byEntryId.get(entry.sheetEntryId)?.catalog.ruleIdentity ===
+        'pf1/HJMvo9iDrDwjLAgM' &&
+      entry.sheetEntryId !== ragePower.entry._id
+    )
+      return true;
+    return suppressedBeforeEvaluation(
+      ruleValue,
+      entry.sheetEntryId,
+      optionsFor(ruleValue),
     );
+  }
+  function multiplier(ruleValue: RuleValue) {
+    return ruleValue.kind === 'dailyMaximumIncrease' &&
+      ruleValue.perTrainingBonus
+      ? unarmedBonus
+      : 1;
+  }
+  function evaluationOptionsFor(
+    row: (typeof counting)[number],
+    ruleValue: RuleValue,
+  ) {
+    if (
+      row === ragePower &&
+      rageLevels &&
+      ruleValue.kind === 'dailyMaximum' &&
+      ruleValue.joins
+    )
+      return {
+        ...perDayOptions,
+        classLevels: { ...perDayOptions.classLevels, ...rageLevels },
+      };
+    return optionsFor(ruleValue);
   }
   function evaluate(
     entry: RuleValueEntry,
@@ -4195,20 +4240,10 @@ function ruleValueContext({
     const row = byEntryId.get(entry.sheetEntryId);
     const ruleValue = entry.ruleValues[ruleValueIndex];
     if (!row || !ruleValue) return { kind: 'unresolved' };
-    const training =
-      ruleValue.kind === 'dailyMaximumIncrease' && ruleValue.perTrainingBonus;
-    if (training && !unarmedBonus) return { kind: 'suppressed' };
+    const factor = multiplier(ruleValue);
+    if (!factor) return { kind: 'suppressed' };
     const { amount } = ruleValue;
-    const evaluationOptions =
-      row === ragePower &&
-      rageLevels &&
-      ruleValue.kind === 'dailyMaximum' &&
-      ruleValue.joins
-        ? {
-            ...perDayOptions,
-            classLevels: { ...perDayOptions.classLevels, ...rageLevels },
-          }
-        : optionsFor(ruleValue);
+    const evaluationOptions = evaluationOptionsFor(row, ruleValue);
     if (suppressed(entry, ruleValueIndex)) return { kind: 'suppressed' };
     try {
       const evaluation = evaluateModifier(
@@ -4234,7 +4269,7 @@ function ruleValueContext({
       return evaluation.kind === 'counts'
         ? {
             kind: 'value',
-            value: evaluation.value * (training ? unarmedBonus : 1),
+            value: evaluation.value * factor,
           }
         : { kind: 'suppressed' };
     } catch (error) {

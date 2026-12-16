@@ -92,6 +92,7 @@ const catalog: CharacterSheetCatalogEntry[] = [
     _id: inquisitor,
     ruleIdentity: inquisitor,
   },
+  baseClass('druid', 'Druid', []),
   feature('domains'),
   feature('pf1/dMtxCqoMLtD9nEjU'),
   {
@@ -192,21 +193,53 @@ test.each([
   ).toMatchObject([{ value: want }]);
 });
 
-test('stack only the levels for which Rage was actually selected', () => {
-  const domainAt = (level: number): SheetEntry => ({
-    ...row(domain, level),
-    gainedAtClassLevel: 'level-' + level,
-  });
-  const clerics = Array(8).fill(cleric);
-  const levels = [...clerics, ...Array(4).fill(inquisitor)];
-  expect(sheet([rage], levels, [domainAt(1)])).toMatchObject([{ value: 20 }]);
-  expect(sheet([rage], levels, [domainAt(9)])).toMatchObject([{ value: 12 }]);
-  expect(sheet([rage], levels, [domainAt(1), domainAt(9)])).toMatchObject([
-    { value: 24 },
+const domainAt = (level: number) => ({
+  ...row(domain, level),
+  gainedAtClassLevel: 'level-' + level,
+});
+
+test.each([
+  [cleric, inquisitor],
+  [inquisitor, cleric],
+])(
+  'Rage uses both classes with %s first, even when only Cleric chose it',
+  (first, second) => {
+    const levels = [...Array(4).fill(first), ...Array(4).fill(second)];
+    const clericPick = domainAt(levels.indexOf(cleric) + 1);
+    const inquisitorPick = domainAt(levels.indexOf(inquisitor) + 1);
+    const shared = [clericPick, inquisitorPick];
+    expect(sheet([], levels.slice(0, 7), [clericPick])).toEqual([]);
+    expect(sheet([], levels, [clericPick])).toMatchObject([
+      { key: rage, value: 8 },
+    ]);
+    expect(sheet([], levels, shared)).toMatchObject([{ key: rage, value: 8 }]);
+    expect(sheet([], levels, [{ ...clericPick, active: false }])).toEqual([]);
+    expect(
+      sheet([], levels, [{ ...clericPick, active: false }, inquisitorPick]),
+    ).toMatchObject([{ key: rage, value: 8 }]);
+    const advanced = [...levels, ...Array(4).fill(cleric)];
+    expect(sheet([], advanced, [clericPick])).toMatchObject([
+      { key: rage, value: 12 },
+    ]);
+    expect(sheet([rage], advanced, shared)).toMatchObject([
+      { key: rage, value: 24 },
+    ]);
+    expect(sheet([rage], advanced, [inquisitorPick])).toMatchObject([
+      { key: rage, value: 24 },
+    ]);
+  },
+);
+
+test('Rage requires a resolved domain and excludes Druid levels', () => {
+  const levels = [...Array(4).fill(cleric), ...Array(4).fill(inquisitor)];
+  expect(sheet(['extraRage'], levels)).toEqual([]);
+  expect(sheet([domain], levels)).toEqual([]);
+  const withDruid = [...Array(4).fill('druid'), ...levels];
+  expect(sheet([], withDruid, [domainAt(1)])).toEqual([]);
+  expect(sheet([], withDruid.slice(0, 11), [domainAt(5)])).toEqual([]);
+  expect(sheet([], withDruid, [domainAt(5)])).toMatchObject([
+    { key: rage, value: 8 },
   ]);
-  expect(
-    sheet([rage], levels.slice(4), [domainAt(1), domainAt(5)]),
-  ).toMatchObject([{ value: 20 }]);
 });
 
 test('overlapping training groups never stack and a later group starts at one', () => {

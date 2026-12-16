@@ -503,6 +503,21 @@ function keyIncreases(byKey: Map<string, KeyIncreases>, key: string) {
   return created;
 }
 
+type IncreaseFilter = {
+  keys?: ReadonlySet<string>;
+  shared?: boolean;
+};
+
+function increaseKey(
+  value: IncreaseRuleValue,
+  { keys, shared = false }: IncreaseFilter,
+) {
+  const pool = value.kind === 'dailyMaximumIncrease' ? value.shared : undefined;
+  if (shared !== Boolean(pool)) return undefined;
+  const key = pool ?? value.key;
+  return keys && !keys.has(key) ? undefined : key;
+}
+
 /**
  * Each increase of one kind of a counting entry, by key; a suppressed entry
  * gives none and is decided suppressed first (rotation-6 fix r1). With `keys`, only
@@ -519,20 +534,14 @@ function keyIncreases(byKey: Map<string, KeyIncreases>, key: string) {
 function listIncreases(
   ctx: RuleValueContext,
   kind: IncreaseRuleValue['kind'],
-  keys?: ReadonlySet<string>,
-  shared = false,
+  filter: IncreaseFilter = {},
 ) {
   const byKey = new Map<string, KeyIncreases>();
   for (const entry of ctx.activeEntries)
     entry.ruleValues.forEach((ruleValue, ruleValueIndex) => {
       if (ruleValue.kind !== kind) return;
-      const pool =
-        ruleValue.kind === 'dailyMaximumIncrease'
-          ? ruleValue.shared
-          : undefined;
-      if (shared !== Boolean(pool)) return;
-      const key = pool ?? ruleValue.key;
-      if (keys && !keys.has(key)) return;
+      const key = increaseKey(ruleValue, filter);
+      if (key === undefined) return;
       // Suppression first, then the choice, then the formula (rotation-6 fix r1).
       if (ctx.suppressed(entry, ruleValueIndex)) return;
       const line = notChosenLine(entry, ruleValue);
@@ -641,11 +650,9 @@ export function resolveFeatureNumbers(ctx: RuleValueContext): FeatureNumber[] {
         : [{ entry, ruleValue, ruleValueIndex, evaluation }];
     }),
   );
-  const increases = listIncreases(
-    ctx,
-    'diceIncrease',
-    new Set(dice.flatMap(({ ruleValue }) => ruleValue.key ?? [])),
-  );
+  const increases = listIncreases(ctx, 'diceIncrease', {
+    keys: new Set(dice.flatMap(({ ruleValue }) => ruleValue.key ?? [])),
+  });
   return dice.map(
     ({ entry, ruleValue, ruleValueIndex, evaluation }): FeatureNumber => {
       const keyed = increases(ruleValue.key);
@@ -733,70 +740,80 @@ export function resolveDailyMaxima(ctx: RuleValueContext): DailyMaximum[] {
   return applySharedUses(ctx, totals);
 }
 
+type SharedKey = NonNullable<DailyMaximum['pool']>['key'];
+
+function sharedDestinations(
+  ctx: RuleValueContext,
+  rows: DailyMaximum[],
+  key: SharedKey,
+) {
+  const unit: DailyMaximum['unit'] = key === 'extraRage' ? 'rounds' : 'uses';
+  const hosts = rows.filter(
+    (row) =>
+      row.unit === unit &&
+      (key === 'extraRage'
+        ? row.key === 'classFeat_rage' || row.key === 'classFeat_bloodrage'
+        : row.key === 'classFeat_channelEnergy'),
+  );
+  const targets = new Map(
+    hosts.map((row) => [row.key, row.sources[0]?.name ?? row.key]),
+  );
+  if (key === 'extraChannel')
+    for (const target of ctx.channelAbilities ?? [])
+      targets.set(target.key, target.name);
+  return {
+    unit,
+    targets: Array.from(targets, ([key, name]) => ({ key, name })),
+    host: targets.size === 1 && hosts.length === 1 ? hosts[0] : undefined,
+  };
+}
+
+function sharedTotal(host: DailyMaximum, amount: number | null) {
+  const raw = host.floor?.sum ?? host.value;
+  return raw === null || amount === null ? null : raw + amount;
+}
+
+function addSharedAllowance(host: DailyMaximum, allowance: DailyMaximum) {
+  // Use the raw total so a negative base is floored only after the bonus.
+  const sum = sharedTotal(host, allowance.value);
+  delete host.floor;
+  if (sum !== null && sum < 0) host.floor = { sum };
+  host.value = sum === null ? null : Math.max(0, sum);
+  host.sources.push(...allowance.sources);
+  if (allowance.notCounted)
+    host.notCounted = [...(host.notCounted ?? []), ...allowance.notCounted];
+  if (allowance.pool) host.pool = allowance.pool;
+}
+
 // One allowance per feat, divided at play time. Count destinations only
 // after suppression and joining. Never duplicate a bonus across two hosts.
 function applySharedUses(ctx: RuleValueContext, rows: DailyMaximum[]) {
-  const shared = listIncreases(ctx, 'dailyMaximumIncrease', undefined, true);
+  const shared = listIncreases(ctx, 'dailyMaximumIncrease', { shared: true });
   for (const key of ['extraRage', 'extraChannel'] as const) {
     const { counted, notCounted } = shared(key);
     const first = counted[0];
     if (!first) continue;
-    const unit = key === 'extraRage' ? 'rounds' : 'uses';
-    const hosts = rows.filter(
-      (row) =>
-        row.unit === unit &&
-        (key === 'extraRage'
-          ? row.key === 'classFeat_rage' || row.key === 'classFeat_bloodrage'
-          : row.key === 'classFeat_channelEnergy'),
+    const { unit, targets, host } = sharedDestinations(ctx, rows, key);
+    if (!targets.length) continue;
+    const entry = ctx.activeEntries.find(
+      (e) => e.sheetEntryId === first.source.entryId,
     );
-    const targets = new Map(
-      hosts.map((row) => [row.key, row.sources[0]?.name ?? row.key]),
-    );
-    if (key === 'extraChannel')
-      for (const target of ctx.channelAbilities ?? [])
-        targets.set(target.key, target.name);
-    if (!targets.size) continue;
+    if (!entry) continue;
     const amount = addIncreases({ kind: 'value', value: 0 }, counted);
-    const pool =
-      amount === null
-        ? undefined
-        : {
-            key,
-            amount,
-            targets: Array.from(targets, ([key, name]) => ({ key, name })),
-          };
-    const sources = counted.map(({ source }) => source);
-    const host = hosts[0];
-    if (targets.size === 1 && hosts.length === 1 && host) {
-      // Use the raw total so a negative base is floored only after the bonus.
-      const raw = host.floor?.sum ?? host.value;
-      const sum = raw === null || amount === null ? null : raw + amount;
-      delete host.floor;
-      if (sum !== null && sum < 0) host.floor = { sum };
-      host.value = sum === null ? null : Math.max(0, sum);
-      host.sources.push(...sources);
-      if (notCounted.length)
-        host.notCounted = [...(host.notCounted ?? []), ...notCounted];
-      if (pool) host.pool = pool;
-    } else {
-      const entry = ctx.activeEntries.find(
-        (e) => e.sheetEntryId === first.source.entryId,
-      );
-      if (!entry) continue;
-      const ruleValueIndex = entry.ruleValues.findIndex(
+    const allowance: DailyMaximum = {
+      entryId: entry.sheetEntryId,
+      ruleValueIndex: entry.ruleValues.findIndex(
         (r) => r.kind === 'dailyMaximumIncrease' && r.shared === key,
-      );
-      rows.push({
-        entryId: entry.sheetEntryId,
-        ruleValueIndex,
-        key,
-        unit,
-        value: amount,
-        sources,
-        ...(pool && { pool }),
-        ...(notCounted.length && { notCounted }),
-      });
-    }
+      ),
+      key,
+      unit,
+      value: amount,
+      sources: counted.map(({ source }) => source),
+      ...(amount !== null && { pool: { key, amount, targets } }),
+      ...(notCounted.length && { notCounted }),
+    };
+    if (host) addSharedAllowance(host, allowance);
+    else rows.push(allowance);
   }
   return rows;
 }
