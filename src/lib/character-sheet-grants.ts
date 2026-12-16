@@ -773,6 +773,34 @@ function candidateFamilies(graph: GrantGraph, optionOf: readonly string[]) {
   return [...families].sort();
 }
 
+// APG Rage subdomain: stack the levels of classes that actually selected
+// the domain. A second class alone says nothing about its domain choice.
+const rageDomain = 'pf1/8aFTPx0YF8gKMOYN';
+const cleric = 'pf1/SjFqQceVeVBzBwgn';
+const inquisitor = 'pf1/Fv3FbmXptuDRiL5y';
+function rageDomainLevels(
+  graph: GrantGraph,
+  classes: ReadonlyMap<string, OptionClass>,
+) {
+  const selected = new Set<string>();
+  for (const [id, option] of classes) {
+    const row = graph.nodes.get(id)?.row;
+    if (
+      option.kind === 'class' &&
+      row?.counting &&
+      'catalogEntryId' in row.entry &&
+      graph.catalog.get(row.entry.catalogEntryId)?.ruleIdentity === rageDomain
+    )
+      selected.add(option.family);
+  }
+  return {
+    cleric: selected.has(cleric) ? (graph.classCounts.get(cleric) ?? 0) : 0,
+    inquisitor: selected.has(inquisitor)
+      ? (graph.classCounts.get(inquisitor) ?? 0)
+      : 0,
+  };
+}
+
 /**
  * The class whose levels an option's levelled Grants follow (root decision
  * 2026-12-05, point 2, amendments 1, 2 and 4), read from a resolved sheet
@@ -792,7 +820,12 @@ function readOptionClass(
   const families = candidateFamilies(
     graph,
     definition.detail?.kind === 'classFeature'
-      ? (definition.detail.optionOf ?? [])
+      ? [
+          ...(definition.detail.optionOf ?? []),
+          ...(definition.ruleIdentity === rageDomain
+            ? ['pf1/dMtxCqoMLtD9nEjU']
+            : []),
+        ]
       : [],
   );
   const [family] = families;
@@ -825,6 +858,7 @@ function readOptionClasses(graph: GrantGraph) {
 
 /** The options' classes read from the sheet without L, and L itself. */
 type FixedOptionClasses = {
+  rageLevels: ReturnType<typeof rageDomainLevels>;
   classes: ReadonlyMap<string, OptionClass>;
   below: ReadonlySet<string>;
 };
@@ -959,7 +993,15 @@ function addNestedGrants(graph: GrantGraph) {
     if (!definition) continue;
     node.ancestry = getGrantAncestry(graph, entry._id);
     const optionClass = assignOptionClass(graph, { node, definition });
-    const reach = levelledRowsReach(graph, optionClass);
+    const reach =
+      definition.ruleIdentity === rageDomain &&
+      typeof graph.levelled !== 'string'
+        ? optionClass?.kind === 'class' &&
+          (optionClass.family === cleric || optionClass.family === inquisitor)
+          ? graph.levelled.rageLevels.cleric +
+            graph.levelled.rageLevels.inquisitor
+          : 0
+        : levelledRowsReach(graph, optionClass);
     const inheritedLevel =
       'grantKey' in entry ? entry.grantKey?.classLevel : undefined;
     for (const child of readGrantsRows(graph, definition, inheritedLevel))
@@ -2081,7 +2123,7 @@ function resolveLevelledSheet(
     options,
     archetypes,
     base,
-    fixed: { classes, below },
+    fixed: { classes, below, rageLevels: rageDomainLevels(base, classes) },
   });
   return { graph, below };
 }
@@ -2110,6 +2152,10 @@ export function resolveCharacterSheetGrants(
   return {
     entries,
     allEntries,
+    rageLevels:
+      typeof graph.levelled === 'string'
+        ? undefined
+        : graph.levelled.rageLevels,
     /** Each option's class and reason, as its levelled rows were given. */
     optionClasses: Object.fromEntries(
       [...graph.nodes].flatMap(

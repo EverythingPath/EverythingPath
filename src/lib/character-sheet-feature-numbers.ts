@@ -181,6 +181,10 @@ export const dailyMaximumRuleValueSchema = z.strictObject({
 /** An increase to every per-day maximum of its key, such as Extra Channel's 2. */
 export const dailyMaximumIncreaseRuleValueSchema = z.strictObject({
   kind: z.literal('dailyMaximumIncrease'),
+  /** Opt in to one daily allowance, even with multiple eligible abilities. */
+  shared: z.enum(['extraRage', 'extraChannel']).optional(),
+  /** Multiply the increase by the highest applicable training bonus. */
+  perTrainingBonus: z.literal('unarmedStrike').optional(),
   key: ruleValueKeySchema,
   amount: ruleValueAmountSchema,
   ...increaseFields,
@@ -286,6 +290,15 @@ export const dailyMaximumSchema = z.strictObject({
   key: z.string(),
   unit: z.enum(dailyMaximumUnits),
   value: z.number().nullable(),
+  /** On the only host the total includes this bonus. Otherwise the feat
+   * owns a separate total. The same destinations keep their spending keys. */
+  pool: z
+    .strictObject({
+      key: z.enum(['extraRage', 'extraChannel']),
+      amount: z.number(),
+      targets: z.array(z.strictObject({ key: z.string(), name: z.string() })),
+    })
+    .optional(),
   /** The maximum's entry, then each increase that adds to it. */
   sources: z.array(sourceSchema),
   /**
@@ -333,6 +346,7 @@ export type RuleValueEvaluation =
  */
 export type RuleValueContext = {
   activeEntries: readonly RuleValueEntry[];
+  channelAbilities?: readonly { key: string; name: string }[];
   rows: (entry: RuleValueEntry) => readonly RuleValueSource[];
   /**
    * Whether a rule value is decided suppressed before anything about it is
@@ -506,16 +520,24 @@ function listIncreases(
   ctx: RuleValueContext,
   kind: IncreaseRuleValue['kind'],
   keys?: ReadonlySet<string>,
+  shared = false,
 ) {
   const byKey = new Map<string, KeyIncreases>();
   for (const entry of ctx.activeEntries)
     entry.ruleValues.forEach((ruleValue, ruleValueIndex) => {
-      if (ruleValue.kind !== kind || (keys && !keys.has(ruleValue.key))) return;
+      if (ruleValue.kind !== kind) return;
+      const pool =
+        ruleValue.kind === 'dailyMaximumIncrease'
+          ? ruleValue.shared
+          : undefined;
+      if (shared !== Boolean(pool)) return;
+      const key = pool ?? ruleValue.key;
+      if (keys && !keys.has(key)) return;
       // Suppression first, then the choice, then the formula (rotation-6 fix r1).
       if (ctx.suppressed(entry, ruleValueIndex)) return;
       const line = notChosenLine(entry, ruleValue);
       if (line && ruleValue.choice) {
-        keyIncreases(byKey, ruleValue.key).notChosen.push({
+        keyIncreases(byKey, key).notChosen.push({
           line,
           entry,
           options: ruleValue.choice,
@@ -525,7 +547,7 @@ function listIncreases(
       }
       const evaluation = ctx.evaluate(entry, ruleValueIndex);
       if (evaluation.kind === 'suppressed') return;
-      keyIncreases(byKey, ruleValue.key).listed.push({
+      keyIncreases(byKey, key).listed.push({
         source: { entryId: entry.sheetEntryId, name: entry.name },
         value: evaluation.kind === 'value' ? evaluation.value : null,
         ...(ruleValue.oncePerSource ? { oncePerSource: entry.source } : {}),
@@ -697,7 +719,7 @@ export function resolveDailyMaxima(ctx: RuleValueContext): DailyMaximum[] {
   );
   const joinedTo = joinMaxima(maxima);
   const joining = new Set([...joinedTo.values()].flat());
-  return maxima.flatMap((maximum) =>
+  const totals = maxima.flatMap((maximum) =>
     joining.has(maximum)
       ? []
       : [
@@ -708,6 +730,75 @@ export function resolveDailyMaxima(ctx: RuleValueContext): DailyMaximum[] {
           }),
         ],
   );
+  return applySharedUses(ctx, totals);
+}
+
+// One allowance per feat, divided at play time. Count destinations only
+// after suppression and joining. Never duplicate a bonus across two hosts.
+function applySharedUses(ctx: RuleValueContext, rows: DailyMaximum[]) {
+  const shared = listIncreases(ctx, 'dailyMaximumIncrease', undefined, true);
+  for (const key of ['extraRage', 'extraChannel'] as const) {
+    const { counted, notCounted } = shared(key);
+    const first = counted[0];
+    if (!first) continue;
+    const unit = key === 'extraRage' ? 'rounds' : 'uses';
+    const hosts = rows.filter(
+      (row) =>
+        row.unit === unit &&
+        (key === 'extraRage'
+          ? row.key === 'classFeat_rage' || row.key === 'classFeat_bloodrage'
+          : row.key === 'classFeat_channelEnergy'),
+    );
+    const targets = new Map(
+      hosts.map((row) => [row.key, row.sources[0]?.name ?? row.key]),
+    );
+    if (key === 'extraChannel')
+      for (const target of ctx.channelAbilities ?? [])
+        targets.set(target.key, target.name);
+    if (!targets.size) continue;
+    const amount = addIncreases({ kind: 'value', value: 0 }, counted);
+    const pool =
+      amount === null
+        ? undefined
+        : {
+            key,
+            amount,
+            targets: Array.from(targets, ([key, name]) => ({ key, name })),
+          };
+    const sources = counted.map(({ source }) => source);
+    const host = hosts[0];
+    if (targets.size === 1 && hosts.length === 1 && host) {
+      // Use the raw total so a negative base is floored only after the bonus.
+      const raw = host.floor?.sum ?? host.value;
+      const sum = raw === null || amount === null ? null : raw + amount;
+      delete host.floor;
+      if (sum !== null && sum < 0) host.floor = { sum };
+      host.value = sum === null ? null : Math.max(0, sum);
+      host.sources.push(...sources);
+      if (notCounted.length)
+        host.notCounted = [...(host.notCounted ?? []), ...notCounted];
+      if (pool) host.pool = pool;
+    } else {
+      const entry = ctx.activeEntries.find(
+        (e) => e.sheetEntryId === first.source.entryId,
+      );
+      if (!entry) continue;
+      const ruleValueIndex = entry.ruleValues.findIndex(
+        (r) => r.kind === 'dailyMaximumIncrease' && r.shared === key,
+      );
+      rows.push({
+        entryId: entry.sheetEntryId,
+        ruleValueIndex,
+        key,
+        unit,
+        value: amount,
+        sources,
+        ...(pool && { pool }),
+        ...(notCounted.length && { notCounted }),
+      });
+    }
+  }
+  return rows;
 }
 
 /**

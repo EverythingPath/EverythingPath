@@ -1791,6 +1791,7 @@ function calculateSheetProjection({
   });
   const ruleValueWarnings: SheetWarning[] = [];
   const ruleValueInputs = {
+    rageLevels: grants.rageLevels,
     input: effectiveInput,
     permanentAbilities,
     breakdowns,
@@ -4023,6 +4024,21 @@ function readsIncreaseChoice(
   return textChoiceKinds.has(entry.kind);
 }
 
+// These active powers channel from a different resource or have no separate
+// base maximum in the current scopes. Never infer them from a class level.
+// The Necromancy option and its power describe the same restricted channel.
+const otherChannelPowers = new Set([
+  'pf1/tHObxrPeyhimmz9V', // Paladin
+  'pf1/jI66IOBVloeSyeGz', // Power over Undead
+  'pf1/vXvF2dNAdD8B9lDY', // Life mystery
+  'pf1/kQfiQUaq3lp43iND', // Undead Servitude
+  'pf1-content/9Y92w6zlyd4niU19', // Sealord
+  'pf1-content/UPq03zHxeTDxdzWD', // Call Cold
+  'pf1-content/gTMUwVICkk7aWE6N', // Natural Healing
+  'pf1-content/GbPjAvcYIy4BhLtj', // Sacred Cistern
+  'pf1/DedAsizvoKxZAlbH', // Healing Fire
+]);
+
 /**
  * The rule values of one calculation's counting entries (as
  * `sourceCatalogModifiers` reads its entries) and how each amount is
@@ -4032,6 +4048,7 @@ function readsIncreaseChoice(
  * and warns on the entry.
  */
 function ruleValueContext({
+  rageLevels,
   input,
   options,
   permanentAbilities,
@@ -4039,6 +4056,7 @@ function ruleValueContext({
   formulaCache,
   warnings,
 }: {
+  rageLevels: ReturnType<typeof resolveCharacterSheetGrants>['rageLevels'];
   input: CharacterSheetInput;
   options: ResolveOptions;
   /** The permanent projection's abilities; absent in that projection itself. */
@@ -4060,6 +4078,56 @@ function ruleValueContext({
     return [{ entry, catalog, name: catalog.name ?? 'Unnamed entry' }];
   });
   const byEntryId = new Map(counting.map((row) => [row.entry._id, row]));
+  const available = counting.filter(
+    ({ entry }) => !modifierSuppression({ sheetEntryId: entry._id }, options),
+  );
+  // Unarmed strikes belong to Close, Monk and Natural. Later choices
+  // start at +1 when granted. Overlapping groups use the best bonus.
+  const training = 'pf1/RzEzudurxQFirFoF';
+  let unarmedBonus = 0;
+  let dueling = false;
+  for (const { entry, catalog } of available) {
+    if (
+      entry.kind === 'item' &&
+      catalog.ruleIdentity === 'pf1-content/HmiOKJhLVpLqTc9v'
+    )
+      dueling = true;
+    if (
+      entry.kind !== 'classFeature' ||
+      entry.grantKey?.classLevel === undefined ||
+      !(
+        catalog.ruleIdentity === training ||
+        (catalog.detail?.kind === 'classFeature' &&
+          catalog.detail.parentFeature === training)
+      )
+    )
+      continue;
+    const choice = entry.state.choice?.trim().toLowerCase();
+    if (choice !== 'close' && choice !== 'monk' && choice !== 'natural')
+      continue;
+    const levels = Math.min(options.classLevels?.fighter ?? 0, 17);
+    unarmedBonus = Math.max(
+      unarmedBonus,
+      1 + Math.floor((levels - entry.grantKey.classLevel) / 4),
+    );
+  }
+  if (unarmedBonus && dueling) unarmedBonus += 2;
+  const channelAbilities = available.flatMap(({ entry, catalog, name }) => {
+    if (entry.kind !== 'classFeature') return [];
+    const key =
+      catalog.ruleIdentity === 'pf1/ZuFI7iaKeWv3n5pA'
+        ? 'pf1/jI66IOBVloeSyeGz'
+        : catalog.ruleIdentity;
+    return otherChannelPowers.has(key) ? [{ key, name }] : [];
+  });
+  const ragePower = available.find(
+    ({ entry, catalog }) =>
+      catalog.ruleIdentity === 'pf1/HJMvo9iDrDwjLAgM' &&
+      'grantKey' in entry &&
+      entry.grantKey &&
+      byEntryId.get(entry.grantKey.source)?.catalog.ruleIdentity ===
+        'pf1/8aFTPx0YF8gKMOYN',
+  );
   const choiceWarnings = new Map<string, ChoiceWarningRecord>();
   /**
    * rotation-4 R0: an increment counts only for a parent its own class
@@ -4107,11 +4175,17 @@ function ruleValueContext({
     const ruleValue = entry.ruleValues[ruleValueIndex];
     return (
       ruleValue !== undefined &&
-      suppressedBeforeEvaluation(
-        ruleValue,
-        entry.sheetEntryId,
-        optionsFor(ruleValue),
-      )
+      ((ruleValue.kind === 'dailyMaximum' &&
+        ruleValue.joins &&
+        ragePower !== undefined &&
+        byEntryId.get(entry.sheetEntryId)?.catalog.ruleIdentity ===
+          'pf1/HJMvo9iDrDwjLAgM' &&
+        entry.sheetEntryId !== ragePower.entry._id) ||
+        suppressedBeforeEvaluation(
+          ruleValue,
+          entry.sheetEntryId,
+          optionsFor(ruleValue),
+        ))
     );
   }
   function evaluate(
@@ -4121,8 +4195,20 @@ function ruleValueContext({
     const row = byEntryId.get(entry.sheetEntryId);
     const ruleValue = entry.ruleValues[ruleValueIndex];
     if (!row || !ruleValue) return { kind: 'unresolved' };
+    const training =
+      ruleValue.kind === 'dailyMaximumIncrease' && ruleValue.perTrainingBonus;
+    if (training && !unarmedBonus) return { kind: 'suppressed' };
     const { amount } = ruleValue;
-    const evaluationOptions = optionsFor(ruleValue);
+    const evaluationOptions =
+      row === ragePower &&
+      rageLevels &&
+      ruleValue.kind === 'dailyMaximum' &&
+      ruleValue.joins
+        ? {
+            ...perDayOptions,
+            classLevels: { ...perDayOptions.classLevels, ...rageLevels },
+          }
+        : optionsFor(ruleValue);
     if (suppressed(entry, ruleValueIndex)) return { kind: 'suppressed' };
     try {
       const evaluation = evaluateModifier(
@@ -4146,7 +4232,10 @@ function ruleValueContext({
         formulaCache,
       );
       return evaluation.kind === 'counts'
-        ? { kind: 'value', value: evaluation.value }
+        ? {
+            kind: 'value',
+            value: evaluation.value * (training ? unarmedBonus : 1),
+          }
         : { kind: 'suppressed' };
     } catch (error) {
       if (!(error instanceof FormulaError)) throw error;
@@ -4160,6 +4249,7 @@ function ruleValueContext({
     }
   }
   return {
+    channelAbilities,
     activeEntries: counting.flatMap(({ entry, catalog, name }) =>
       catalog.ruleValues?.length
         ? [
