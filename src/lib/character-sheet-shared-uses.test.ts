@@ -17,6 +17,7 @@ const channel = 'classFeat_channelEnergy';
 const fist = 'classFeat_stunningFist';
 const tactics = 'pf1-content/0DhYC502Ty1xs0pQ';
 const kick = 'pf1-content/79sRm1nWZCNIFIaJ';
+const shield = 'pf1-content/ktLQZduCQt7Q9x0j';
 const training = 'pf1/RzEzudurxQFirFoF';
 const gloves = 'pf1-content/HmiOKJhLVpLqTc9v';
 const paladin = 'pf1/tHObxrPeyhimmz9V';
@@ -60,6 +61,7 @@ const catalog: CharacterSheetCatalogEntry[] = [
   maximum(channel, 7, 'uses'),
   { ...maximum(fist, 3, 'uses'), ruleIdentity: 'pf1/2ausI8g6SsmbOpgF' },
   { ...feature(kick), detail: { kind: 'feat' } },
+  { ...feature(shield), detail: { kind: 'feat', repeatable: 'newChoice' } },
   maximum('classFeat_divineAnger', 4),
   boost(rage, 'extraRage'),
   boost(channel, 'extraChannel'),
@@ -301,4 +303,35 @@ test('one owned recipient without a tracked maximum gets only its conditional bo
       training: { amount: 2, group: 'Close', feat: 'Punishing Kick' },
     },
   ]);
+});
+
+test('different shields share one conditional increase while the feat is active', () => {
+  const levels = Array(13).fill('fighter');
+  const feat = 'Greater Shield Specialization';
+  const picks = [
+    chosen(training, '5: Close'),
+    chosen(tactics, '5: Close · ' + feat),
+  ];
+  const shields = ['Heavy shield', 'Light shield'].map(
+    (choice): SheetEntry => ({
+      _id: choice,
+      catalogEntryId: shield,
+      active: true,
+      kind: 'feat',
+      state: { kind: 'feat', choice },
+    }),
+  );
+  const result = sheet([fist, kick], levels, [...picks, ...shields]);
+  expect(result).toMatchObject([
+    { value: 3 },
+    { value: null, training: { amount: 3, group: 'Close', feat } },
+  ]);
+  expect(result[0]).not.toHaveProperty('training');
+  expect(sheet([kick], levels, picks)).toEqual([]);
+  expect(
+    sheet([kick], levels, [
+      ...picks,
+      ...shields.map((entry) => ({ ...entry, active: false })),
+    ]),
+  ).toEqual([]);
 });

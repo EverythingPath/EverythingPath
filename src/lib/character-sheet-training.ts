@@ -8,6 +8,7 @@ const recipients = new Map([
   ['pf1/GsjouI6B8X7BA5wN', 'Stunning Fist'],
   ['pf1-content/1NiYcDLPZqYUT0Jc', 'Elemental Fist'],
   ['pf1-content/79sRm1nWZCNIFIaJ', 'Punishing Kick'],
+  ['pf1-content/ktLQZduCQt7Q9x0j', 'Greater Shield Specialization'],
   ['pf1-content/MBTwGGV4iL6p49Av', 'Touch of Serenity'],
   ['pf1-content/NljMuaHURtGXFsLr', 'Perfect Strike'],
 ]);
