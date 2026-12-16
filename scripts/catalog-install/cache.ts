@@ -71,7 +71,7 @@ async function savePair(pair: ReturnType<typeof paths>, files: ReleaseFiles) {
   await writeAtomic(pair.report, files.report);
 }
 
-async function localPair(path: string) {
+export async function localPair(path: string) {
   if (
     !path.endsWith('.json') ||
     path.endsWith('.scope.json') ||
@@ -165,6 +165,20 @@ async function fromSource(environment: Environment, lock: CatalogLock) {
 
 function missing(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+}
+
+/** Offline inspection must never populate the cache or fall back to a server. */
+export async function inspectCachedPair(
+  environment: Environment,
+  lock: CatalogLock,
+) {
+  const files = await readPair(cachePaths(environment, lock)).catch(
+    (error: unknown) => {
+      if (!missing(error)) throw error;
+      return undefined;
+    },
+  );
+  return files && inspectRelease(files, lock);
 }
 
 export async function fetchCatalog({

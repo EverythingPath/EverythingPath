@@ -83,6 +83,9 @@ revision that uses them. Do not merge either package history into main.
 
 ### PF1 catalog
 
+See [continuous integration](docs/agents/catalog-integration.md) for
+`pnpm catalog:status`, `pnpm engine:adopt` and the private handoff.
+
 The app runs independently of the private `everythingpath-catalog` repository.
 For a local party trial use [the trial guide](docs/owner-trial.md#get-the-catalog).
 The app pins a verified release pair in [catalog.lock.json](catalog.lock.json).

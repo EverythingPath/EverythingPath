@@ -3,6 +3,7 @@
 Own the requested outcome through implementation, verification and fixes. Work directly in the assigned checkout. Choose reversible technical details and existing test interfaces yourself. If a decision needs the owner, finish independent work in scope and explain exactly what remains. Stop at the requested outcome.
 
 - For implementation and review, follow [the project workflow](docs/agents/orchestration.md). The old queue, role briefs and review rounds are historical. Parallel work is opt-in.
+- For a catalog or engine handoff, start with [continuous catalog integration](docs/agents/catalog-integration.md). Check the private batch record and run `pnpm -s catalog:status --catalog "$EP_CATALOG_DIR"` against a trusted checkout before changing pins.
 - Keep local work local. Preserve uncommitted changes, other worktrees and the shared stash. Obtain authorization for publishing, tracker writes, destructive changes, spending and live operations.
 - For PF1 launch work, use [party scope](docs/catalog-import/party-scope.md) and [standing decisions](docs/agents/orchestration/decisions.md). Check a real character through save, edit, reload and level-up. Catalog coverage alone cannot show that a sheet works.
 - For GitHub issues use [the tracker conventions](docs/agents/issue-tracker.md). See [triage labels](docs/agents/triage-labels.md) for triage and [Wayfinder](docs/agents/wayfinder.md) for shared decision maps.

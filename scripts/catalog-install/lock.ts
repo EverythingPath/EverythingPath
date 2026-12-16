@@ -151,3 +151,29 @@ export async function inspectRelease(
     );
   }
 }
+
+/** A comparison artifact can be checked, but can never become an install lock. */
+export async function inspectUpgrade(
+  files: ReleaseFiles,
+  expectedBase: string,
+) {
+  const artifact = await validateCatalogReleaseArtifact(
+    JSON.parse(files.artifact.toString('utf8')),
+  );
+  const { baseRelease, compatibility, releaseNumber, artifactFingerprint } =
+    artifact.manifest;
+  if (
+    baseRelease?.artifactFingerprint !== expectedBase ||
+    releaseNumber <= baseRelease.releaseNumber
+  )
+    throw new CatalogInstallError(
+      'Check the upgrade number and active base fingerprint.',
+    );
+  if (
+    compatibility.schema !== catalogRuntimeCompatibility.schema ||
+    compatibility.calculation !== catalogRuntimeCompatibility.calculation
+  )
+    throw new CatalogInstallError('Rebuild the upgrade for this runtime.');
+  checkScope(artifact, files);
+  return { releaseNumber, artifactFingerprint, baseRelease };
+}

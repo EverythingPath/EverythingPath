@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "engine:adopt": "python3 -B scripts/adopt-engine.py",
+    "catalog:status": "node --import tsx scripts/catalog-install/status.ts",
     "packages:install": "python3 -B scripts/source-packages.py",
     "packages:check": "python3 -B scripts/source-packages.py --check",
     "postinstall": "pnpm -s packages:install",

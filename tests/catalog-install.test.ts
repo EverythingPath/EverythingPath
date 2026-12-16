@@ -6,11 +6,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   checkSavedCatalog,
   fetchCatalog,
+  inspectCachedPair,
   installDiagnostic,
+  localPair,
   stageCatalog,
   updateCatalog,
 } from '../scripts/catalog-install/cache';
-import { readCatalogLock } from '../scripts/catalog-install/lock';
+import {
+  inspectUpgrade,
+  readCatalogLock,
+} from '../scripts/catalog-install/lock';
 import { catalogRuntimeCompatibility } from '../src/lib/catalog/runtime-compatibility';
 import {
   releaseByteCount,
@@ -289,4 +294,45 @@ it('uses only the configured HTTPS host for a private download and rejects redir
   expect(installDiagnostic(new Error('private data'))).not.toContain(
     'private data',
   );
+});
+
+it('inspects an upgrade against its base without accepting it as a fresh install', async () => {
+  const { artifact, report, reportPath } = await fixture({ comparison: true });
+  const files = await localPair(options().path);
+  const base = '1'.repeat(64);
+  expect(await inspectUpgrade(files, base)).toMatchObject({
+    releaseNumber: 7,
+    artifactFingerprint: artifact.manifest.artifactFingerprint,
+  });
+  await expect(inspectUpgrade(files, '2'.repeat(64))).rejects.toThrow('base');
+  await expect(updateCatalog(options())).rejects.toThrow('standalone release');
+  await writeFile(
+    reportPath,
+    JSON.stringify({ ...report, rows: [{ subject: 'mismatch' }] }),
+  );
+  await expect(
+    inspectUpgrade(await localPair(options().path), base),
+  ).rejects.toThrow('does not match');
+});
+
+it('inspects only the offline bytes, leaving a missing cache untouched', async () => {
+  await fixture();
+  const lock = await updateCatalog(options());
+  expect((await inspectCachedPair(options().environment, lock))?.lock).toEqual(
+    lock,
+  );
+  const empty = join(root, 'empty');
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  expect(
+    await inspectCachedPair(
+      { EP_CATALOG_CACHE: empty, EP_CATALOG_SOURCE: 'https://example.invalid' },
+      lock,
+    ),
+  ).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(readFile(empty)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(
+    inspectUpgrade(await localPair(options().path), '1'.repeat(64)),
+  ).rejects.toThrow('base');
 });

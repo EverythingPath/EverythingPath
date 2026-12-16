@@ -25,6 +25,8 @@ Review the completed diff against the outcome and [engineering standards](../sta
 
 Report the observed result, checks, relevant assumptions and remaining blockers. When interrupted, leave one short restart note with the current revision, unfinished work and next check. Stop when the requested work is verified or all remaining work needs an outside decision or access. Publication, a new ticket and production activation are separate actions.
 
+For ongoing private catalog work, follow [continuous catalog integration](catalog-integration.md) for handoffs, engine adoption and candidate checks.
+
 ## Optional coordination
 
 When explicitly requested, split independent outcomes with disjoint edits. Keep shared changes together. Use [runtime guidance](../../.agents/skills/orchestrate-spec/RUNTIMES.md) for delegated work. One owner integrates and verifies the result. A review request alone does not start a team.
