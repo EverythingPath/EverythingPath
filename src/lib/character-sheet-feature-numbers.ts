@@ -306,7 +306,14 @@ export const dailyMaximumSchema = z.strictObject({
     .strictObject({
       key: z.enum(['extraRage', 'extraChannel']),
       amount: z.number(),
-      targets: z.array(z.strictObject({ key: z.string(), name: z.string() })),
+      targets: z.array(
+        z.strictObject({
+          key: z.string(),
+          name: z.string(),
+          /** Complete channels if the entire allowance goes to this ability. */
+          limit: z.number().optional(),
+        }),
+      ),
     })
     .optional(),
   /** The maximum's entry, then each increase that adds to it. */
@@ -834,6 +841,27 @@ function addSharedAllowance(host: DailyMaximum, allowance: DailyMaximum) {
   if (allowance.pool) host.pool = allowance.pool;
 }
 
+// Two restricted Lay on Hands uses pay for one channel. Only a negative
+// unrestricted sum reduces the extra pairs. An odd positive sum still adds
+// exactly one pair per extra channel, without consuming ordinary healing.
+function applyPaladinLimit(
+  pool: NonNullable<DailyMaximum['pool']>,
+  hosts: DailyMaximum[],
+) {
+  const paladin = pool.targets.find(
+    ({ key }) => key === 'pf1/tHObxrPeyhimmz9V',
+  );
+  if (!paladin) return;
+  const hands = hosts.find(
+    (row) => row.key === 'classFeat_layOnHands' && row.unit === 'uses',
+  );
+  const raw = hands?.floor?.sum;
+  if (raw === undefined) return;
+  paladin.limit = Math.floor(Math.max(0, raw + 2 * pool.amount) / 2);
+  // Other abilities can still receive the full shared allowance.
+  if (pool.targets.length === 1) pool.amount = paladin.limit;
+}
+
 // One allowance per feat, divided at play time. Count destinations only
 // after suppression and joining. Never duplicate a bonus across two hosts.
 function applySharedUses(
@@ -865,6 +893,10 @@ function applySharedUses(
       ...(amount !== null && { pool: { key, amount, targets } }),
       ...(notCounted.length && { notCounted }),
     };
+    if (allowance.pool?.key === 'extraChannel') {
+      applyPaladinLimit(allowance.pool, hosts);
+      allowance.value = allowance.pool.amount;
+    }
     if (host) addSharedAllowance(host, allowance);
     else rows.push(allowance);
   }

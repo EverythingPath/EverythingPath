@@ -159,6 +159,36 @@ test('two channels share one nonstacking increase, restricted uses never raise h
   ]);
   expect(sheet(['extraChannel'])).toEqual([]);
 });
+test.each([
+  [-3, 0],
+  [-2, 1],
+  [-1, 1],
+  [0, 2],
+  [1, 2],
+  [6, 2],
+])('Paladin adds four before flooring raw Lay on Hands %i', (raw, expected) => {
+  const hands = 'classFeat_layOnHands';
+  const definitions = [...catalog, maximum(hands, raw, 'uses')];
+  for (const mixed of [false, true]) {
+    const keys = [paladin, hands, 'extraChannel', 'extraChannel'];
+    if (mixed) keys.push(channel);
+    const { dailyMaxima } = calculateCharacterSheet(
+      classLevelSheet([], keys.map(row), definitions),
+    );
+    expect(dailyMaxima.find((m) => m.key === hands)?.value).toBe(
+      Math.max(0, raw),
+    );
+    const extra = dailyMaxima.find((m) => m.key === 'extraChannel');
+    expect(extra?.value).toBe(mixed ? 2 : expected);
+    expect(extra?.pool?.amount).toBe(mixed ? 2 : expected);
+    if (expected < 2)
+      expect(extra?.pool?.targets).toContainEqual({
+        key: paladin,
+        name: paladin,
+        limit: expected,
+      });
+  }
+});
 test('Rage only joins when granted and a domain alone gives its own rounds', () => {
   const levels = Array(8).fill(cleric);
   expect(sheet([rage, domain], levels)).toMatchObject([{ value: 20 }]);
