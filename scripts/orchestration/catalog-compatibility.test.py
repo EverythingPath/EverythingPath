@@ -3,9 +3,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1]/'catalog-compatibility.py'
@@ -58,14 +60,36 @@ elif args[1] == 'typecheck':
     assert Path('node_modules').is_dir()
     if Path('mode').read_text() == 'noop':
         sys.exit(0)
-    if Path('mode').read_text() == 'type-error':
-        print('private-value error TS2554: private-value')
+    mode = Path('mode').read_text()
+    app = json.loads(Path('inputs.lock.json').read_text())['application']
+    if mode in ('type-error', 'different-error') or (mode == 'candidate-error' and app['tree'] == 'b'*64):
+        detail = app['commit'] if mode == 'different-error' else 'private-value'
+        print(f'{Path.cwd()}/private-value(1,2): error TS2554: {detail}')
         sys.exit(2)
     Path('checked').touch()
     print(*[str(p.resolve()) for p in Path('tests').rglob('*.test.ts')], sep='\\n')
 elif args[1] == 'test':
     assert Path('checked').exists()
     mode = Path('mode').read_text()
+    if mode == 'worker':
+        # A launcher can exit on TERM while a worker keeps writing without shared pipes.
+        subprocess.run([sys.executable, '-c', '''
+import signal, sys, time
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+marker = Path(sys.argv[1])
+snapshot = Path.cwd()
+for i in range(500):
+    if not marker.parent.exists():
+        break
+    with marker.open('a') as f:
+        f.write('x')
+    if snapshot.exists():
+        Path('worker-output').write_text(str(i))
+    time.sleep(0.02)
+''', Path(__file__).parent/'heartbeat'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        sys.exit(1)
     status = 'pending' if mode == 'skip' else 'passed'
     suites = [dict(name=str(Path(p).resolve()), status='passed', assertionResults=[dict(status=status)])
               for p in args if p.endswith('.test.ts')]
@@ -138,6 +162,7 @@ class Compatibility(unittest.TestCase):
         self.assertEqual(list(self.scratch.iterdir()), [])
         self.assertEqual(before, [state(repo) for repo in (self.app, self.catalog)])
         self.assertNotIn('private-value', result.stdout+result.stderr)
+        self.assertNotIn(str(self.app.parent), result.stdout+result.stderr)
         self.assertEqual(result.returncode, int(bool(failure)), result.stdout+result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report.get('stage'), failure)
@@ -182,6 +207,86 @@ class Compatibility(unittest.TestCase):
         (self.catalog/'receipt').symlink_to(self.app/'export')
         commit(self.catalog)
         self.invoke(failure='snapshot')
+
+    def test_compare_forces_pinned_base_on_exact_reader(self):
+        (self.catalog/'mode').write_text('type-error')
+        reader = commit(self.catalog)
+        (self.catalog/'mode').write_text('ok')
+        commit(self.catalog)
+        (self.app/'export').write_text('a'*64)
+        (self.app/'notes').touch()
+        commit(self.app)
+        args = ('--catalog-revision', reader, '--force')
+        candidate = self.invoke(*args, failure='typecheck')
+        report = self.invoke(*args, '--compare-base', self.pinned, failure='typecheck')
+        comparison = report.pop('comparison')
+        self.assertEqual(report, candidate)
+        self.assertEqual(comparison, dict(commit=self.pinned, result='failed', stage='typecheck',
+                                          diagnostics=['TS2554'], sameExport=True, assessment='preexisting'))
+
+    def test_compare_distinguishes_passing_and_missing_base(self):
+        (self.catalog/'mode').write_text('candidate-error')
+        commit(self.catalog)
+        comparison = self.invoke('--compare-base', self.pinned, failure='typecheck')['comparison']
+        self.assertEqual(comparison['assessment'], 'base-compatible')
+        self.assertEqual(comparison['result'], 'compatible')
+        comparison = self.invoke('--compare-base', 'f'*40, failure='typecheck')['comparison']
+        self.assertEqual(comparison['assessment'], 'inconclusive')
+        self.assertEqual(comparison['stage'], 'checkout')
+
+    def test_matching_codes_require_matching_export_and_output(self):
+        for mode, same_export in [('type-error', False), ('different-error', True)]:
+            with self.subTest(mode=mode):
+                if same_export:
+                    (self.app/'export').write_text('a'*64)
+                    (self.app/'notes').touch()
+                    commit(self.app)
+                (self.catalog/'mode').write_text(mode)
+                commit(self.catalog)
+                report = self.invoke('--force', '--compare-base', self.pinned, failure='typecheck')
+                self.assertEqual(report['comparison']['assessment'], 'inconclusive')
+                self.assertEqual(report['comparison']['sameExport'], same_export)
+                self.assertEqual(report['comparison']['diagnostics'], report['diagnostics'])
+
+    def test_compare_only_on_reader_diagnostics(self):
+        self.assertNotIn('comparison', self.invoke('--compare-base', self.pinned))
+        self.assertNotIn('comparison', self.invoke('--revision', self.pinned, '--compare-base', self.pinned))
+        (self.catalog/'mode').write_text('noop')
+        commit(self.catalog)
+        self.assertNotIn('comparison', self.invoke('--compare-base', self.pinned, failure='typecheck'))
+        result = subprocess.run([sys.executable, '-I', '-B', self.app/'scripts'/SCRIPT.name,
+                                 '--compare-base', 'HEAD'], env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX process groups')
+    def test_interrupt_stops_writing_worker_before_cleanup(self):
+        (self.catalog/'mode').write_text('worker')
+        commit(self.catalog)
+        marker = self.app.parent/'heartbeat'
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(sig=sig):
+                marker.unlink(missing_ok=True)
+                with subprocess.Popen([sys.executable, '-I', '-B', self.app/'scripts'/SCRIPT.name], env=self.env,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+                    try:
+                        deadline = time.monotonic() + 10
+                        while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
+                            time.sleep(0.02)
+                        self.assertTrue(marker.exists())
+                        proc.send_signal(sig)
+                        stdout, stderr = proc.communicate(timeout=5)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(stderr, '')
+                report = json.loads(stdout)
+                self.assertEqual(report['stage'], 'tests')
+                self.assertNotIn('comparison', report)
+                self.assertEqual(list(self.scratch.iterdir()), [])
+                writes = marker.read_bytes()
+                time.sleep(0.2)
+                self.assertEqual(marker.read_bytes(), writes)
 
 
 if __name__ == '__main__':

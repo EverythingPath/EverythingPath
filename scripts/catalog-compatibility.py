@@ -18,11 +18,38 @@ REQUIRED = {
     'tests/catalog/released-feats-348.integration.test.ts',
     'tests/catalog/released-spells-516.integration.test.ts',
 }
+cancelled = False
+
+
+def cancel(signum, frame):
+    # Don't raise between spawning and recording a child, or during directory removal.
+    global cancelled
+    cancelled = True
 
 
 def run(root, *args, codes=(0,)):
-    result = subprocess.run(args, cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
-                            text=True, errors='replace')
+    if cancelled:
+        raise KeyboardInterrupt
+    with subprocess.Popen(args, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, errors='replace',
+                          start_new_session=os.name == 'posix') as child:
+        while not cancelled:
+            try:
+                stdout, stderr = child.communicate(timeout=0.25)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if cancelled:
+            # A pnpm launcher may exit ahead of workers that still write to the snapshot.
+            if os.name == 'posix':
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                child.kill()
+            raise KeyboardInterrupt
+        result = subprocess.CompletedProcess(args, child.returncode, stdout, stderr)
     if result.returncode not in codes:
         raise subprocess.CalledProcessError(result.returncode, args, result.stdout, result.stderr)
     return result
@@ -136,10 +163,10 @@ def check_tests(catalog, report):
     report['tests'] = sum(len(s['assertionResults']) for s in suites)
 
 
-def check(args, tmp, source, report):
+def check(tmp, source, report, app_revision, catalog_revision, force):
     app, catalog = tmp/'app', tmp/'catalog'
-    report['app'] = revision(ROOT, args.revision)
-    report['catalog'] = revision(source, args.catalog_revision)
+    report['app'] = revision(ROOT, app_revision)
+    report['catalog'] = revision(source, catalog_revision)
     commit = report['app']['commit']
     report['stage'] = 'snapshot'
     borrow_objects(source, catalog)
@@ -154,7 +181,7 @@ def check(args, tmp, source, report):
     report['pinned'] = exports['pinned']
     report['candidate'] = exports['candidate']
     report['changed'] = exports['pinned']['tree'] != exports['candidate']['tree']
-    if not report['changed'] and not args.force:
+    if not report['changed'] and not force:
         return 'unchanged'
 
     report['stage'] = 'snapshot'
@@ -215,6 +242,48 @@ HINTS = {
 }
 
 
+def validate(catalog, scratch, app_revision, catalog_revision, force):
+    report = {'stage': 'checkout', 'qualification': 'not checked'}
+    evidence = None
+    try:
+        source = Path(catalog).resolve(strict=True)
+        scratch = Path(scratch).resolve(strict=True)
+        if any(scratch.is_relative_to(repo) for repo in (source, ROOT)):
+            raise ValueError
+        with tempfile.TemporaryDirectory(dir=scratch, prefix='catalog-compatibility-') as name:
+            tmp = Path(name)
+            isolate(tmp, source)
+            result = check(tmp, source, report, app_revision, catalog_revision, force)
+            report['stage'] = 'cleanup'
+        if cancelled:
+            raise KeyboardInterrupt
+        del report['stage']
+        report['result'] = result
+    except (Exception, KeyboardInterrupt) as error:
+        # Child output can contain private paths, URLs, source text and fixture contents.
+        report.update(result='failed', hint=HINTS[report['stage']])
+        if report['stage'] == 'typecheck' and isinstance(error, subprocess.CalledProcessError):
+            report['diagnostics'] = sorted(set(re.findall(r'error (TS\d+):', error.output + error.stderr)))
+            if report['diagnostics'] and error.returncode in (1, 2):
+                # Compare complete compiler output privately, including locations and continuations.
+                evidence = (error.returncode, error.output.replace(name, '<tmp>'),
+                            error.stderr.replace(name, '<tmp>'))
+    return report, evidence
+
+
+def compare(catalog, scratch, commit, candidate, evidence):
+    baseline, other = validate(catalog, scratch, commit, candidate['catalog']['commit'], force=True)
+    comparison = {key: baseline[key] for key in ('result', 'stage', 'diagnostics') if key in baseline}
+    comparison.update(commit=commit, assessment='inconclusive')
+    if 'candidate' in baseline:
+        comparison['sameExport'] = baseline['candidate']['tree'] == candidate['candidate']['tree']
+    if baseline['result'] == 'compatible':
+        comparison['assessment'] = 'base-compatible'
+    elif comparison.get('sameExport') and other == evidence:
+        comparison['assessment'] = 'preexisting'
+    return comparison
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--catalog', default=os.getenv('EP_CATALOG_DIR'),
@@ -222,35 +291,23 @@ def main():
     parser.add_argument('--revision', default='HEAD', help='full app commit SHA (default HEAD)')
     parser.add_argument('--catalog-revision', default='HEAD', help='full catalog commit SHA (default HEAD)')
     parser.add_argument('--force', action='store_true', help='validate even if both exports match')
+    parser.add_argument('--compare-base', help='on compiler diagnostics, also validate this full app commit SHA')
     args = parser.parse_args()
     if not args.catalog:
         parser.error('Supply --catalog or EP_CATALOG_DIR for a trusted private checkout.')
+    if args.compare_base is not None and not re.fullmatch(SHA, args.compare_base):
+        parser.error('--compare-base requires a full lowercase app commit SHA.')
     if any(os.getenv(k) for k in ('GITHUB_ACTIONS', 'GITLAB_CI', 'NETLIFY', 'VERCEL', 'CI_PULL_REQUEST')):
         parser.error('Run only on trusted local revisions outside hosted CI.')
-    report = {'stage': 'checkout', 'qualification': 'not checked'}
-    try:
-        source = Path(args.catalog).resolve(strict=True)
-        base = Path(os.getenv('TMPDIR') or '/tmp').resolve(strict=True)
-        if any(base.is_relative_to(repo) for repo in (source, ROOT)):
-            raise ValueError
-        with tempfile.TemporaryDirectory(dir=base, prefix='catalog-compatibility-') as name:
-            tmp = Path(name)
-            isolate(tmp, source)
-            result = check(args, tmp, source, report)
-            report['stage'] = 'cleanup'
-        del report['stage']
-        report['result'] = result
-        code = 0
-    except (Exception, KeyboardInterrupt) as error:
-        # Child output can contain private paths, URLs, source text and fixture contents.
-        report.update(result='failed', hint=HINTS[report['stage']])
-        code = 1
-        if report['stage'] == 'typecheck' and isinstance(error, subprocess.CalledProcessError):
-            report['diagnostics'] = sorted(set(re.findall(r'error (TS\d+):', error.output + error.stderr)))
+    scratch = os.getenv('TMPDIR') or '/tmp'
+    report, evidence = validate(args.catalog, scratch, args.revision, args.catalog_revision, args.force)
+    if args.compare_base and evidence and not cancelled:
+        report['comparison'] = compare(args.catalog, scratch, args.compare_base, report, evidence)
     print(json.dumps(report, sort_keys=True))
-    return code
+    return int(report['result'] == 'failed')
 
 
 if __name__ == '__main__':
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
     sys.exit(main())

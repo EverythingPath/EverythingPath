@@ -6,6 +6,7 @@ catalog. For example, from the app root run
 ```sh
 pnpm -s catalog:compatibility --catalog "$EP_CATALOG_DIR"
 pnpm -s catalog:compatibility --revision "$APP_SHA" --catalog-revision "$CATALOG_SHA" --force
+pnpm -s catalog:compatibility --compare-base "$BASE_SHA" --force
 ```
 
 - `--catalog` names the trusted private checkout root. It defaults to
@@ -17,6 +18,11 @@ pnpm -s catalog:compatibility --revision "$APP_SHA" --catalog-revision "$CATALOG
   report includes both heads and dirty flags. Commit work before testing it.
 - `--force` runs the checks even when the exports match. To establish a
   baseline, pass the reported `pinned.commit` as `--revision` with `--force`.
+- `--compare-base` takes a trusted full lowercase app commit SHA. Only a
+  candidate typecheck that exits 1 or 2 with TypeScript diagnostics triggers
+  the extra run. It uses a fresh snapshot of the same catalog commit and
+  forces validation of the base even when its export matches the pin. Add
+  `--force` to validate an unchanged candidate too.
 - Use Node 22, Python 3.10+, Git and the pinned pnpm with a prepared local
   store. Changed and forced checks use a frozen offline install with lifecycle
   scripts disabled. Missing packages or Git objects stop the check.
@@ -31,6 +37,8 @@ Set a unique `TMPDIR` under `~/repos/everythingpath/.ep-tmp`. Acquire a curator
 slot and run the entire command through `"$EP_ORCH/capped.sh"` once. When a
 trusted caller already holds the slot and reservation, invoke the command
 directly in that scope. It runs each step serially and acquires no locks.
+On POSIX, SIGTERM or SIGINT to the Python command stops its active subprocess
+group, including Vitest workers, before removing its temporary snapshot.
 
 ## Interpret the result
 
@@ -59,6 +67,19 @@ CLI preview and saved feat and spell preview tests. Vitest runs those checks and
 all tracked catalog integration test files. Missing coverage, skipped cases,
 unknown failures and changed inputs fail closed. TypeScript failures include
 diagnostic codes. Child output stays private.
+
+When a base ran, `comparison` gives its commit, result, failure stage and
+diagnostic codes where available. `sameExport` compares the two inspected
+app trees. The top-level failure and exit 1 always stand.
+
+- `preexisting` means the same export failed on the base with the same
+  compiler exit code and complete output after replacing the temporary
+  directory name. The command compares that output in memory only.
+- `base-compatible` means the base passed the full check. Investigate what
+  changed in the candidate.
+- `inconclusive` covers all other base failures, including unavailable
+  prerequisites, different exports or differences in the compiler output.
+  Matching stages or diagnostic codes alone cannot establish a common cause.
 
 A pass gives no release qualification. Use [continuous catalog integration](catalog-integration.md)
 for proof updates, a separate pin adoption, qualification and trials. No release
