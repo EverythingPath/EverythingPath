@@ -4,14 +4,91 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+# Never put a push and a PR in the same cancellation group. Rerunning
+# an older commit must also leave the current PR's verification alone.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
 jobs:
   checks:
+    # A lightweight push must never report success under the PR's required name.
+    name: >-
+      ${{ github.event_name == 'push' && github.ref_type == 'branch' && !github.ref_protected &&
+          github.ref_name != 'main' && !startsWith(github.ref_name, 'gate/') && !startsWith(github.ref_name, 'wip/') &&
+          'branch checks' || 'checks' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Look for active verification of this push
+        id: route
+        if: github.event_name == 'push'
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json, os, subprocess
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          ref = os.environ['GITHUB_REF']
+          branch = ref.removeprefix('refs/heads/')
+          sha = os.environ['GITHUB_SHA']
+
+          def get(path, *filters):
+              args = ['gh', 'api', '--method', 'GET', f'repos/{repo}/{path}']
+              for field in filters:
+                  args.extend(['--raw-field', field])
+              return json.loads(subprocess.check_output(args, timeout=10, stderr=subprocess.DEVNULL))
+
+          def covered():
+              if (not ref.startswith('refs/heads/') or branch.lower() == 'main'
+                      or branch.lower().startswith(('gate/', 'wip/'))
+                      or os.getenv('GITHUB_REF_PROTECTED', '').lower() != 'false' or os.getenv('GITHUB_RUN_ATTEMPT') != '1'):
+                  return False
+              prs = get('pulls', 'state=open', f'head={repo.split("/")[0]}:{branch}')
+              if len(prs) != 1:
+                  return False
+              pr = prs[0]
+              head = pr['head']
+              if (not isinstance(pr['number'], int) or not pr['base']['sha']
+                      or pr['state'] != 'open' or head['repo']['full_name'] != repo
+                      or head['ref'] != branch or head['sha'] != sha):
+                  return False
+              # An open PR alone is insufficient, e.g. when a merge conflicts.
+              for workflow in ('ci.yaml', 'rules-coverage.yml'):
+                  runs = get(f'actions/workflows/{workflow}/runs', 'event=pull_request', f'head_sha={sha}')
+                  if not any(
+                      run['event'] == 'pull_request' and run['head_repository']['full_name'] == repo
+                      and run['head_branch'] == branch and run['head_sha'] == sha
+                      and run['status'] in ('queued', 'in_progress') and run['conclusion'] is None
+                      and any(p['number'] == pr['number'] and p['base']['sha'] == pr['base']['sha']
+                              for p in run['pull_requests'])
+                      for run in runs['workflow_runs']
+                  ):
+                      return False
+              return True
+
+          try:
+              duplicate = covered()
+          except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+              print('PR lookup unavailable. Running full push verification.')
+              duplicate = False
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              if duplicate:
+                  print('Both PR workflows are active. Keeping push artifact checks.')
+                  print('duplicate=true', file=output)
+              if ref == 'refs/heads/main':
+                  print('main=true', file=output)
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -31,12 +108,15 @@ jobs:
           TMPDIR="$RUNNER_TEMP/everythingpath-artifacts" node --test scripts/check-artifacts.test.mjs
 
       - name: Install dependencies
+        if: steps.route.outputs.duplicate != 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Verify committed Convex generated files
+        if: steps.route.outputs.duplicate != 'true'
         run: pnpm check:convex-generated
 
       - name: Verify the calculator and migration boundary
+        if: steps.route.outputs.duplicate != 'true'
         run: |
           pnpm -s packages:check
           pnpm -s catalog:pin
@@ -44,25 +124,29 @@ jobs:
           pnpm -s test:workflow
 
       - name: Typecheck
+        if: steps.route.outputs.duplicate != 'true'
         run: pnpm typecheck
 
       - name: Lint
+        if: steps.route.outputs.duplicate != 'true'
         run: pnpm lint
 
       - name: Install Chromium for geometry support tests
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        if: github.event_name == 'push' && steps.route.outputs.main != 'true' && steps.route.outputs.duplicate != 'true'
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
       # On PRs and main the catalog check runs the same complete suite and
       # consumes its fresh JSON report. Keep full coverage on other pushes.
       - name: Test
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        if: github.event_name == 'push' && steps.route.outputs.main != 'true' && steps.route.outputs.duplicate != 'true'
         run: pnpm test
 
       - name: Test the deployment boundary
+        if: steps.route.outputs.duplicate != 'true'
         run: pnpm test:build
 
       - name: Build web application without backend credentials
+        if: steps.route.outputs.duplicate != 'true'
         run: |
           pnpm build
           test -s public/build-identity.json

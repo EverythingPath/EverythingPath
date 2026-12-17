@@ -14,24 +14,30 @@ to the application checkout. Read the catalog's `AGENTS.md` and
 for a calculator change. In an older worktree, check the repository's main
 branch for updated guidance without switching a checkout under review.
 
-On the shared host read the relevant record in
-`${EP_ORCH:-$HOME/repos/everythingpath/ep-orch}/continuous-catalog/`.
-Use one private Markdown file per capability. Elsewhere, use the agreed
-private batch directory. Compare revisions using the inspection command below.
+On the shared host read `README.md` for current routing and the relevant record
+in `${EP_ORCH:-$HOME/repos/everythingpath/ep-orch}/continuous-catalog/`.
+Use one entry per capability in the existing private Markdown report.
+Elsewhere, use the agreed private batch directory. Compare revisions using
+the inspection command below.
 An active authoring checkout can be dirty or pinned to an earlier contract.
 Verify that pin in a clean checkout before diagnosing a rules failure.
 
 ## Handoff
 
-Use one private batch entry per missing capability. Keep a stable key, affected
-record IDs, failing example, expected result and the exact revisions tested.
-Start with incorrect live results, then the most blocked records. Confirm source
-configuration and existing representations before starting engine work.
+Keep a stable key, affected record IDs, failing example, expected result and
+the exact revisions tested. Start with incorrect live results, then the most
+blocked records. Confirm source configuration and existing representations
+before starting engine work.
 Leave licensing questions with curation. With tracker authorization, mirror
 a sanitized example in one GitHub issue. Add one comment when a revision is
 available and close after the affected sheet passes.
 
-When coordination is authorized, queue a T3 message to the other owner after
+For new calculations and consequential or ambiguous mechanics, use the
+[behavior specification](behavior-spec.md) in that entry. Resolve disputed
+expectations with the owner before implementing the disputed behavior.
+Keep ordinary content on the existing curation path.
+
+When coordination is authorized, follow the private routing guide after
 recording new evidence. Include the key, revision, private report reference and
 next check. On restart or after a batch, read the latest record. Ignore repeated
 or superseded revisions. Record failed delivery for retry. A GitHub label alone
@@ -56,13 +62,27 @@ listed under `unknown`. Do not infer qualification or a passing journey from
 an empty issue list. Use `--contract` to identify the expected missing compatible
 lock during candidate assembly. It still reports a nonzero exit until resolved.
 
+For quick feedback on a proposed change, run
+`pnpm -s catalog:compatibility --catalog "$EP_CATALOG_DIR"` from the app.
+[Local verification](local-verification.md) runs this automatically when the
+trusted checkout is configured. Follow the [compatibility guide](catalog-compatibility.md)
+for the next checks. An unchanged export, a reused focused result or a missing
+environment cannot qualify a release.
+
 ## Engineering checks
 
-Write the failing example first. Exercise boundaries and removal in engine tests,
-the saved shape with a synthetic definition in the app, and affected records
-in a disposable catalog checkout. Skip unaffected layers. Recheck old rows and
+Reproduce the defect in a failing test, then verify the fix and counterexamples.
+Exercise boundaries and removal in engine tests, the saved shape with a
+synthetic definition in the app, and affected records in a disposable catalog
+checkout. Skip unaffected layers. Recheck old rows and
 plan migrations before changing stored shapes. Use a fresh checkout for each
 new engine pin. Keep ongoing reviews frozen.
+
+In an authorized isolated app, exercise the affected real Character Sheets.
+Save, reload, edit, remove or replace the choice and level up, saving and
+reloading after each change. Check displayed and persisted results, including
+unaffected choices and spending. Return exact revisions, commands, results, private
+evidence and any untested steps in the same entry for curation to retest.
 
 ```sh
 # Start from committed app code. The target directory must not exist.
