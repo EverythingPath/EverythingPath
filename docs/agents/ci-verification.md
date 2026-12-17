@@ -2,6 +2,8 @@
 
 [CI](../../.github/workflows/ci.yaml) listens for every push and pull request. [Rules coverage](../../.github/workflows/rules-coverage.yml) listens for pull requests to any base and pushes to `main`. Both check out the event revision with full history.
 
+The [Main verification ruleset](https://github.com/EverythingPath/EverythingPath/rules/29783359) requires `checks`, `catalog` and `E2E required` from GitHub Actions on `main`. Keep all three required. The full PR suite runs in `catalog`. When renaming a job, update the ruleset and verify the replacement on a PR before removing the old check.
+
 | Event | CI | Full suite | Browser verification |
 | --- | --- | --- | --- |
 | Same-repository or fork PR opened, synchronized or reopened | `checks` on GitHub's proposed merge | `catalog` runs `pnpm -s rules:check` | On PRs to `main`, the existing owner and origin checks apply |

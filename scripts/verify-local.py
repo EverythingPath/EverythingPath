@@ -32,6 +32,10 @@ def say(message):
 def app_environment():
     env = os.environ.copy()
     env.pop('EP_CATALOG_DIR', None)
+    # Keep agent session handles out of both the tests and their cache key.
+    for name in ('CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET',
+                 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_TASK_LIST_ID', 'CLAUDE_PID'):
+        env.pop(name, None)
     if env.get('npm_lifecycle_event') == 'verify:local':
         # pnpm includes wrapper arguments like --force and --require-catalog
         # here. Child scripts get their own command. We key on that below.

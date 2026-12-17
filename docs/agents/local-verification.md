@@ -67,12 +67,20 @@ contents (including locks and local environment files), comparison commit,
 selector, test command, mode and expected files, installed dependency contents
 and links, system, runtime binaries and environment. It normalizes checkout
 paths and excludes transient session identifiers and scratch directory names.
+Claude session IDs, task list IDs, messaging credentials, sockets and process
+IDs are removed from the selector and test environment before hashing.
 The verifier drops pnpm's copy of its own command line so a fresh
 `--force` pass can be reused without that flag.
 Vite output caches and pnpm install timestamps are excluded. Input changes
 during a run invalidate the result. A missing or modified engine or a
 modified installed host tool stops the command. Check the engine with
 `pnpm -s packages:check` or both packages with `pnpm -s packages:check --host`.
+
+The verifier checks ignored inputs under `src`, `convex`, `scripts`, `tests`
+and `e2e`. It also hashes root `.env*` files and installed dependencies.
+Other ignored files outside these directories and machine settings such as
+`~/.npmrc` can change without invalidating a pass. If your tests depend on
+them, run `pnpm -s verify:local --base main --full --force` each time.
 
 The private directory `${XDG_CACHE_HOME:-$HOME/.cache}/everythingpath-verify-local`
 holds at most 256 digest slots. A collision replaces an older entry. Each slot

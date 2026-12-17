@@ -32,6 +32,7 @@ if command == 'test:affected':
 if command == 'catalog:compatibility':
     sys.exit(options.get('catalog', 0))
 assert command == 'test'
+assert 'CLAUDE_CODE_MESSAGING_TOKEN' not in os.environ
 if options.get('change_test'):
     Path(options['change_test']).write_text('changed')
 report = next(a.split('=', 1)[1] for a in args if a.startswith('--outputFile.json='))
@@ -160,6 +161,18 @@ class LocalVerification(unittest.TestCase):
         self.env['npm_lifecycle_script'] = wrapper+' --require-catalog'
         self.assertIn('reused', self.verify('--require-catalog'))
         self.assertEqual(self.calls[-1][1], 'catalog:compatibility')
+
+    def test_claude_sessions_share_only_identical_test_inputs(self):
+        variables = ('CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET',
+                     'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_TASK_LIST_ID', 'CLAUDE_PID')
+        self.env.update(dict.fromkeys(variables, 'first-session'))
+        self.verify()
+        self.env.update(dict.fromkeys(variables, 'second-session'))
+        self.assertIn('reused', self.verify())
+        self.assertEqual([cmd[1] for cmd in self.calls], ['test:affected', 'catalog:compatibility'])
+        self.env['CLAUDE_TEST_INPUT'] = 'different'
+        self.verify()
+        self.assertTrue(self.tests)
 
     def test_dirty_and_installed_inputs(self):
         self.verify()
