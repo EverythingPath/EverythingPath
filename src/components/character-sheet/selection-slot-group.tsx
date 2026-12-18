@@ -56,6 +56,7 @@ function SlotCount({ slot }: { slot: SelectionSlotView }) {
       >
         {slot.used}/{slot.count}
       </span>
+      {slot.remaining > 0 && <span>{slot.remaining} open</span>}
       {slot.remaining < 0 ? (
         <span className="text-amber-300">{-slot.remaining} over</span>
       ) : null}

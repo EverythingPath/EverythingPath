@@ -176,20 +176,28 @@ function SkillRow({
 }) {
   return (
     <tr
+      role="row"
       hidden={hidden}
       data-skill={skill.key}
-      className="border-foreground/10 border-b align-middle max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_3.25rem_4rem] max-sm:items-center max-sm:py-1"
+      className="border-foreground/10 border-b align-middle max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_3.25rem_4rem] max-sm:grid-rows-[auto_auto_auto] max-sm:items-center max-sm:py-1"
     >
       <th
+        role="rowheader"
         scope="row"
         className={cn(
           tableCellClass,
-          'py-1.5 text-left text-sm font-normal wrap-anywhere',
+          'py-1.5 text-left text-sm font-normal wrap-anywhere max-sm:col-start-1 max-sm:row-start-1',
         )}
       >
         <SkillName skill={skill} />
       </th>
-      <td className={cn(tableCellClass, 'text-center')}>
+      <td
+        role="cell"
+        className={cn(
+          tableCellClass,
+          'text-center max-sm:col-start-2 max-sm:row-start-1',
+        )}
+      >
         <SheetStatistic
           label={skill.name}
           statistic={statistic}
@@ -213,6 +221,7 @@ function SkillRow({
         ) : null}
       </td>
       <td
+        role="cell"
         className={cn(
           tableCellClass,
           'py-1.5 text-center font-mono text-sm max-sm:col-start-2 max-sm:row-start-2 max-sm:text-xs',
@@ -223,29 +232,31 @@ function SkillRow({
       </td>
       {selected ? (
         <td
+          role="cell"
           className={cn(
             tableCellClass,
-            'max-sm:contents max-sm:[&>span]:col-span-full',
+            'max-sm:pointer-events-none max-sm:col-span-full max-sm:row-span-full max-sm:grid max-sm:grid-cols-subgrid max-sm:grid-rows-subgrid max-sm:self-stretch max-sm:p-0',
           )}
         >
           <SkillRankCell
             key={`${selected.row._id}:${skill.key}`}
+            exceededCap={
+              selected.row.metadata?.exceededSkillRankCaps.some(
+                (r) => r.skill === skill.key,
+              )
+                ? selected.row.metadata.skillRankCap
+                : null
+            }
             skill={skill.name}
             isOwnChange={selected.isOwnChange}
             level={selected.level}
             ranks={selected.row.ranksFor(skill.key)}
             save={(ranks) => saveRank(selected.row._id, skill.key, ranks)}
           />
-          {selected.row.metadata?.exceededSkillRankCaps.some(
-            (r) => r.skill === skill.key,
-          ) && (
-            <span className="block text-xs text-amber-300">
-              Above limit of {selected.row.metadata.skillRankCap}
-            </span>
-          )}
         </td>
       ) : null}
       <td
+        role="cell"
         className={cn(
           tableCellClass,
           'text-muted-foreground py-1.5 font-mono text-sm max-sm:col-start-1 max-sm:row-start-2 sm:text-center',
@@ -395,27 +406,45 @@ export function Skills({
             data-skills-table
             className="[&_input]:scroll-mt-24 [@media(max-height:500px)]:[&_input]:scroll-mt-0"
           >
-            <table className="w-full border-collapse text-sm max-sm:block max-sm:[&_tbody]:block">
-              <thead className="max-sm:sr-only">
-                <tr className="border-foreground/20 border-b">
-                  <th className={tableHeadingClass}>Skill</th>
-                  <th className={cn(tableHeadingClass, 'text-center')}>
+            <table
+              role="table"
+              aria-label="Skills"
+              className="w-full border-collapse text-sm max-sm:block max-sm:[&_tbody]:block"
+            >
+              <thead role="rowgroup" className="max-sm:sr-only">
+                <tr role="row" className="border-foreground/20 border-b">
+                  <th role="columnheader" className={tableHeadingClass}>
+                    Skill
+                  </th>
+                  <th
+                    role="columnheader"
+                    className={cn(tableHeadingClass, 'text-center')}
+                  >
                     Total
                   </th>
-                  <th className={cn(tableHeadingClass, 'text-center')}>
+                  <th
+                    role="columnheader"
+                    className={cn(tableHeadingClass, 'text-center')}
+                  >
                     Ranks
                   </th>
                   {selected ? (
-                    <th className={cn(tableHeadingClass, 'text-center')}>
+                    <th
+                      role="columnheader"
+                      className={cn(tableHeadingClass, 'text-center')}
+                    >
                       At level {selected.level}
                     </th>
                   ) : null}
-                  <th className={cn(tableHeadingClass, 'text-center')}>
+                  <th
+                    role="columnheader"
+                    className={cn(tableHeadingClass, 'text-center')}
+                  >
                     Ability
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {skills.map((skill) => (
                   <SkillRow
                     key={skill.key}

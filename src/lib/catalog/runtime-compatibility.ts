@@ -95,4 +95,5 @@ export const catalogCalculationV1Files = [
   'src/lib/character-sheet-favored-class-rewards.ts',
   'src/lib/catalog/data/reviewed-favored-class-rewards.json',
   'src/lib/character-sheet-monk-unarmed.ts',
+  'src/lib/character-sheet-training.ts',
 ] as const;

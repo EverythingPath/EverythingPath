@@ -7,7 +7,10 @@ import {
   isCatalogSheetDefinition,
 } from '~/lib/character-sheet-entries';
 import { buildCharacterSheetGrantsView } from './character-sheet-grants-view-model';
-import { indexEntryRuleValues } from './entry-rule-values';
+import {
+  indexEntryRuleValues,
+  repeatedClericChannels,
+} from './entry-rule-values';
 import {
   buildCharacterSheetSelectionsView,
   buildEntryPrerequisiteView,
@@ -91,7 +94,10 @@ export function buildCharacterSheetView(
    * builds a row: the grant rows, the saved feats and traits, the race panel,
    * and here the sheet entries and personal adjustments.
    */
-  const ownRuleValues = indexEntryRuleValues(calculated);
+  const ownRuleValues = indexEntryRuleValues(
+    calculated,
+    repeatedClericChannels(snapshot),
+  );
   const selections = buildCharacterSheetSelectionsView(
     snapshot,
     catalogChoices,
@@ -127,7 +133,10 @@ export function buildCharacterSheetView(
   const classes = snapshot.catalogEntries.filter(
     (entry) => entry.detail.kind === 'class' && 'hitDie' in entry.detail,
   );
-  const { classChoices, favoredClassIds } = buildClassChoices(snapshot, classes);
+  const { classChoices, favoredClassIds } = buildClassChoices(
+    snapshot,
+    classes,
+  );
   const { canBuildOut } = characterLedgerDetails(snapshot.character);
   const minimal = canBuildOut;
   const warning = minimal

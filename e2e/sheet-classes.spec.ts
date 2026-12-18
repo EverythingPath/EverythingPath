@@ -58,6 +58,207 @@ async function expectRogueLevels({
     ).toHaveCount(0);
   }
 }
+// Measure on entry. Clicking, focusing or scrolling to a target first would
+// conceal a clipped row of buttons in the landscape rail.
+async function expectInitialSections(page: Page) {
+  const sections = page.getByRole('navigation', { name: 'Sheet sections' });
+  const buttons = sections.getByRole('button');
+  await expect(buttons).toHaveCount(6);
+  const names = [
+    'Character',
+    'Combat',
+    'Skills',
+    'Spells',
+    'Equipment (Gear)',
+    'Features',
+  ];
+  const overview = page.locator('[data-sheet-overview]');
+  const scores = overview.getByRole('button', {
+    name: /^(Wisdom|Charisma) .*edit scores$/,
+  });
+  await expect(scores).toHaveCount(2);
+  const read = () =>
+    overview.evaluate((el) => {
+      const { top, bottom, left, right } = el.getBoundingClientRect();
+      const header = document.querySelector('[data-shell-frame] > header')!;
+      return {
+        top,
+        bottom,
+        left,
+        right,
+        headerBottom: header.getBoundingClientRect().bottom,
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        more: el.hasAttribute('data-more'),
+        shadow: getComputedStyle(el.nextElementSibling!).boxShadow !== 'none',
+        marker: getComputedStyle(el.nextElementSibling!, '::before').content,
+      };
+    });
+  const visibleSections = () =>
+    buttons.evaluateAll((items) =>
+      items.map((button) => {
+        const { left, right, top, bottom, width, height } =
+          button.getBoundingClientRect();
+        const visible =
+          window.scrollY === 0 &&
+          top >= 0 &&
+          bottom <= innerHeight &&
+          left >= 0 &&
+          right <= innerWidth &&
+          width >= 44 &&
+          height >= 44 &&
+          [left + 1, left + width / 2, right - 1].every((x) =>
+            [top + 1, top + height / 2, bottom - 1].every((y) =>
+              button.contains(document.elementFromPoint(x, y)),
+            ),
+          );
+        return visible
+          ? button.getAttribute('aria-label')
+          : { left, right, top, bottom };
+      }),
+    );
+  async function checkRail(stage: string) {
+    await expect
+      .poll(visibleSections, { message: stage + ' section buttons' })
+      .toEqual(names);
+    await expect
+      .poll(
+        async () => {
+          const bounds = await read();
+          const overflowing =
+            bounds.scrollHeight - bounds.clientHeight - bounds.scrollTop > 2;
+          const checks = {
+            headerVisible: bounds.headerBottom > 0,
+            belowHeader: bounds.top >= bounds.headerBottom,
+            overviewVisible: bounds.clientHeight > 0,
+            scrollState: bounds.more === overflowing,
+            shadow: bounds.shadow === overflowing,
+            noScoreOverlay: bounds.marker === 'none',
+          };
+          const failed = Object.entries(checks).flatMap(([key, passed]) =>
+            passed ? [] : [key],
+          );
+          return failed.length ? { failed, overflowing, bounds } : null;
+        },
+        { message: stage + ' sheet overview' },
+      )
+      .toBeNull();
+    const bounds = await read();
+    test.info().annotations.push({
+      type: 'observation',
+      description: JSON.stringify({
+        stage,
+        viewport: page.viewportSize(),
+        ...bounds,
+      }),
+    });
+    return bounds;
+  }
+  async function checkForcedColors(more: boolean) {
+    await page.emulateMedia({ forcedColors: 'active' });
+    try {
+      await expect
+        .poll(() =>
+          sections.evaluate((nav) => {
+            const cue = getComputedStyle(nav, '::after');
+            const active = matchMedia('(forced-colors: active)').matches;
+            if (cue.content === 'none') return { active, arrow: false };
+            const box = nav.getBoundingClientRect();
+            const labels = Array.from(
+              nav.querySelectorAll('button'),
+              (button) => {
+                const range = document.createRange();
+                range.selectNodeContents(button);
+                return range.getBoundingClientRect().top - box.top;
+              },
+            );
+            // The rotated square must fit above the first line of text.
+            const width = parseFloat(cue.width);
+            const height = parseFloat(cue.height);
+            const transform = new DOMMatrix(cue.transform);
+            const center = parseFloat(cue.top) + height / 2 + transform.f;
+            const radius =
+              (Math.abs(transform.b) * width + Math.abs(transform.d) * height) /
+              2;
+            if (
+              cue.position !== 'absolute' ||
+              cue.boxSizing !== 'border-box' ||
+              cue.borderBottomWidth !== '2px' ||
+              cue.borderRightWidth !== '2px' ||
+              cue.pointerEvents !== 'none' ||
+              !(center - radius >= 0 && center + radius < Math.min(...labels))
+            ) {
+              return {
+                active,
+                misplaced: {
+                  center,
+                  radius,
+                  labels,
+                  edge: cue.borderBottomWidth,
+                  pointerEvents: cue.pointerEvents,
+                },
+              };
+            }
+            return { active, arrow: true };
+          }),
+        )
+        .toEqual({ active: true, arrow: more });
+      await expect.poll(visibleSections).toEqual(names);
+    } finally {
+      await page.emulateMedia({ forcedColors: null });
+    }
+  }
+  const initial = await checkRail('initial');
+  expect(initial.scrollTop).toBe(0);
+  await checkForcedColors(initial.more);
+  // A shorter sheet may fit. Check it as rendered, then exercise the cue
+  // with a reduced overview height, leaving the navigation untouched.
+  if (initial.scrollHeight - initial.clientHeight <= 6) {
+    await overview.evaluate((el) => {
+      el.style.maxHeight = el.clientHeight - 12 + 'px';
+    });
+    await expect(overview).toHaveAttribute('data-more', '');
+  }
+  await overview.evaluate((el) => {
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+  });
+  const middle = await checkRail('middle');
+  expect(middle.scrollTop).toBeGreaterThan(0);
+  expect(middle.more).toBe(true);
+  await checkForcedColors(middle.more);
+  await overview.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const end = await checkRail('scrolled');
+  expect(end.scrollTop).toBeGreaterThan(0);
+  expect(end.more).toBe(false);
+  await checkForcedColors(false);
+  for (const score of await scores.all()) {
+    await expect(score).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        score.evaluate((el) => {
+          const { left, right, top, bottom, width, height } =
+            el.getBoundingClientRect();
+          return (
+            width >= 44 &&
+            height >= 44 &&
+            [left + 1, left + width / 2, right - 1].every((x) =>
+              [top + 1, top + height / 2, bottom - 1].every((y) =>
+                el.contains(document.elementFromPoint(x, y)),
+              ),
+            )
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  await expect.poll(visibleSections).toEqual(names);
+  if (initial.scrollHeight - initial.clientHeight <= 6)
+    await overview.evaluate((el) => el.style.removeProperty('max-height'));
+}
+
 async function openRules(page: Page) {
   await findRulesUsed({ page, version: 'Rogue' }).click();
   const panel = page.getByRole('dialog', {
@@ -84,6 +285,72 @@ test('a Wizard records a cantrip on the Spells page at every width, and a Rogue 
     await expect(
       findLevels(owner).getByText('Wizard 1', { exact: true }),
     ).toBeVisible();
+    await member.addInitScript(() => {
+      if (window !== window.top || innerHeight > 500) return;
+      const firstFrame = () => {
+        const rail = document.querySelector<HTMLElement>(
+          '[data-sheet-summary]',
+        );
+        const buttons = rail?.querySelectorAll('nav button');
+        if (!rail || buttons?.length !== 6) {
+          requestAnimationFrame(firstFrame);
+          return;
+        }
+        performance.mark('sheet-sections', {
+          detail: {
+            offset: rail.style.getPropertyValue('--rail-offset'),
+            top: rail.getBoundingClientRect().top,
+            buttons: Array.from(buttons, (button) => {
+              const { top, bottom, left, right, width, height } =
+                button.getBoundingClientRect();
+              return (
+                top >= 0 &&
+                bottom <= innerHeight &&
+                left >= 0 &&
+                right <= innerWidth &&
+                width >= 44 &&
+                height >= 44
+              );
+            }),
+            bottom: Math.max(
+              ...Array.from(buttons, (b) => b.getBoundingClientRect().bottom),
+            ),
+          },
+        });
+      };
+      requestAnimationFrame(firstFrame);
+    });
+    for (const size of [
+      { width: 740, height: 360 },
+      { width: 844, height: 390 },
+      { width: 844, height: 500 },
+    ]) {
+      await member.setViewportSize(size);
+      await member.goto(url);
+      await member.waitForFunction(
+        () => performance.getEntriesByName('sheet-sections').length > 0,
+      );
+      const frame = await member.evaluate(
+        () =>
+          (performance.getEntriesByName('sheet-sections')[0] as PerformanceMark)
+            .detail as {
+            offset: string;
+            top: number;
+            bottom: number;
+            buttons: boolean[];
+          },
+      );
+      test.info().annotations.push({
+        type: 'observation',
+        description: JSON.stringify({ size, frame }),
+      });
+      expect(frame.offset).toBe(Math.ceil(frame.top) + 'px');
+      expect(frame.bottom).toBeLessThanOrEqual(size.height);
+      expect(frame.buttons).toEqual(Array(6).fill(true));
+      await expectInitialSections(member);
+      await expectNoHorizontalOverflow(member);
+    }
+    await member.setViewportSize(tablet);
     await openSheetArea(owner, 'Spells');
     await owner
       .getByRole('main')

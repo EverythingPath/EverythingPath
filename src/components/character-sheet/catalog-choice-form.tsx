@@ -1,6 +1,9 @@
 'use client';
 import { useId, useState } from 'react';
 import { Button } from '~/components/ui/button';
+import { useSheetCatalog } from './sheet-catalog-context';
+import { TrainingFields, trainingEditor } from './training-fields';
+import { abundantTactics } from '~/lib/character-sheet-training';
 import { Input } from '~/components/ui/input';
 import { fieldAction, fieldLabel } from './sheet-parts';
 
@@ -11,16 +14,22 @@ import { fieldAction, fieldLabel } from './sheet-parts';
  */
 export function CatalogChoiceForm({
   name,
+  identity,
   isDisabled,
   onSubmit,
   onCancel,
 }: {
   name: string;
+  identity?: string;
   isDisabled: boolean;
   onSubmit: (choice: string | undefined) => void;
   onCancel: () => void;
 }) {
   const [choice, setChoice] = useState('');
+  const training = trainingEditor(
+    useSheetCatalog()?.snapshot,
+    identity === abundantTactics ? identity : undefined,
+  );
   const choiceId = useId();
   const hintId = useId();
   return (
@@ -34,20 +43,31 @@ export function CatalogChoiceForm({
         onSubmit(choice.trim() || undefined);
       }}
     >
-      <label htmlFor={choiceId} className={fieldLabel}>
-        Choice
-      </label>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Input
-          id={choiceId}
-          type="text"
-          autoComplete="off"
+      {training ? (
+        <TrainingFields
+          editor={training}
           value={choice}
           disabled={isDisabled}
-          aria-describedby={hintId}
-          className="h-11 flex-1 basis-48 md:h-8"
-          onChange={(event) => setChoice(event.target.value)}
+          change={setChoice}
         />
+      ) : (
+        <label htmlFor={choiceId} className={fieldLabel}>
+          Choice
+        </label>
+      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {!training && (
+          <Input
+            id={choiceId}
+            type="text"
+            autoComplete="off"
+            value={choice}
+            disabled={isDisabled}
+            aria-describedby={hintId}
+            className="h-11 flex-1 basis-48 md:h-8"
+            onChange={(event) => setChoice(event.target.value)}
+          />
+        )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Button
             type="submit"

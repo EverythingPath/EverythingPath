@@ -1,6 +1,7 @@
 'use client';
 import { flushSync } from 'react-dom';
 import type { Tracking } from './daily-tracking';
+import { dailyBalance } from './pool-balance';
 import { spellSummary } from './play-resources';
 
 export function TrackingSummary({
@@ -20,7 +21,11 @@ export function TrackingSummary({
         {counts
           .map(
             ({ name, total, used }) =>
-              name + ' ' + (total - used) + '/' + total + ' left',
+              name +
+              ' ' +
+              (used > total
+                ? dailyBalance(total - used, total)
+                : total - used + '/' + total + ' left'),
           )
           .join(' · ')}
       </p>

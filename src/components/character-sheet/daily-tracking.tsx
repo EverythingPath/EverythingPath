@@ -2,7 +2,12 @@
 import { useState } from 'react';
 import { TrackingSummary } from './tracking-summary';
 import { Button } from '~/components/ui/button';
-import { playResources } from './play-resources';
+import {
+  playResources,
+  restoresDaily,
+  spendingNotices,
+  inactiveChannelNotices,
+} from './play-resources';
 import { TrackingEditor } from './tracking-editor';
 import { Block, formatModifier } from './sheet-parts';
 import { SheetStatistic } from './sheet-statistic';
@@ -16,6 +21,10 @@ type Controller = ReturnType<typeof useCharacterSheet>;
 export function tracking(snapshot: CharacterSheetSnapshot) {
   const { resources, truncated, saved } = playResources(snapshot);
   const revision = saved?.revision ?? 0;
+  const notices = [
+    ...inactiveChannelNotices(snapshot, saved?.data),
+    ...spendingNotices(resources, saved?.data, snapshot.calculated.dailyMaxima),
+  ];
   return {
     warning: paperDiscrepancy(
       snapshot.calculated.companionProgression,
@@ -25,9 +34,11 @@ export function tracking(snapshot: CharacterSheetSnapshot) {
     resources,
     collections: snapshot.calculated.spellCollections.collections,
     truncated,
+    notices,
+    canRest: notices.length > 0 || resources.some(restoresDaily),
     revision,
     saved: saved?.data,
-    key: JSON.stringify([revision, resources]),
+    key: JSON.stringify([revision, resources, notices]),
   };
 }
 

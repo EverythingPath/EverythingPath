@@ -12,7 +12,7 @@
 // homebrew class Wanderer (no features), lets Domain Soldier apply to it as
 // well, and adds Patron Gift, a homebrew feature with an open prompt.
 import { convexTest } from 'convex-test';
-import { expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
 import { prepare } from '../tests/catalog-release-fixture';
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import { api } from './_generated/api';
@@ -27,6 +27,14 @@ import {
   expectSheetIsReferencePlusL,
   referenceInput,
 } from '../src/lib/character-sheet-grants-test-helpers';
+
+const checkedStates = new Set<string>();
+afterAll((suite) => {
+  // A filtered run only exercises the selected states.
+  if (suite.tasks.some((task) => task.mode === 'skip')) return;
+  // The current suite includes the added Cleric progression from levels 1 to 8.
+  expect(checkedStates.size).toBe(157);
+});
 
 const modules = import.meta.glob('./**/*.ts');
 
@@ -343,6 +351,7 @@ async function fixture() {
         resources: undefined,
       }),
     );
+    checkedStates.add(JSON.stringify(state));
     // Compare each saved state with its reference in the test that produced it.
     // These fixtures must also resolve identically in reverse entry order.
     expect(
@@ -509,6 +518,21 @@ test('(a) Cleric 8 with Fire Domain chosen freely holds A, B and X under it, A a
   ]);
   expect(await warningsOn(option)).toEqual([]);
   expect(lastResult().belowLevelledRows).toEqual(levelledRowsOf(option).sort());
+});
+
+test('a saved option keeps its grant keys on every level from Cleric 1 to 8', async () => {
+  const { ids, setLevels, addLevels, chooseOption, optionGrants } =
+    await fixture();
+  await setLevels([ids.cleric, 1]);
+  const option = await chooseOption();
+  for (let level = 1; level <= 8; level++) {
+    if (level > 1) await addLevels(ids.cleric, 1);
+    expect(await optionGrants(option)).toEqual([
+      counting(option, A, 1),
+      ...(level >= 6 ? [counting(option, B, 6)] : []),
+      counting(option, X),
+    ]);
+  }
 });
 
 test('(b) B arrives with the sixth Cleric level and leaves with it, as an Archetype addition does', async () => {

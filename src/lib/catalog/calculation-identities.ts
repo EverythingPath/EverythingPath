@@ -8,18 +8,19 @@
 // After a production activation, tests/catalog/calculation-window.test.ts refuses a rotation that
 // drops the identity recorded in production-calculation-identity.ts. See docs/catalog-import/releases.md.
 export const currentCalculationIdentity =
-  'sha256:7f8daf9b38ffcb6945b47e9132723954f39a9f5c1a34ab15f0632e12f32c5cc7';
+  'sha256:050d12a4e8bbf9b173e9faa0c1136652cd1a1d5d827877499202499729c21c51';
 
 // The identity the current one replaced, the other half of the calculation window: the dispatcher
 // calculates it with the current calculator (no earlier calculator is kept), so the release activated
 // for it keeps resolving after a rotating deploy until a resolver-only release for the current
 // identity is activated (#413 F8).
 export const priorCalculationIdentity =
-  'sha256:053b5337a9b932e09c6c2a98038b33e4699d5cefa48b4aa7e6061d697e168851';
+  'sha256:7f8daf9b38ffcb6945b47e9132723954f39a9f5c1a34ab15f0632e12f32c5cc7';
 
 // Earlier identities, newest first, outside the window. The dispatcher rejects them: a release still
 // active for one fails closed, and the message says what recovers it.
 export const supersededCalculationIdentities = [
+  'sha256:053b5337a9b932e09c6c2a98038b33e4699d5cefa48b4aa7e6061d697e168851',
   'sha256:9c4c817eddcea1908e14c011cf8544c8bb1c0d44ac41a608c1752e415dd1d2c0',
   'sha256:04c478544cc95c77a71d041a0aa9c2b84cb8462b7d8cba01d7bd1e66aa5fcff0',
   'sha256:ea0d9af923f4dff3e7a4307ec865f57e5dc237fe518c126f3fd3ce9450c9b6a8',

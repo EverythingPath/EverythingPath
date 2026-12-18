@@ -37,6 +37,9 @@ export async function openSheetMenuItem(page: Page, name: RegExp) {
 export async function openSheetArea(page: Page, name: string) {
   await page
     .getByRole('navigation', { name: 'Sheet sections' })
-    .getByRole('button', { name, exact: true })
+    .getByRole('button', {
+      name: name === 'Equipment' ? 'Equipment (Gear)' : name,
+      exact: true,
+    })
     .click();
 }

@@ -88,14 +88,16 @@ test('the Spell installer atomically refuses Note references that have not been 
 
 afterEach(() => vi.useRealTimers());
 
+type WizardLimits = true | { bytesRead: number };
+
 async function fixture({
   withPreparedCatalog = false,
-  indexOnlyWizard = false,
-} = {}) {
+  wizardOnly,
+}: { withPreparedCatalog?: boolean; wizardOnly?: WizardLimits } = {}) {
   const t = convexTest({
     schema,
     modules,
-    transactionLimits: indexOnlyWizard ? { bytesRead: 3 * 1024 * 1024 } : false,
+    transactionLimits: wizardOnly ?? false,
   });
   const campaignId = await t.run(async (ctx) => {
     for (const person of ['owner', 'member', 'outsider'])
@@ -137,7 +139,7 @@ async function fixture({
         .take(maxCharacterChildRows + 1);
       if (seeded.length > maxCharacterChildRows)
         throw new Error('Prepared fixture exceeds its catalog row limit');
-      if (indexOnlyWizard)
+      if (wizardOnly)
         for (const definition of seeded)
           if (
             definition.name !== 'Wizard' &&
@@ -887,11 +889,27 @@ test('browse and writes enforce Character scope, organization membership and eve
   ).toBe(false);
 });
 
-test('spell browsing and deletion page through a catalog larger than the read budget', async () => {
-  const { t, owner, scope, wizard } = await fixture({ indexOnlyWizard: true });
-  // Seven full batches and one more spell. The descriptions exceed the
-  // fixture's 3 MiB read limit, so an unbounded sheet read still fails.
-  const spells = Array.from({ length: 449 }, (_, index) => ({
+// Keep the tighter byte budget on the small fixture. Copying a casting
+// class reads its index rows, so check the 4,096-row boundary separately
+// with all standard Convex transaction limits enabled.
+test.each([
+  { count: 449, limits: { bytesRead: 3 * 1024 * 1024 } },
+  { count: 4_105, limits: true as const },
+])(
+  'spell browsing and deletion page through $count spells',
+  checkSpellPaging,
+  190_000,
+);
+
+async function checkSpellPaging({
+  count,
+  limits,
+}: {
+  count: number;
+  limits: WizardLimits;
+}) {
+  const { t, owner, scope, wizard } = await fixture({ wizardOnly: limits });
+  const spells = Array.from({ length: count }, (_, index) => ({
     ...importedSpell(
       `scale${index}`,
       `Spell ${String(index).padStart(4, '0')}`,
@@ -914,7 +932,11 @@ test('spell browsing and deletion page through a catalog larger than the read bu
   );
   const copiedWizardId = await owner.mutation(
     api.catalogCopies.customizeForCampaign,
-    { ...scope, catalogEntryId: wizard._id, operationId: 'copy-large-catalog' },
+    {
+      ...scope,
+      catalogEntryId: wizard._id,
+      operationId: 'copy-large-catalog',
+    },
   );
   const filters = { ...scope, castingClassId: copiedWizardId };
   const first = await owner.query(api.characterSheetSpells.browse, {
@@ -1062,7 +1084,7 @@ test('spell browsing and deletion page through a catalog larger than the read bu
         .take(1),
     })),
   ).toEqual({ definitions: [], indexes: [], summaries: [] });
-}, 190_000);
+}
 
 test('catalog edits and reimports preserve identity and explicit levels while updating list and school browsing', async () => {
   const { owner, member, scope, wizard } = await fixture();

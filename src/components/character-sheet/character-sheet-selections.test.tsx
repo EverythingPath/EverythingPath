@@ -450,6 +450,7 @@ test('each open feat slot shows one count under its own level label', () => {
   expect(slot('General feats').getByText('0/1')).toHaveClass('text-sky-300');
   for (const level of [1, 2]) {
     const bonus = slot(`Bonus Feat (level ${level})`);
+    expect(bonus.getByText('1 open')).toBeVisible();
     expect(bonus.getByText('0/1')).toHaveClass('text-sky-300');
     expect(bonus.queryByText(/remains to select/)).toBeNull();
   }

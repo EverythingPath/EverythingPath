@@ -2407,7 +2407,7 @@ test("the release-reference check's reads: with no release selected it does not 
   ]) {
     const result = await measured(save);
     expect(result.map(({ added }) => added)).toEqual([1]);
-    expect(result[0]?.reads).toBeLessThanOrEqual(9);
+    expect(result[0]?.reads).toBe(9);
   }
 });
 
@@ -2456,10 +2456,10 @@ test('item-ability-preferred-copy: saving the original or preferred Item Ability
   ]);
   for (const result of [original, copy]) {
     expect(result.outcome).toBe('saves');
-    expect(result.lookups).toBeLessThanOrEqual(1);
+    expect(result.lookups).toBe(1);
   }
   // Loading an original can also resolve its release and preferred copy.
-  expect(original.indexRanges - copy.indexRanges).toBeLessThanOrEqual(2);
+  expect(original.indexRanges - copy.indexRanges).toBe(2);
 });
 
 /**

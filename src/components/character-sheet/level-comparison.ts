@@ -1,3 +1,4 @@
+import { maximumUnit } from './entry-rule-values';
 import { abilityKeys, abilityLabels } from '~/lib/character-sheet';
 import { calculateCharacterSheetPreview } from './calculate-character-sheet-preview';
 import type { NextLevelClass } from './class-choices-view-model';
@@ -58,14 +59,7 @@ function measures(sheet: Progression) {
       value: sheet.abilities[key].score,
     });
   }
-  for (const maximum of sheet.dailyMaxima) {
-    const source = maximum.sources[0]?.name;
-    if (source)
-      values.set('daily:' + maximum.entryId + ':' + maximum.key, {
-        label: source + ' · ' + maximum.unit + '/day',
-        value: maximum.value,
-      });
-  }
+  measureDailyUses(sheet.dailyMaxima, values);
   for (const casting of sheet.spellcastings) {
     values.set('caster:' + casting.classEntryId, {
       label: casting.name + ' caster level',
@@ -177,4 +171,30 @@ export function compareLevels(
     changes,
     saves: snapshot.calculated.ownProgression.totalBases.saves,
   };
+}
+
+function measureDailyUses(
+  maxima: Progression['dailyMaxima'],
+  values: Map<string, { label: string; value: number | null }>,
+) {
+  for (const maximum of maxima) {
+    if (maximum.training) {
+      const { amount, feat, group } = maximum.training;
+      values.set('training:' + feat + ':' + group, {
+        label:
+          feat +
+          ' · extra uses/day while wielding a weapon from the ' +
+          group +
+          ' group',
+        value: amount,
+      });
+      if (maximum.value === null) continue;
+    }
+    const source = maximum.sources[0]?.name;
+    if (source)
+      values.set('daily:' + maximum.entryId + ':' + maximum.key, {
+        label: source + ' · ' + maximumUnit(maximum),
+        value: maximum.value,
+      });
+  }
 }

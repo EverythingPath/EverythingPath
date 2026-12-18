@@ -1065,12 +1065,21 @@ const definition = <Detail extends OneOffDefinition['detail']>(
 });
 
 const otherKinds = {
+  feat: definition('feat', { kind: 'feat' }),
+  trait: definition('trait', { kind: 'trait' }),
   manual: definition('manual', { kind: 'manual' }),
+  item: definition('item', { kind: 'item', consumable: false }),
   spell: definition('spell', {
     kind: 'spell',
     levels: { druid: 1 },
     school: 'evo',
   }),
+  spellEffect: definition('spellEffect', {
+    kind: 'spellEffect',
+    defaultCasterLevel: 3,
+    lastsOverOneDay: false,
+  }),
+  condition: definition('condition', { kind: 'condition' }),
 } satisfies Record<string, OneOffDefinition>;
 
 describe('one-offs without a change to familiar support', () => {
@@ -1313,29 +1322,17 @@ function directEquivalence(sheet: Sheet, kind: DirectKind): OneOffDefinition {
   return definition;
 }
 
-// Exercise each kind once. The parity cases above also cover a granted
-// Condition and both direct and granted racial equivalence on class features.
+// The parity table already exercises a granted condition and a class
+// feature with its own equivalence. Racial traits and archetypes have
+// dedicated replacement tests and their own direct equivalence here.
+const kinds = Object.keys(grantedKinds) as GrantedKind[];
 const equivalenceCases = [
-  ...(
-    [
-      'racialTrait',
-      'archetype',
-      'manual',
-      'trait',
-      'spell',
-      'condition',
-    ] as const
-  ).map((kind) => ({ kind, via: 'direct' as const })),
-  ...(
-    [
-      'classFeature',
-      'feat',
-      'item',
-      'consumableItem',
-      'spellEffect',
-      'lastingSpellEffect',
-    ] as const
-  ).map((kind) => ({ kind, via: 'grant' as const })),
+  ...(['racialTrait', 'archetype', ...kinds] as const)
+    .filter((kind) => kind !== 'classFeature')
+    .map((kind) => ({ kind, via: 'direct' as const })),
+  ...kinds
+    .filter((kind) => kind !== 'condition')
+    .map((kind) => ({ kind, via: 'grant' as const })),
 ];
 test.each(equivalenceCases)(
   'countsAsRaces from $kind ($via) updates the browser and familiar according to its duration',

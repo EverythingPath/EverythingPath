@@ -33,7 +33,11 @@ export function SheetTools({
       {choices.length > 0 ? (
         <SheetLinks
           className="whitespace-nowrap text-amber-300"
-          title="Open choices"
+          title={
+            choices.length === 1
+              ? '1 open choice'
+              : `${choices.length} open choices`
+          }
           description="Choose in any order. Unfinished choices can wait."
           trigger={
             <>
@@ -47,7 +51,11 @@ export function SheetTools({
             jump(choice);
           }}
         />
-      ) : null}
+      ) : (
+        <span className="text-muted-foreground text-xs whitespace-nowrap">
+          0 open<span className="sr-only"> choices</span>
+        </span>
+      )}
     </div>
   );
 }

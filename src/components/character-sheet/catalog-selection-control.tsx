@@ -69,6 +69,7 @@ export function CatalogSelectionControl({
         <div id={panelId} className="w-full">
           {isChoosing ? (
             <CatalogChoiceForm
+              identity={definition.ruleIdentity}
               name={definition.name}
               isDisabled={isDisabled}
               onSubmit={(choice) =>

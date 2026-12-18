@@ -18,7 +18,7 @@ test('the identity the last rotation replaced on the integration branch is serve
   // a release activated for the integration branch's identity would then fail
   // closed after the landing.
   const expectedPriorIdentity =
-    'sha256:053b5337a9b932e09c6c2a98038b33e4699d5cefa48b4aa7e6061d697e168851';
+    'sha256:7f8daf9b38ffcb6945b47e9132723954f39a9f5c1a34ab15f0632e12f32c5cc7';
   expect(priorCalculationIdentity).toBe(expectedPriorIdentity);
   expect(calculationServing(expectedPriorIdentity)).toBe('prior');
   expect(isInCalculationWindow(expectedPriorIdentity)).toBe(true);
@@ -26,7 +26,7 @@ test('the identity the last rotation replaced on the integration branch is serve
 
 test('v1 calculation identity matches its pinned implementation and militia projection', () => {
   const expectedIdentity =
-    'sha256:7f8daf9b38ffcb6945b47e9132723954f39a9f5c1a34ab15f0632e12f32c5cc7';
+    'sha256:050d12a4e8bbf9b173e9faa0c1136652cd1a1d5d827877499202499729c21c51';
   const compatibilityChangeMessage =
     'Calculation compatibility changed. Review the intentional change, run `pnpm catalog:pin` and rotate the identities in ' +
     'src/lib/catalog/calculation-identities.ts, this independent expected identity and current recorded expectations in the same change. ' +
@@ -122,6 +122,7 @@ test('v1 calculation identity matches its pinned implementation and militia proj
     'src/lib/character-sheet-favored-class-rewards.ts',
     'src/lib/catalog/data/reviewed-favored-class-rewards.json',
     'src/lib/character-sheet-monk-unarmed.ts',
+    'src/lib/character-sheet-training.ts',
   ]);
   const fingerprint = createHash('sha256');
   for (const path of catalogCalculationV1Files) {
@@ -167,6 +168,7 @@ test('v1 calculation identity matches its pinned implementation and militia proj
       './character-sheet-items',
       './character-sheet-spell-effects',
       './character-sheet-feature-numbers',
+      './character-sheet-training',
       './character-sheet-resistances',
       './character-sheet-lists',
       './character-sheet-abilities',
@@ -528,6 +530,7 @@ test('v1 calculation identity matches its pinned implementation and militia proj
       './character-sheet-grants',
       './character-sheet-rule-keys',
     ],
+    [],
   ];
   const exportsByFile: Record<string, string[]> = {
     'src/lib/character-sheet-companion-progression.ts': [

@@ -112,7 +112,6 @@ export function CharacterMoveControl({
                   variant="ghost"
                   className={action}
                   disabled={!movement.canReviewMove}
-                  title={departureNote(isMilitiaOnly, companions)}
                   aria-describedby={leaveNoteId}
                 >
                   <LogOut aria-hidden /> Leave{' '}
@@ -149,7 +148,10 @@ export function CharacterMoveControl({
         </div>
       )}
       {isInCampaign && !isPending ? (
-        <p id={leaveNoteId} className="sr-only">
+        <p
+          id={leaveNoteId}
+          className="text-muted-foreground basis-full text-sm"
+        >
           {departureNote(isMilitiaOnly, companions)}
         </p>
       ) : null}

@@ -37,6 +37,7 @@ import { SheetCatalogProvider } from './sheet-catalog-context';
 import { Block, chip, fieldLabel, RemoteNotice } from './sheet-parts';
 import { Area, openChoices, useSheetAreas } from './sheet-areas';
 import styles from './sheet-summary.module.css';
+import { formatCharacterKind } from '~/lib/character-kind';
 import { SheetSummary } from './sheet-summary';
 import { buildSelectedSituations } from './situation-copy';
 import { DailyTracking, tracking } from './daily-tracking';
@@ -123,6 +124,10 @@ function CharacterBlock({
       }
     >
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm wrap-anywhere">
+        <div>
+          <dt className={fieldLabel}>Kind</dt>
+          <dd>{formatCharacterKind(sheet.character.kind)}</dd>
+        </div>
         <div className="group-has-[>details[open]]/character:hidden">
           <dt className={fieldLabel}>Race</dt>
           <dd>{race}</dd>
@@ -131,6 +136,14 @@ function CharacterBlock({
           <dt className={fieldLabel}>Favored class</dt>
           <dd>{favored}</dd>
         </div>
+        {sheet.character.description.trim() && (
+          <div className="min-w-0 basis-full">
+            <dt className={fieldLabel}>Notes</dt>
+            <dd className="whitespace-pre-wrap">
+              {sheet.character.description}
+            </dd>
+          </div>
+        )}
       </dl>
       {traits ? (
         <p className="text-muted-foreground mt-1 text-xs wrap-anywhere group-has-[>details[open]]/character:hidden">
@@ -292,14 +305,8 @@ export function CharacterSheetView({
     isOpen: sheet.levels.length > 0 || isClassPanelOpen,
   });
   const [trackingExpanded, setTrackingExpanded] = useState(true);
-  const {
-    hasSpells,
-    liveTracking,
-    canRest,
-    classes,
-    catalogEntries,
-    hasFamiliar,
-  } = sheetSummary(sheet, controller);
+  const { hasSpells, liveTracking, classes, catalogEntries, hasFamiliar } =
+    sheetSummary(sheet, controller);
   const areas = useSheetAreas(
     initialArea(classes, associated),
     hasSpells,
@@ -347,7 +354,7 @@ export function CharacterSheetView({
                       sheet={sheet}
                       controller={controller}
                       areas={areas}
-                      canRest={canRest}
+                      canRest={liveTracking?.canRest}
                       showTracking={() => setTrackingExpanded(true)}
                       resetSkillFilters={() => resetSkillFilters.current?.()}
                     />
@@ -665,17 +672,12 @@ function sheetSummary(sheet: ReadySheet, controller: Controller) {
   const liveTracking = controller.catalogSnapshot
     ? tracking(controller.catalogSnapshot)
     : null;
-  const canRest = liveTracking?.resources.some(
-    (row) => row.kind === 'daily' || row.kind === 'prepared',
-  );
-
   const hasFamiliar =
     controller.familiar.isAvailable ||
     (controller.familiar.isLoading && sheet.calculated.familiar);
   return {
     hasSpells,
     liveTracking,
-    canRest,
     hasFamiliar,
     classes: classLine(sheet),
     catalogEntries: controller.catalogSnapshot?.catalogEntries,

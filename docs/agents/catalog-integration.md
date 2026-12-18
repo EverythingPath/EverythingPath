@@ -128,3 +128,33 @@ Before authorized publication make E available on the remote engine branch.
    Check the live base, backup and branch deployment settings before publication.
    After authorized activation, verify the live result and record the activated
    identity before the next forward rotation.
+
+## Rehearse a saved sheet
+
+Use a standalone pair with the current calculation for a fresh installation.
+For an existing installation, use the separate upgrade pair built against
+its active fingerprint. An older calculation in the compatibility window
+lets the new app read an existing release. Initial readiness still requires
+the current calculation. A fixture-only replay of a prior release does not
+demonstrate fresh installation readiness.
+
+Before upgrading the isolated copy, save a partly spent daily ability and
+a timed effect. Include a single ability with a feat where the spend exceeds
+the base but fits the total. After the upgrade, compare the saved keys and
+values and the displayed balance. For example, ten spent from eleven should
+leave one, whether recorded as ten on the original counter or nine plus one.
+Check the balance after editing a score and removing and restoring the feat.
+Save and reload each time. Check that spending on inactive abilities still
+counts against the shared grant. For a negative base, check each destination
+limit and leave partial allocations to the GM.
+
+Check Arcane Reservoir spending separately. A character can regain points
+during the day, so the recorded spend can exceed capacity. Check the effect
+and the spend again after editing and advancing. On a multiclass character,
+choose the intended class explicitly. A level added with no class selected
+does not advance either class until assigned.
+
+Rehearse a rest last. The Rest shortcut takes the player to daily tracking.
+Use Restore daily uses and save, then reload and check hidden daily spending,
+preparations, stock and timed effects. A planned upgrade after a party rest
+can simplify the transition. Do not clear spending on the players' behalf.

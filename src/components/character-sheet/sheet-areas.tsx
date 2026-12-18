@@ -234,7 +234,7 @@ export function useSheetAreas(
               type="button"
               key={name}
               onClick={() => choose(name)}
-              aria-label={name}
+              aria-label={name === 'Equipment' ? 'Equipment (Gear)' : name}
               aria-controls={'area-' + name}
               aria-pressed={active === name}
               className="text-muted-foreground hover:bg-foreground/10 aria-pressed:text-primary aria-pressed:border-primary aria-pressed:bg-primary/15 flex flex-1 items-center justify-center gap-1 border-b-2 border-transparent text-sm font-medium max-[370px]:text-[11px] max-md:flex-col max-md:gap-0.5 max-md:text-xs max-sm:first:grow-[1.35] max-sm:last:grow-[1.2]"

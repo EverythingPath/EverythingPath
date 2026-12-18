@@ -12,6 +12,8 @@ import {
   FormLabel,
   FormMessage,
 } from '~/components/ui/form';
+import { useSheetCatalog } from './sheet-catalog-context';
+import { TrainingFields, trainingEditor } from './training-fields';
 import { Input } from '~/components/ui/input';
 import { Textarea } from '~/components/ui/textarea';
 import { action, fieldLabel } from './sheet-parts';
@@ -34,6 +36,7 @@ const readChoice = (choice: string) => choice.trim() || null;
  */
 export function EntryStateEditor({
   subject,
+  identity,
   choiceLabel = 'Choice',
   choice,
   notes,
@@ -44,6 +47,7 @@ export function EntryStateEditor({
 }: {
   /** Names the form and its controls, as in "Notes for {subject}". */
   subject: string;
+  identity?: string;
   choiceLabel?: string;
   choice: string | null;
   notes: string;
@@ -52,6 +56,7 @@ export function EntryStateEditor({
   onSave: (state: EntryState, changed: ChangedEntryState) => Promise<boolean>;
   onClose: () => void;
 }) {
+  const training = trainingEditor(useSheetCatalog()?.snapshot, identity);
   const maintenance = useInitialMigrationMaintenance();
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -88,23 +93,32 @@ export function EntryStateEditor({
           <FormField
             control={form.control}
             name="choice"
-            render={({ field, fieldState }) => (
-              <FormItem className="gap-0.5">
-                <FormLabel className={fieldLabel}>
-                  {choiceLabel} <span className="sr-only">for {subject}</span>
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    {...field}
-                    autoFocus
-                    autoComplete="off"
-                    disabled={isDisabled}
-                    className="h-11 md:h-8"
-                  />
-                </FormControl>
-                <FormMessage role={fieldState.error ? 'alert' : undefined} />
-              </FormItem>
-            )}
+            render={({ field, fieldState }) =>
+              training ? (
+                <TrainingFields
+                  editor={training}
+                  value={field.value}
+                  disabled={isDisabled}
+                  change={field.onChange}
+                />
+              ) : (
+                <FormItem className="gap-0.5">
+                  <FormLabel className={fieldLabel}>
+                    {choiceLabel} <span className="sr-only">for {subject}</span>
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      autoFocus
+                      autoComplete="off"
+                      disabled={isDisabled}
+                      className="h-11 md:h-8"
+                    />
+                  </FormControl>
+                  <FormMessage role={fieldState.error ? 'alert' : undefined} />
+                </FormItem>
+              )
+            }
           />
         ) : null}
         <FormField

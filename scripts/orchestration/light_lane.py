@@ -35,7 +35,7 @@ MARKDOWN_PREFIXES = ('docs/agents/', 'docs/product/', '.agents/skills/')
 # Catalog separation removes the source-store setup and shard sequencer, with
 # test selection and the read guard unchanged. Knip names only modules imported
 # by catalog code and tests. ESLint drops host audit data. All ignore R2 paths.
-PINNED_AT = '80c5e4b6e3606dee5c16bcc90acc6070962d3256'
+PINNED_AT = '18c9384d268794d2059acec7a4782b3dd943f3b3'
 BLOB_PINS = {
     'tsconfig.json': 'd9586c5773591dc433787f118f8b2df32087f3a0',
     'convex/tsconfig.json': 'b81f73d8beee201d7a7389b09442f40d52fa8616',
@@ -71,12 +71,14 @@ BLOB_PINS.update({
     # three identity literals (current, prior, superseded) only. It still imports and reads nothing; the closure it is
     # checked against is runtime-compatibility.ts's catalogCalculationV1Files (pinned below), which names no
     # lane-eligible path, so a light change still cannot move the pin.
-    'src/lib/catalog/calculation-identities.ts': 'e5260c04b5152a3ac410c04980b9c33f75bcd0dc',
+    # The daily-use rotation changes identity literals. The sole new calculation
+    # input, src/lib/character-sheet-training.ts, is outside the light lane.
+    'src/lib/catalog/calculation-identities.ts': 'a54a645c89da1bc18d8a2f2ac41b97be66a70829',
     # re-pinned after monk-unarmed-damage: catalogCalculationV1Files gains src/lib/character-sheet-monk-unarmed.ts,
     # which is not lane-eligible. Neither were rotation-7's src/lib/character-sheet-favored-class-rewards.ts and
     # src/lib/catalog/data/reviewed-favored-class-rewards.json, nor rotation-5's character-sheet-lists.ts. So the
     # closure still names no lane-eligible path, and a light change still cannot move the pin.
-    'src/lib/catalog/runtime-compatibility.ts': '92789fd13f09c9a1bb807e668c19a257fe218e3e',
+    'src/lib/catalog/runtime-compatibility.ts': '3603dbb3e8395cee147a8a297dff3cea32eb64f2',
     'scripts/orchestration/codegen.sh': 'b5c660a68c79c9808ab7a8f4dd224ed7ac862268',
     'scripts/local-convex/codegen.ts': 'fc9e4cb8f2be3ba3f7c71b926c2b7a51d3d3edfe',
     # re-pinned with debt-7 fix r1: the rule only follows more aliases (a binding rebound from itself, a namespace's
