@@ -9,4 +9,4 @@
 // src/lib/catalog/calculation-identities.ts whose supported window drops it.
 // Outside the calculation closure: recording it never rotates the identity.
 export const productionActivatedCalculationIdentity: string | null =
-  'sha256:7f8daf9b38ffcb6945b47e9132723954f39a9f5c1a34ab15f0632e12f32c5cc7';
+  'sha256:050d12a4e8bbf9b173e9faa0c1136652cd1a1d5d827877499202499729c21c51';
