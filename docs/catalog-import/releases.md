@@ -36,6 +36,19 @@ families in that checkout, refresh verification and build a compatible release.
 
 ### Calculation history
 
+Candidate 15 changes shared daily uses, Channel Energy, Rage and training.
+The current calculation becomes
+`sha256:050d12a4e8bbf9b173e9faa0c1136652cd1a1d5d827877499202499729c21c51`.
+The release 1 calculation remains available as prior
+(`sha256:7f8daf9b38ffcb6945b47e9132723954f39a9f5c1a34ab15f0632e12f32c5cc7`).
+For an installation on release 1, first activate a separately qualified
+intermediate release with the previous content and the new calculator.
+Then [record the active identity](#after-a-deploy-that-rotates-the-calculation-identity)
+and verify the party upgrade was built against that intermediate fingerprint.
+Do not install the standalone or direct comparison artifact in this sequence.
+Each production step requires separate approval. This history describes the
+candidate and does not attest production activation.
+
 #711 rotates the calculation identity once for the intentionally changed runtime closure: connected Companion graph reads now stream through shared budgets, and prepared-sheet loading can use the caller's shared budget for coherent grouped publication. Calculation rules and numeric formulas stay the same. The previous current identity remains supported as the retained prior; its predecessor moves to the superseded list. Only the current independent test expectation changes; dated immutable evidence stays unchanged.
 
 The TypeScript compiler API and ESLint update replaces the Attack Routine weapon guard with an equivalent optional-chain check. This changes the calculation closure's exact bytes and rotates its provisional identity; calculation behavior, runtime dependencies and accepted inputs stay unchanged. The previous current identity remains supported as the retained prior, and historical artifact evidence stays unchanged.
