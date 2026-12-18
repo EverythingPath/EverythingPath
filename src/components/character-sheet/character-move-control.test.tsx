@@ -185,6 +185,7 @@ test('nothing moves before eligibility is known, for anyone else, or during main
 
   view.rerender(<Host state={movement()} />);
   expect(button('Move to campaign')).toBeEnabled();
+  expect(button('Leave campaign')).not.toHaveAttribute('title');
   expect(button('Leave campaign')).toHaveAccessibleDescription(leaveText);
   expect(screen.queryByText(/Full character/)).not.toBeInTheDocument();
 

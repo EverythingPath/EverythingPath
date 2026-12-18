@@ -355,7 +355,11 @@ test('within the first increment there is no penalty, and a reload-limited cross
   expect(numbers(list(card, 'Full attack'), 'attack')).toHaveLength(2);
   expect(within(card).queryByRole('list', { name: /attack rate$/ })).toBeNull();
 
-  show(archer(6, [{ ...shot, weaponEntryId: 'crossbow', revision: 1 }]));
+  const crossbow = archer(6, [
+    { ...shot, weaponEntryId: 'crossbow', revision: 1 },
+  ]);
+  expect(crossbow.calculated.attackRoutines[0]?.full).toHaveLength(1);
+  show(crossbow);
   expect(numbers(list(card, 'Single or full attack'), 'attack')).toEqual([
     'Sword strike single attack: attack +8, breakdown',
   ]);
@@ -513,10 +517,11 @@ test('natural attacks after a weapon are secondary on each line, with their own 
 });
 
 test('a natural attack on its own is primary in its single and full attacks', () => {
-  const card = renderCard(
-    naturalFighter([{ id: 'jaws', name: 'Jaws', weaponEntryId: 'bite' }]),
-    'Jaws',
-  );
+  const jaws = naturalFighter([
+    { id: 'jaws', name: 'Jaws', weaponEntryId: 'bite' },
+  ]);
+  expect(jaws.calculated.attackRoutines[0]?.full).toHaveLength(1);
+  const card = renderCard(jaws, 'Jaws');
   expect(numbers(list(card, 'Single or full attack'), 'attack')).toEqual([
     expect.stringMatching(
       /^Jaws single attack, primary natural attack: attack /,

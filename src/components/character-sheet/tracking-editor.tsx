@@ -11,7 +11,12 @@ import { Input } from '~/components/ui/input';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
 import { playStateSchema, type PlayState } from '~/lib/sheet-play';
 import { classifyWriteFailure } from '~/lib/write-outcome';
-import { playForm, restoresDaily, saveValues } from './play-resources';
+import {
+  spentCount,
+  playForm,
+  restoresDaily,
+  saveValues,
+} from './play-resources';
 import type { Tracking } from './daily-tracking';
 import { TrackingRow } from './tracking-row';
 // The storage limit applies to changed records, not empty slots.
@@ -19,6 +24,34 @@ const editorSchema = z.object({
   ...playStateSchema.shape,
   rows: playStateSchema.shape.rows.element.array(),
 });
+
+const spendingReasons = {
+  inactiveChannel:
+    'spent on an inactive entry. Excluded from the current allowance.',
+  inactive:
+    'spent. The extra counter is inactive. Excluded from current allowances.',
+  omitted: 'spent. Counters omitted at the 300-resource limit.',
+  unresolved: 'spent. The daily allowance is unresolved.',
+};
+
+function trackingWarnings(current: Tracking, rested: boolean) {
+  return (
+    <>
+      {current.truncated ? (
+        <p className="text-amber-300">
+          Only the first 300 trackable resources are shown. Check unusually high
+          scores or duplicate sources.
+        </p>
+      ) : null}
+      {!rested &&
+        current.notices.map(({ key, name, unit, spent, reason }) => (
+          <p key={key} className="text-muted-foreground text-xs">
+            {name} · {spentCount(spent, unit)} {spendingReasons[reason]}
+          </p>
+        ))}
+    </>
+  );
+}
 
 export function TrackingEditor({
   current,
@@ -56,17 +89,21 @@ export function TrackingEditor({
   } = form;
   const { fields, append, remove } = useFieldArray({ control, name: 'rows' });
 
-  const change = (index: number, value: number) => {
-    begin();
+  const setCount = (index: number, value: number) => {
     setValue(`rows.${index}.value`, value, {
       shouldDirty: true,
       shouldValidate: true,
     });
   };
+  function change(index: number, value: number) {
+    begin();
+    setCount(index, value);
+  }
   function resetDaily() {
+    begin();
     setRested(true);
     resources.forEach((resource, i) => {
-      if (restoresDaily(resource)) change(i, 0);
+      if (restoresDaily(resource)) setCount(i, 0);
     });
   }
   async function submit(data: PlayState) {
@@ -116,12 +153,7 @@ export function TrackingEditor({
         aria-describedby={maintenance.readOnly ? reason : undefined}
         className="min-w-0 space-y-2 text-sm max-md:[&_button]:min-h-11 max-md:[&_input]:min-h-11"
       >
-        {current.truncated ? (
-          <p className="text-amber-300">
-            Only the first 300 trackable resources are shown. Check unusually
-            high scores or duplicate sources.
-          </p>
-        ) : null}
+        {trackingWarnings(current, rested)}
         {companion ? (
           <label className="block">
             Paper Hit Dice
@@ -155,6 +187,7 @@ export function TrackingEditor({
               <TrackingRow
                 key={field.id}
                 resource={resource}
+                rested={rested}
                 collections={current.collections}
                 form={form}
                 i={i}
@@ -182,7 +215,7 @@ export function TrackingEditor({
           >
             Add effect
           </Button>
-          {resources.some(restoresDaily) ? (
+          {current.canRest ? (
             <Button
               data-restore
               type="button"

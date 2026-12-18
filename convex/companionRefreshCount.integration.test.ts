@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { readCharacterSheetData } from './lib/characterSheetData';
+import { loadLinkedInputContext } from './lib/characterSheetLinkedInputReader';
+import { readCompanionProjectionSupport } from './lib/companionRelationships';
+
 import { sheetCampaign } from '../tests/sheet-campaign';
 import { calculateMilitiaCharacterFacts } from './lib/militiaCharacterFacts';
 import { holdScheduledFunctions } from '../tests/catalog-copy-turns';
@@ -480,25 +484,58 @@ const switchRace = (sheet: Fixture) =>
     operationId: 'switch-away',
   });
 
-test('removing a trait attributes disabled links without refreshing their familiars', async () => {
-  const sheet = await fixture();
-  const links = await linkDisabledFamiliars(sheet, 17);
-  const before = await rowsOf(sheet, links);
-  const records = await companionRecords(sheet, links);
-  await sheet.owner.mutation(api.characterSheet.setRacialTraitSelected, {
-    ...sheet.scope,
-    catalogEntryId: sheet.catalog.alternate,
-    selected: false,
+const changes = {
+  'racial-trait picker': {
     operationId: 'deselect',
-  });
-  expectRows(await rowsOf(sheet, links), before, {
-    status: 'interrupted',
-    sources: disabledTrait(sheet),
-    manuallyInterrupted: false,
-    lastOperationId: 'deselect',
-  });
-  expect(await companionRecords(sheet, links)).toEqual(records);
-}, 60000);
+    run: (sheet: Fixture) =>
+      sheet.owner.mutation(api.characterSheet.setRacialTraitSelected, {
+        ...sheet.scope,
+        catalogEntryId: sheet.catalog.alternate,
+        selected: false,
+        operationId: 'deselect',
+      }),
+  },
+  'race picker': {
+    operationId: 'switch-away',
+    run: switchRace,
+  },
+  'one-off race': {
+    operationId: 'one-off-race',
+    run: (sheet: Fixture) =>
+      sheet.owner.mutation(api.catalogCopies.createOneOff, {
+        ...sheet.scope,
+        operationId: 'one-off-race',
+        definition: race('One-off race'),
+      }),
+  },
+} as const;
+
+describe('(a) attribution alone does not count', () => {
+  test.each(
+    (['racial-trait picker', 'race picker', 'one-off race'] as const).flatMap(
+      (path) => [16, 17].map((count) => [path, count] as const),
+    ),
+  )(
+    'the %s, taking away the Racial Trait source of %i familiars that are interrupted with that source switched off, succeeds, attributes each link to it, leaves each interrupted and rewrites no facts',
+    async (path, count) => {
+      const sheet = await fixture();
+      const links = await linkDisabledFamiliars(sheet, count);
+      const before = await rowsOf(sheet, links);
+      const records = await companionRecords(sheet, links);
+      await changes[path].run(sheet);
+      if (path === 'one-off race' && count === 17)
+        await changes[path].run(sheet);
+      expectRows(await rowsOf(sheet, links), before, {
+        status: 'interrupted',
+        sources: disabledTrait(sheet),
+        manuallyInterrupted: false,
+        lastOperationId: changes[path].operationId,
+      });
+      expect(await companionRecords(sheet, links)).toEqual(records);
+    },
+    60000,
+  );
+});
 
 describe('readers after the change count', () => {
   test('a third Druid level with 16 active wolves succeeds and refreshes each', async () => {
@@ -584,6 +621,23 @@ describe('readers before the change count', () => {
     expect(await sheetFacts(sheet, links)).toEqual([unsupportedWolf]);
   }, 60000);
 
+  test('dropping the last counting source of 16 companions interrupted by hand succeeds and attributes each', async () => {
+    const sheet = await fixture();
+    const links = await linkWolves(sheet, {
+      count: 16,
+      state: 'manual',
+      progression: false,
+    });
+    const before = await rowsOf(sheet, links);
+    await dropDruidLevel(sheet);
+    expectRows(await rowsOf(sheet, links), before, {
+      status: 'interrupted',
+      sources: druidBond(sheet, true),
+      manuallyInterrupted: true,
+      lastOperationId: 'drop-level',
+    });
+  }, 60000);
+
   test('dropping the last counting source of 17 companions interrupted by hand is refused and writes nothing', async () => {
     const sheet = await fixture();
     await seedCompanions(sheet, 17, 'manual');
@@ -594,10 +648,10 @@ describe('readers before the change count', () => {
 });
 
 describe('mixed links', () => {
-  test('dropping a level refreshes the active wolf and only attributes the disabled one', async () => {
+  test('dropping the Druid level of 10 active wolves and 10 wolves with their source switched off succeeds: the active ones are refreshed, the others attributed only', async () => {
     const sheet = await fixture();
-    const active = await linkWolves(sheet, { count: 1, state: 'active' });
-    const disabled = await linkWolves(sheet, { count: 1, state: 'disabled' });
+    const active = await linkWolves(sheet, { count: 10, state: 'active' });
+    const disabled = await linkWolves(sheet, { count: 10, state: 'disabled' });
     const before = {
       active: await rowsOf(sheet, active),
       disabled: await rowsOf(sheet, disabled),
@@ -689,28 +743,6 @@ describe('a caller’s write is what the caller wrote in this call', () => {
       (await relationshipRows(sheet)).find((row) => row._id === upstreamLink),
     ).toMatchObject({ status: 'active', lastOperationId: 'link-upstream' });
     expect(await facts()).toEqual(factsBefore);
-  }, 60000);
-
-  test('a one-off race repeated with its operation id beside 17 interrupted familiars whose source is off succeeds both times', async () => {
-    const sheet = await fixture();
-    const links = await linkDisabledFamiliars(sheet, 17);
-    const before = await rowsOf(sheet, links);
-    const records = await companionRecords(sheet, links);
-    const repeat = () =>
-      sheet.owner.mutation(api.catalogCopies.createOneOff, {
-        ...sheet.scope,
-        operationId: 'one-off-race',
-        definition: race('One-off race'),
-      });
-    await repeat();
-    await repeat();
-    expectRows(await rowsOf(sheet, links), before, {
-      status: 'interrupted',
-      sources: disabledTrait(sheet),
-      manuallyInterrupted: false,
-      lastOperationId: 'one-off-race',
-    });
-    expect(await companionRecords(sheet, links)).toEqual(records);
   }, 60000);
 
   // Each direct writer of a relationship row has that row's Companion
@@ -1035,6 +1067,52 @@ describe('reading is by what a Companion’s facts read', () => {
     await expect(switchRace(sheet)).rejects.toThrow(tooLarge);
     expect(await snapshot(sheet)).toEqual(before);
   }, 60000);
+  test('the permanent support the before-state and the reconciliation read equals the support the fact reader builds for the permanent projection', async () => {
+    const sheet = await fixture();
+    const [wolf] = await linkWolves(sheet, { count: 1, state: 'active' });
+    if (!wolf) throw new Error('Missing link');
+    const compare = (relationshipId: Id<'companionRelationship'>) =>
+      sheet.t.run(async (ctx) => {
+        const character = await ctx.db.get(
+          'character',
+          sheet.scope.characterId,
+        );
+        const relationship = await ctx.db.get(
+          'companionRelationship',
+          relationshipId,
+        );
+        if (!character || !relationship) throw new Error('Missing rows');
+        const associated = await readCharacterSheetData(ctx, character);
+        if (!associated) throw new Error('Missing sheet');
+        const context = await loadLinkedInputContext(ctx, {
+          scope: { sheet: associated, relationship, saved: [] },
+          projection: 'permanent',
+          readEndpoint: async (id) => {
+            const endpoint = await ctx.db.get('character', id);
+            return {
+              accessible: true,
+              sheet: endpoint
+                ? await readCharacterSheetData(ctx, endpoint)
+                : null,
+            };
+          },
+        });
+        const supports = readCompanionProjectionSupport(associated);
+        expect(supports.permanent).toEqual(context.support);
+        return supports.current.countingEntries.size ===
+          supports.permanent.countingEntries.size &&
+          [...supports.current.countingEntries].every((entry) =>
+            supports.permanent.countingEntries.has(entry),
+          )
+          ? 'same'
+          : 'differ';
+      });
+    // Without a short effect the two projections count the same entries.
+    expect(await compare(wolf.relationshipId)).toBe('same');
+    const standard = await permanentOnlySource(sheet);
+    // With it, the standard trait counts only permanently.
+    expect(await compare(standard.relationshipId)).toBe('differ');
+  }, 60000);
 });
 
 /**
@@ -1114,16 +1192,32 @@ describe('a writer’s own row counts where nothing else does', () => {
     60000,
   );
 
-  test('interrupting a disabled link beside 15 readers succeeds at the limit', async () => {
-    const sheet = await fixture();
-    const target = await ownRowBeside(sheet, 15);
-    const before = await rowsOf(sheet, [target]);
-    await ownRowWrites.interrupt(sheet, target.relationshipId);
-    expectRows(await rowsOf(sheet, [target]), before, {
-      status: 'interrupted',
-      sources: druidBond(sheet, false),
-      manuallyInterrupted: true,
-      lastOperationId: 'own-row',
-    });
-  }, 60000);
+  test.each(ownRowWriters)(
+    '%s on a disabled link beside 15 readers succeeds at the limit',
+    async (writer) => {
+      const sheet = await fixture();
+      const target = await ownRowBeside(sheet, 15);
+      const before = await rowsOf(sheet, [target]);
+      await ownRowWrites[writer](sheet, target.relationshipId);
+      expectRows(await rowsOf(sheet, [target]), before, {
+        status: 'interrupted',
+        sources:
+          writer === 'addSource'
+            ? [
+                ...druidBond(sheet, false),
+                {
+                  key: 'second-bond',
+                  label: 'Second bond',
+                  enabled: false,
+                  sheetEntryId: sheet.druidLevel,
+                  ruleKind: 'druidCompanion',
+                },
+              ]
+            : druidBond(sheet, false),
+        manuallyInterrupted: writer === 'interrupt',
+        lastOperationId: 'own-row',
+      });
+    },
+    60000,
+  );
 });

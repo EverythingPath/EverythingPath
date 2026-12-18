@@ -12,9 +12,11 @@ import { listEquipmentWarnings } from './equipment-statistics';
 import { BreakdownNotes } from './breakdown-notes';
 import { EntryStateEditor } from './entry-state-editor';
 import { InlineDeleteQuestion } from './inline-delete-question';
+import { trainingDescription } from './entry-rule-values';
 import { RuleValueChips } from './rule-value-chips';
 import { SelectionChecks } from './selection-checks';
-import { entryFocusAttribute } from './sheet-catalog-context';
+import { abundantTactics } from '~/lib/character-sheet-training';
+import { entryFocusAttribute, useSheetCatalog } from './sheet-catalog-context';
 import { action, chip, SaveFeedback } from './sheet-parts';
 import type {
   SheetWarningView,
@@ -78,6 +80,7 @@ function StateChips({ row }: { row: GrantEntryView }) {
 /** Where the entry comes from and what the table recorded on it. */
 function RowDetails({ row }: { row: GrantEntryView }) {
   const recorded = [
+    useTacticsStatus(row),
     row.choice
       ? `${row.selection?.choiceLabel ?? 'Choice'}: ${row.choice}`
       : null,
@@ -133,6 +136,7 @@ export function GrantEntryRow({
   const [open, setOpen] = useState<OpenPanel>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const discardButton = useRef<HTMLButtonElement>(null);
+  const identity = row.ruleIdentity;
   const status = actions.statusFor(row.rowId);
   const isSaving = status.kind === 'saving';
   const isDisabled = isSaving || maintenance.readOnly;
@@ -269,6 +273,7 @@ export function GrantEntryRow({
       {open === 'editor' ? (
         <EntryStateEditor
           subject={row.name}
+          identity={identity}
           choiceLabel={row.selection?.choiceLabel}
           choice={row.choice}
           notes={row.notes}
@@ -320,4 +325,20 @@ export function GrantEntryRow({
       ) : null}
     </div>
   );
+}
+
+function useTacticsStatus(row: GrantEntryView) {
+  const snapshot = useSheetCatalog()?.snapshot;
+  if (
+    row.ruleIdentity !== abundantTactics ||
+    !row.counting ||
+    row.dailyMaxima?.some((m) => m.training)
+  )
+    return null;
+  const applied = snapshot?.calculated.dailyMaxima.find(
+    (maximum) => maximum.training?.sourceId === row.rowId,
+  );
+  return applied
+    ? trainingDescription(applied)
+    : 'No extra uses. Edit to select a previously learned weapon group and an active combat feat.';
 }

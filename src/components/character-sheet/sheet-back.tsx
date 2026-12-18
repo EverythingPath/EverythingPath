@@ -27,7 +27,7 @@ export function SheetBack({
       asChild
       variant="ghost"
       size="sm"
-      className={compact ? 'size-10 shrink-0 p-0' : '-ml-2 min-h-9 px-2'}
+      className={compact ? 'size-11 shrink-0 p-0' : '-ml-2 min-h-9 px-2'}
     >
       <GuardedLink
         href={back.href}

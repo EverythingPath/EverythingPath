@@ -545,3 +545,29 @@ test('a personal adjustment shows its maximum on its row, and its increase not c
     ),
   ).toBeVisible();
 });
+
+test('the reservoir is measured in points, without a daily spending cap', () => {
+  renderSheet(
+    buildSheet({
+      adjustments: [
+        {
+          id: 'reservoir',
+          name: 'Arcane Reservoir',
+          modifiers: [],
+          ruleValues: [
+            {
+              kind: 'dailyMaximum',
+              key: 'classFeat_arcaneReservoir',
+              unit: 'points',
+              amount: 7,
+            },
+            { kind: 'dailyMaximum', key: 'house', unit: 'points', amount: 4 },
+          ],
+        },
+      ],
+    }),
+  );
+  const chips = within(row('Arcane Reservoir'));
+  expect(chips.getByText('7 points')).toBeVisible();
+  expect(chips.getByText('4 points/day')).toBeVisible();
+});

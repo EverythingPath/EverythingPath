@@ -1,4 +1,8 @@
 import {
+  PendingEdits,
+  type PendingEdit,
+} from '../campaign-shell/pending-edits';
+import {
   buildSheet,
   withClasses,
   calculateFixtureSheet as calculateCharacterSheet,
@@ -23,8 +27,13 @@ import {
   abilityTargets,
   defaultAbilityScores,
   type AbilityScores,
+  type DailyMaximum,
 } from '~/lib/character-sheet';
-import { playResources } from './play-resources';
+import { resolveDailyMaxima } from '../../lib/character-sheet-feature-numbers';
+import type { PlayState } from '../../lib/sheet-play';
+import { playResources, playForm, saveValues } from './play-resources';
+import { tracking } from './daily-tracking';
+import { TrackingEditor } from './tracking-editor';
 import { SkillRankCell } from './skill-rank-cell';
 import { CharacterSheetPage } from './character-sheet-page';
 import { CharacterSheetBlocks } from './character-sheet-blocks-test-fixture';
@@ -498,7 +507,9 @@ test('maintenance keeps the sheet readable and navigation available while disabl
 test('a fresh sheet shows the name once, one blank Unspecified level and six tens, with Back to the origin', () => {
   renderSheet(sheet());
   expect(screen.getByRole('heading', { level: 1, name: 'Kesh' })).toBeVisible();
-  expect(screen.getAllByRole('heading', { name: 'Kesh' })).toHaveLength(1);
+  expect(screen.getAllByText('Kesh')).toHaveLength(1);
+  expect(fieldValue('Kind')).toHaveTextContent('PC');
+  expect(fieldValue('Notes')).toHaveTextContent('Rides with the militia.');
   expect(
     screen.getByRole('link', { name: 'Characters & officers' }),
   ).toHaveAttribute('href', '/campaigns/campaign-1/characters');
@@ -1647,6 +1658,7 @@ test('the prepared spell summary opens the exact spent slot without spending a s
     ),
   });
   area('Spells');
+  expect(screen.getByRole('region', { name: 'Spellcasting' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
   fireEvent.click(screen.getByRole('button', { name: 'Hide tracking' }));
   const tracking = within(
@@ -1675,7 +1687,7 @@ test('the prepared spell summary opens the exact spent slot without spending a s
 test('open choices reaches an unfinished level from another area without saving', async () => {
   renderSheet(sheet());
   area('Skills');
-  fireEvent.click(screen.getByRole('button', { name: 'Open choices' }));
+  fireEvent.click(screen.getByRole('button', { name: /\d+ open choices?/ }));
   fireEvent.click(
     within(screen.getByRole('dialog')).getByRole('button', {
       name: /Level 1 · Hit points/,
@@ -1730,10 +1742,10 @@ test('a noncaster has five areas, with companions and proficiencies in Features'
   );
   expect(nav.queryByRole('button', { name: 'Spells' })).toBeNull();
   for (const [name, regions] of [
-    ['Character', ['Race', 'Class Levels', 'Ability scores']],
+    ['Character', ['Character', 'Race', 'Class Levels', 'Ability scores']],
     ['Combat', ['Defenses', 'Offense', 'Ability damage and drain']],
     ['Skills', ['Skills']],
-    ['Equipment', ['Equipment']],
+    ['Equipment (Gear)', ['Equipment']],
     ['Features', ['Feats & traits', 'Proficiencies']],
   ] as const) {
     area(name);
@@ -1750,6 +1762,21 @@ test('a noncaster has five areas, with companions and proficiencies in Features'
   expect(
     within(companions).getByRole('button', { name: 'Create Companion' }),
   ).toBeEnabled();
+});
+
+test('settings and custom content remain reachable from the character menu', async () => {
+  renderSheet(sheet());
+  for (const [name, regions] of [
+    [/Creation settings/, ['Creation settings']],
+    [/Custom content/, ['Catalog', 'Personal adjustments', 'Sheet entries']],
+  ] as const) {
+    fireEvent.click(screen.getByRole('button', { name: 'Character menu' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name }),
+    );
+    for (const label of regions)
+      expect(await screen.findByRole('region', { name: label })).toBeVisible();
+  }
 });
 
 test('a concurrent rename can be reviewed without discarding a notes draft', async () => {
@@ -1861,4 +1888,762 @@ test('leaving a rank field a second time during a save commits the correction on
   expect(save.mock.calls).toEqual([[2], [3]]);
   fireEvent.change(field, { target: { value: '4' } });
   await waitFor(() => expect(screen.queryByText('Ranks saved.')).toBeNull());
+});
+
+test('rank retry explains the refusal first and keeps keyboard focus through failure and success', async () => {
+  const save = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValue(undefined);
+  const cell = (ranks: number) => (
+    <SkillRankCell skill="Climb" level={1} ranks={ranks} save={save} />
+  );
+  const view = render(cell(0));
+  const field = screen.getByRole('spinbutton');
+  field.focus();
+  fireEvent.change(field, { target: { value: '3' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  const retry = await screen.findByRole('button', { name: /Save Climb/ });
+  expect(
+    screen.getByRole('alert').compareDocumentPosition(retry) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  view.rerender(cell(1));
+  await screen.findByText('Updated by another player. Your edits are kept.');
+  expect(field).toHaveValue(3);
+  await act(async () => retry.focus());
+  expect(retry).toHaveFocus();
+  expect(save.mock.calls).toEqual([[3]]);
+  await act(async () => {
+    fireEvent.click(retry);
+    expect(field).toHaveFocus();
+  });
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue(3);
+  const again = screen.getByRole('button', { name: /Save Climb/ });
+  again.focus();
+  fireEvent.click(again);
+  await screen.findByText('Ranks saved.');
+  expect(field).toHaveFocus();
+  expect(save.mock.calls).toEqual([[3], [3], [3]]);
+});
+
+test('pointer retries after keyboard use leave the numeric field unfocused', async () => {
+  const save = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValue(undefined);
+  render(<SkillRankCell skill="Climb" level={1} ranks={0} save={save} />);
+  const field = screen.getByRole('spinbutton');
+  field.focus();
+  fireEvent.change(field, { target: { value: '3' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  for (const attempt of [2, 3]) {
+    const button = await screen.findByRole('button', { name: /Save Climb/ });
+    button.focus();
+    expect(save).toHaveBeenCalledTimes(attempt - 1);
+    fireEvent.click(button, { detail: 1 });
+    expect(field).not.toHaveFocus();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(attempt));
+  }
+  await screen.findByText('Ranks saved.');
+  expect(field).not.toHaveFocus();
+  expect(save.mock.calls).toEqual([[3], [3], [3]]);
+});
+
+test('leaving the rank saves once and a pending retry lets focus move on', async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const save = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockReturnValueOnce(pending);
+  render(
+    <>
+      <SkillRankCell skill="Climb" level={1} ranks={0} save={save} />
+      <button>Next</button>
+    </>,
+  );
+  const field = screen.getByRole('spinbutton');
+  const next = screen.getByText('Next');
+  field.focus();
+  fireEvent.change(field, { target: { value: '4' } });
+  next.focus();
+  const retry = await screen.findByRole('button', { name: /Save Climb/ });
+  expect(next).toHaveFocus();
+  retry.focus();
+  fireEvent.click(retry);
+  expect(field).toHaveFocus();
+  await screen.findByText('Saving…');
+  expect(field).toHaveFocus();
+  next.focus();
+  await act(async () => finish());
+  await screen.findByText('Ranks saved.');
+  expect(next).toHaveFocus();
+  expect(save.mock.calls).toEqual([[4], [4]]);
+});
+
+test('inactive spending without a host stays visible until rest and invalid edits show no balance', async () => {
+  const snapshot = buildSheet({});
+  const saved = {
+    rows: [{ key: 'daily:pool:extraRage:classFeat_bloodrage', value: 4 }],
+  };
+  const current = tracking({
+    ...snapshot,
+    entries: snapshot.entries.map((entry) =>
+      entry.kind === 'base'
+        ? { ...entry, play: { revision: 1, data: saved } }
+        : entry,
+    ),
+    calculated: {
+      ...snapshot.calculated,
+      dailyMaxima: [
+        {
+          key: 'classFeat_rage',
+          entryId: 'rage',
+          ruleValueIndex: 0,
+          sources: [{ entryId: 'rage', name: 'Rage' }],
+          unit: 'rounds',
+          value: 12,
+        },
+      ],
+    },
+  });
+  const save = vi.fn(async () => undefined);
+  const noop = () => undefined;
+  render(
+    <TrackingEditor
+      current={current}
+      reveal={noop}
+      dirty
+      changed={false}
+      companion={false}
+      begin={noop}
+      discard={noop}
+      save={save}
+    />,
+  );
+  const inactive = /Extra Rage · 4 rounds spent. The extra counter is inactive/;
+  expect(screen.getByText(inactive)).toBeVisible();
+  const input = screen.getByRole('spinbutton', { name: 'Rage · rounds spent' });
+  for (const value of ['', '-1']) {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByText('Save tracking'));
+    await screen.findByText('Whole number, 0–9999.');
+    expect(screen.queryByText(/of 12 left/)).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  }
+  fireEvent.click(screen.getByText('Restore daily uses'));
+  expect(screen.queryByText(inactive)).toBeNull();
+  expect(screen.getByText(/12 of 12 left/)).toBeVisible();
+  fireEvent.click(screen.getByText('Discard edits'));
+  expect(screen.getByText(inactive)).toBeVisible();
+});
+
+const channelHost: DailyMaximum = {
+  key: 'classFeat_channelEnergy',
+  entryId: 'grant',
+  ruleValueIndex: 1,
+  unit: 'uses',
+  sources: [{ entryId: 'grant', name: 'Channel Energy' }],
+  value: 9,
+};
+
+function trackingSheet(maxima: DailyMaximum[], saved: PlayState, earlier = 0) {
+  const snapshot = buildSheet({});
+  return {
+    ...snapshot,
+    entries: snapshot.entries.map((entry) =>
+      entry.kind === 'base'
+        ? { ...entry, play: { revision: 1, data: saved } }
+        : entry,
+    ),
+    calculated: {
+      ...snapshot.calculated,
+      dailyMaxima: [
+        ...Array.from({ length: earlier }, (_, i) => ({
+          ...channelHost,
+          key: 'other',
+          sources: [{ entryId: String(i), name: 'Other' }],
+          entryId: String(i),
+        })),
+        ...maxima,
+      ],
+    },
+  };
+}
+
+function openEditor(maxima: DailyMaximum[], saved: PlayState, earlier: number) {
+  const current = tracking(trackingSheet(maxima, saved, earlier));
+  expect(current.resources).toHaveLength(300);
+  expect(saveValues(playForm(current.resources, saved), saved)).toEqual(saved);
+  expect(saveValues(playForm(current.resources), saved, true).rows).toEqual([]);
+  const noop = () => undefined;
+  const save = vi.fn(async (_data: PlayState) => undefined);
+  const view = render(
+    <TrackingEditor
+      current={current}
+      reveal={noop}
+      dirty={false}
+      changed={false}
+      companion={false}
+      begin={noop}
+      discard={noop}
+      save={save}
+    />,
+  );
+  expect(
+    Boolean(
+      view.queryByText(/Only the first 300 trackable resources are shown/),
+    ),
+  ).toBe(current.truncated);
+  return { ...view, save };
+}
+
+const mixedChannel: DailyMaximum = {
+  ...channelHost,
+  key: 'extraChannel',
+  entryId: 'feat',
+  value: 2,
+  pool: {
+    key: 'extraChannel',
+    amount: 2,
+    targets: [
+      { key: channelHost.key, name: 'Channel Energy' },
+      { key: 'school', name: 'School' },
+    ],
+  },
+};
+
+test.each([0, 1, 2])(
+  'with space for %i shared rows the pool stays active at the tracking limit',
+  (room) => {
+    const saved = {
+      rows: [
+        { key: 'daily:1:grant', value: 11 },
+        { key: 'daily:pool:extraChannel:school', value: 1 },
+      ],
+    };
+    const { container, queryAllByText } = openEditor(
+      [channelHost, mixedChannel],
+      saved,
+      299 - room,
+    );
+    expect(queryAllByText(/Only the first 300/)).toHaveLength(
+      room === 2 ? 0 : 1,
+    );
+    expect(container).not.toHaveTextContent('extra counter is inactive');
+    expect(container).toHaveTextContent('2 over the daily allowance');
+    expect(container).toHaveTextContent(
+      'This balance covers only this ability’s own uses. Spending here leaves shared extras unchanged.',
+    );
+    expect(queryAllByText(/1 of 2 left across all abilities/)).toHaveLength(
+      room,
+    );
+    expect(
+      queryAllByText('Only spending recorded as extras reduces this pool.'),
+    ).toHaveLength(room);
+    expect(
+      queryAllByText(
+        /1 spent on abilities outside this list still counts against this pool/,
+      ),
+    ).toHaveLength(room === 1 ? 1 : 0);
+    expect(
+      queryAllByText(
+        'Extra Channel · 1 use spent. Counters omitted at the 300-resource limit.',
+      ),
+    ).toHaveLength(room === 0 ? 1 : 0);
+  },
+);
+
+test('a limited Paladin row still counts spending on the omitted channel', () => {
+  const paladin = {
+    key: 'pf1/tHObxrPeyhimmz9V',
+    name: 'Channel Positive Energy',
+    limit: 1,
+  };
+  const pool = {
+    ...mixedChannel.pool!,
+    targets: [paladin, { key: channelHost.key, name: 'Channel Energy' }],
+  };
+  const { container } = openEditor(
+    [channelHost, { ...mixedChannel, pool }],
+    { rows: [{ key: 'daily:pool:extraChannel:' + channelHost.key, value: 1 }] },
+    298,
+  );
+  expect(container).toHaveTextContent(
+    'Extra Paladin channels · up to 1 of 1 left · shared grant of 2',
+  );
+  expect(container).toHaveTextContent(
+    '1 spent on abilities outside this list still counts against this pool.',
+  );
+  expect(container).toHaveTextContent('Check a split with your GM.');
+  expect(container).not.toHaveTextContent('Counters omitted');
+});
+
+test('a lone host at row 300 already includes both saved extras', () => {
+  const pool = {
+    ...mixedChannel.pool!,
+    targets: [{ key: channelHost.key, name: 'Channel Energy' }],
+  };
+  const { container } = openEditor(
+    [{ ...channelHost, value: 11, pool }],
+    {
+      rows: [
+        { key: 'daily:1:grant', value: 9 },
+        { key: 'daily:pool:extraChannel:' + channelHost.key, value: 1 },
+        { key: 'daily:pool:extraChannel:school', value: 1 },
+      ],
+    },
+    299,
+  );
+  expect(container).toHaveTextContent('0 of 11 left');
+  expect(container).toHaveTextContent(
+    'Recorded spending · 9 base · 1 extra · 1 spent on abilities outside this list still counts against this allowance.',
+  );
+  expect(container).not.toHaveTextContent(
+    /Counters omitted|extra counter is inactive/,
+  );
+});
+
+test.each([
+  [-2, '0 of 0'],
+  [-1, 'up to 1 of 1'],
+] as const)(
+  'the last row respects a Cleric base of %i and the omitted destination',
+  (sum, left) => {
+    const { container } = openEditor(
+      [{ ...channelHost, value: 0, floor: { sum } }, mixedChannel],
+      { rows: [{ key: 'daily:pool:extraChannel:school', value: 1 }] },
+      298,
+    );
+    expect(container).toHaveTextContent(
+      'Extra Cleric channels · ' + left + ' left · shared grant of 2',
+    );
+    expect(container).toHaveTextContent(
+      '1 spent on abilities outside this list still counts against this pool.',
+    );
+    expect(container).toHaveTextContent('Check a split with your GM.');
+    expect(container).not.toHaveTextContent(
+      /Counters omitted|extra counter is inactive/,
+    );
+  },
+);
+
+const rageTargets = [
+  { key: 'classFeat_rage', name: 'Rage' },
+  { key: 'classFeat_bloodrage', name: 'Bloodrage' },
+];
+
+test.each(rageTargets)(
+  'a lone $name at row 300 includes its hidden spend',
+  (target) => {
+    const { container } = openEditor(
+      [
+        {
+          ...channelHost,
+          key: target.key,
+          unit: 'rounds',
+          value: 18,
+          sources: [{ entryId: 'grant', name: target.name }],
+          pool: { key: 'extraRage', amount: 6, targets: [target] },
+        },
+      ],
+      {
+        rows: [
+          { key: 'daily:1:grant', value: 12 },
+          { key: 'daily:pool:extraRage:' + target.key, value: 1 },
+        ],
+      },
+      299,
+    );
+    expect(container).toHaveTextContent(target.name + ' · rounds');
+    expect(container).toHaveTextContent('5 of 18 left');
+    expect(container).toHaveTextContent(
+      'Recorded spending · 12 base · 1 extra',
+    );
+    expect(container).not.toHaveTextContent(
+      /Counters omitted|extra counter is inactive/,
+    );
+  },
+);
+
+test('two omitted pools keep separate sums through save, reload, discard and rest', async () => {
+  const hosts: DailyMaximum[] = rageTargets.map(({ key, name }) => ({
+    ...channelHost,
+    entryId: key,
+    key,
+    unit: 'rounds',
+    value: 12,
+    sources: [{ entryId: key, name }],
+  }));
+  const maxima: DailyMaximum[] = [
+    ...hosts,
+    channelHost,
+    mixedChannel,
+    {
+      ...mixedChannel,
+      unit: 'rounds',
+      key: 'extraRage',
+      value: 6,
+      pool: { key: 'extraRage', amount: 6, targets: rageTargets },
+    },
+  ];
+  const saved = {
+    rows: [
+      ...rageTargets.map(({ key }, i) => ({
+        key: 'daily:pool:extraRage:' + key,
+        value: i + 1,
+      })),
+      ...mixedChannel.pool!.targets.map(({ key }) => ({
+        key: 'daily:pool:extraChannel:' + key,
+        value: 1,
+      })),
+    ],
+  };
+  const first = openEditor(maxima, saved, 300);
+  function notices(view: ReturnType<typeof openEditor>, count: number) {
+    for (const text of ['Extra Rage · 3 rounds', 'Extra Channel · 2 uses']) {
+      expect(
+        view.queryAllByText(
+          text + ' spent. Counters omitted at the 300-resource limit.',
+        ),
+      ).toHaveLength(count);
+    }
+    expect(view.queryAllByText(/Counters omitted/)).toHaveLength(2 * count);
+  }
+  notices(first, 1);
+  fireEvent.click(first.getByText('Save tracking'));
+  await waitFor(() => expect(first.save).toHaveBeenCalledWith(saved));
+  first.unmount();
+  const next = openEditor(maxima, first.save.mock.calls[0]![0], 300);
+  notices(next, 1);
+  fireEvent.click(next.getByText('Restore daily uses'));
+  notices(next, 0);
+  fireEvent.click(next.getByText('Discard edits'));
+  notices(next, 1);
+  fireEvent.click(next.getByText('Restore daily uses'));
+  fireEvent.click(next.getByText('Save tracking'));
+  await waitFor(() => expect(next.save).toHaveBeenCalledWith({ rows: [] }));
+  next.unmount();
+  const empty = openEditor(maxima, next.save.mock.calls[0]![0], 300);
+  notices(empty, 0);
+  expect(empty.container).not.toHaveTextContent(/inactive|unresolved/);
+  empty.unmount();
+  const removed = openEditor(hosts, saved, 300);
+  expect(
+    removed.getByText(
+      'Extra Rage · 3 rounds spent. The extra counter is inactive. Excluded from current allowances.',
+    ),
+  ).toBeVisible();
+  notices(removed, 0);
+}, 15000);
+
+function unresolvedChannel(unresolved: 'grant' | 'feat') {
+  const key = channelHost.key;
+  const common = { choice: null, readsChoice: false };
+  return resolveDailyMaxima({
+    activeEntries: [
+      {
+        ...common,
+        sheetEntryId: 'grant',
+        source: 'grant',
+        name: 'Channel Energy',
+        ruleValues: [{ kind: 'dailyMaximum', amount: 9, key, unit: 'uses' }],
+      },
+      {
+        ...common,
+        sheetEntryId: 'feat',
+        source: 'feat',
+        name: 'Extra Channel',
+        ruleValues: [
+          {
+            kind: 'dailyMaximumIncrease',
+            amount: 2,
+            oncePerSource: true,
+            key,
+            shared: 'extraChannel',
+          },
+        ],
+      },
+    ],
+    rows: () => [],
+    suppressed: () => false,
+    warnChoice: () => undefined,
+    evaluate: (entry) =>
+      entry.sheetEntryId === unresolved
+        ? { kind: 'unresolved' }
+        : { kind: 'value', value: entry.sheetEntryId === 'feat' ? 2 : 9 },
+  });
+}
+
+test('an unresolved increase leaves the destination allowance unknown', () => {
+  const maxima = unresolvedChannel('feat');
+  expect(maxima[0]?.pool).toBeUndefined();
+  expect(maxima[0]?.sources.map((source) => source.name)).toContain(
+    'Extra Channel',
+  );
+  const current = tracking(
+    trackingSheet(maxima, {
+      rows: [{ key: 'daily:pool:extraChannel:' + channelHost.key, value: 1 }],
+    }),
+  );
+  expect(current.notices).toMatchObject([
+    { name: 'Extra Channel', spent: 1, unit: 'uses', reason: 'unresolved' },
+  ]);
+});
+
+test('Restore stages a notice-only rest and only Save clears the unresolved spend', async () => {
+  const key = channelHost.key;
+  const maxima = unresolvedChannel('grant');
+  expect(maxima).toMatchObject([
+    { key, value: null, pool: { key: 'extraChannel', amount: 2 } },
+  ]);
+  const saved = { rows: [{ key: 'daily:pool:extraChannel:' + key, value: 1 }] };
+  const current = trackingSheet(maxima, saved);
+  expect(tracking(current).resources).toEqual([]);
+  const view = renderSheet(current);
+  fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
+  const editor = screen.getByRole('form', { name: 'Track daily use' });
+  const note =
+    'Extra Channel · 1 use spent. The daily allowance is unresolved.';
+  expect(within(editor).getByText(note)).toBeVisible();
+  expect(editor).not.toHaveTextContent(
+    /left|extra counter is inactive|Only the first/,
+  );
+  expect(within(editor).queryByRole('spinbutton')).toBeNull();
+  const save = within(editor).getByText('Save tracking');
+  fireEvent.click(save);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(lastCall().name).toBe('characterSheet:savePlay');
+  expect(lastCall().args).toMatchObject({ expectedRevision: 1, data: saved });
+  await act(async () => lastCall().resolve(null));
+  const restore = within(editor).getByRole('button', {
+    name: 'Restore daily uses',
+  });
+  fireEvent.click(restore);
+  expect(calls).toHaveLength(1);
+  expect(screen.getByText('Unsaved tracking changes')).toBeVisible();
+  expect(screen.queryByText(note)).toBeNull();
+  fireEvent.click(within(editor).getByText('Discard edits'));
+  expect(screen.getByText(note)).toBeVisible();
+  expect(screen.queryByText('Unsaved tracking changes')).toBeNull();
+  fireEvent.click(restore);
+  fireEvent.click(save);
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(lastCall().args).toMatchObject({
+    expectedRevision: 1,
+    data: { rows: [] },
+  });
+  await act(async () => lastCall().resolve(null));
+  view.unmount();
+  renderSheet(trackingSheet(maxima, { rows: [] }));
+  fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
+  expect(screen.queryByText(note)).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: /^Rest$|Restore daily uses/ }),
+  ).toBeNull();
+});
+
+const unresolvedRage: DailyMaximum = {
+  ...channelHost,
+  key: 'classFeat_rage',
+  unit: 'rounds',
+  value: null,
+  sources: [{ entryId: 'grant', name: 'Rage' }],
+};
+
+test.each([
+  {
+    label: 'an inactive counter',
+    maxima: [],
+    key: 'daily:pool:extraRage:classFeat_rage',
+    notice: /Extra Rage · 2 rounds spent. The extra counter is inactive/,
+  },
+  {
+    label: 'an unresolved base',
+    maxima: [unresolvedRage],
+    key: 'daily:1:grant',
+    notice: /Rage · 2 rounds spent. The daily allowance is unresolved/,
+  },
+])(
+  'Rest reaches $label and keeps maintenance and remote changes protected',
+  ({ key, maxima, notice }) => {
+    const sheetWithSpend = (value: number) =>
+      trackingSheet(maxima, { rows: [{ key, value }] });
+    const current = sheetWithSpend(1);
+    maintenance.mockReturnValue({
+      kind: 'maintenance',
+      readOnly: true,
+      message: 'Editing paused.',
+    });
+    const view = renderSheet(current);
+    fireEvent.click(screen.getByRole('button', { name: 'Rest' }));
+    const restore = screen.getByRole('button', { name: 'Restore daily uses' });
+    expect(restore).toBeDisabled();
+    maintenance.mockReturnValue({
+      kind: 'ready',
+      readOnly: false,
+      message: '',
+    });
+    view.show(current);
+    fireEvent.click(restore);
+    view.show(sheetWithSpend(2));
+    expect(screen.getByText(/Tracking changed elsewhere/)).toBeVisible();
+    expect(screen.getByText('Save tracking')).toBeDisabled();
+    fireEvent.click(screen.getByText('Load latest values'));
+    expect(screen.getByText(notice)).toBeVisible();
+    expect(calls).toEqual([]);
+  },
+);
+
+test('only hidden spending on the exact unresolved entry and rule gets a notice', () => {
+  const saved = {
+    rows: [
+      { key: 'daily:0:grant', value: 4 },
+      { key: 'daily:1:other', value: 2 },
+      { key: 'daily:1:grant', value: 0 },
+    ],
+  };
+  const host = unresolvedRage;
+  expect(tracking(trackingSheet([host], saved)).canRest).toBe(false);
+  saved.rows[2]!.value = 3;
+  const current = tracking(trackingSheet([host, host], saved));
+  expect(current.notices).toMatchObject([
+    { name: 'Rage', spent: 3, unit: 'rounds', reason: 'unresolved' },
+  ]);
+  const visible = tracking(
+    trackingSheet([host, { ...host, value: 12 }], saved),
+  );
+  expect(visible.resources).toHaveLength(1);
+  expect(visible.notices).toEqual([]);
+  expect(tracking(trackingSheet([], saved)).canRest).toBe(false);
+});
+
+test.each(rageTargets)(
+  'an unknown $name allowance explains only its own extra destination',
+  ({ key }) => {
+    const host = {
+      ...unresolvedRage,
+      key,
+      sources: [{ entryId: 'grant', name: 'Custom ability' }],
+    };
+    const saved = { rows: [{ key: 'daily:pool:extraRage:' + key, value: 1 }] };
+    const notices = (...maxima: DailyMaximum[]) =>
+      tracking(trackingSheet(maxima, saved)).notices;
+    expect(notices(host)).toMatchObject([
+      { name: 'Extra Rage', spent: 1, reason: 'unresolved' },
+    ]);
+    expect(notices({ ...host, key: 'other' })).toMatchObject([
+      { reason: 'inactive' },
+    ]);
+    expect(notices({ ...host, unit: 'uses' })).toMatchObject([
+      { reason: 'inactive' },
+    ]);
+    expect(
+      notices(host, { ...host, entryId: 'other', value: 12 }),
+    ).toMatchObject([{ reason: 'inactive' }]);
+    const known = tracking(trackingSheet([{ ...host, value: 12 }], saved));
+    expect(known.notices).toEqual([]);
+    expect(known.resources[0]?.inactiveExtra?.value).toBe(1);
+  },
+);
+
+test('a missing destination cannot inherit another ability’s unknown allowance', () => {
+  const saved = {
+    rows: [
+      { key: 'daily:pool:extraRage:classFeat_rage', value: 1 },
+      { key: 'daily:pool:extraRage:classFeat_bloodrage', value: 2 },
+    ],
+  };
+  const current = tracking(trackingSheet([unresolvedRage], saved));
+  expect(current.notices).toMatchObject([
+    { spent: 1, reason: 'unresolved' },
+    { spent: 2, reason: 'inactive' },
+  ]);
+  expect(saveValues(playForm(current.resources, saved), saved)).toEqual(saved);
+});
+
+test('Rest focuses Restore and stages an unresolved base spend without changing other records', async () => {
+  const effect = { key: 'effect:1', label: 'Haste', value: 3 };
+  const stock = { key: 'stock:1', value: 4 };
+  const spell = { key: 'spell:1:2', label: 'Shield', value: 1 };
+  const saved = {
+    paperHitDice: 7,
+    rows: [effect, { key: 'daily:1:grant', value: 3 }, spell, stock],
+  };
+  const pending = new Set<PendingEdit>();
+  snapshot = trackingSheet([unresolvedRage], saved);
+  render(
+    <PendingEdits.Provider value={pending}>{page()}</PendingEdits.Provider>,
+  );
+  const rest = screen.getByRole('button', { name: 'Rest' });
+  rest.focus();
+  fireEvent.click(rest);
+  const restore = await screen.findByRole('button', {
+    name: 'Restore daily uses',
+  });
+  await waitFor(() => expect(restore).toHaveFocus());
+  const note = 'Rage · 3 rounds spent. The daily allowance is unresolved.';
+  expect(screen.getByText(note)).toBeVisible();
+  expect(pending.size).toBe(0);
+  fireEvent.click(restore);
+  expect([...pending]).toEqual([
+    { label: 'daily tracking', save: expect.any(Function) },
+  ]);
+  expect(screen.queryByText(note)).toBeNull();
+  fireEvent.click(screen.getByText('Discard edits'));
+  expect(pending.size).toBe(0);
+  expect(screen.getByText(note)).toBeVisible();
+  expect(calls).toEqual([]);
+  fireEvent.click(restore);
+  fireEvent.click(screen.getByText('Save tracking'));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(lastCall().args.data).toEqual({
+    paperHitDice: 7,
+    rows: [effect, { ...spell, value: 0 }, stock],
+  });
+  await act(async () => lastCall().resolve(null));
+  expect(pending.size).toBe(0);
+});
+
+test('the editor discloses base and extra spending separately before restoring both', async () => {
+  const maxima = unresolvedChannel('grant');
+  const saved = {
+    rows: [
+      { key: 'daily:0:grant', value: 3 },
+      { key: 'daily:pool:extraChannel:' + channelHost.key, value: 1 },
+    ],
+  };
+  renderSheet(trackingSheet(maxima, saved));
+  fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
+  const editor = screen.getByRole('form', { name: 'Track daily use' });
+  const check = () => {
+    for (const text of ['Channel Energy · 3 uses', 'Extra Channel · 1 use']) {
+      expect(
+        within(editor).getByText(
+          text + ' spent. The daily allowance is unresolved.',
+        ),
+      ).toBeVisible();
+    }
+    expect(editor).not.toHaveTextContent(/left|inactive/);
+  };
+  check();
+  fireEvent.click(screen.getByText('Save tracking'));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(lastCall().args.data).toEqual(saved);
+  await act(async () => lastCall().resolve(null));
+  fireEvent.click(screen.getByText('Restore daily uses'));
+  expect(editor).not.toHaveTextContent(/allowance is unresolved/);
+  fireEvent.click(screen.getByText('Discard edits'));
+  check();
+  fireEvent.click(screen.getByText('Restore daily uses'));
+  fireEvent.click(screen.getByText('Save tracking'));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(lastCall().args.data).toEqual({ rows: [] });
+  await act(async () => lastCall().resolve(null));
 });

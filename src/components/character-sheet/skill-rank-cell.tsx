@@ -1,4 +1,5 @@
 'use client';
+import { useRef } from 'react';
 import { usePendingEdit } from '../campaign-shell/pending-edits';
 import { useMaintenanceReasonId } from '~/components/campaign-shell/maintenance-reason';
 import { useInitialMigrationMaintenance } from '~/components/use-initial-migration-maintenance';
@@ -7,6 +8,7 @@ import {
   Form,
   FormControl,
   FormField,
+  FormDescription,
   FormItem,
   FormMessage,
 } from '~/components/ui/form';
@@ -27,12 +29,14 @@ import { useSkillRankForm } from './use-character-sheet-skills';
  */
 export function SkillRankCell({
   skill,
+  exceededCap,
   isOwnChange,
   level,
   ranks,
   save,
 }: {
   skill: string;
+  exceededCap?: number | null;
   isOwnChange?: boolean;
   level: number;
   ranks: number;
@@ -41,6 +45,8 @@ export function SkillRankCell({
   const maintenance = useInitialMigrationMaintenance();
   const reasonId = useMaintenanceReasonId(maintenance);
   const editor = useSkillRankForm({ ranks, save, isOwnChange });
+  const input = useRef<HTMLInputElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
   const isDirty = editor.form.formState.isDirty;
   const isSaving = editor.status.kind === 'saving';
   usePendingEdit(isSaving || editor.status.kind === 'error', 'skill ranks');
@@ -54,19 +60,25 @@ export function SkillRankCell({
         control={editor.form.control}
         name="value"
         render={({ field, fieldState }) => (
-          <FormItem className="flex flex-col items-center gap-1 max-sm:contents max-sm:[&>*:not(input)]:col-span-full max-sm:[&>*:not(input)]:max-w-full">
+          <FormItem className="flex flex-col items-center gap-1 max-sm:contents">
             <FormControl>
               <Input
                 {...field}
+                ref={(element) => {
+                  field.ref(element);
+                  input.current = element;
+                }}
                 aria-label={subject}
                 disabled={maintenance.readOnly}
                 type="number"
                 inputMode="numeric"
                 autoComplete="off"
-                className="h-11 w-14 text-center font-mono max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1 max-sm:justify-self-end md:h-8"
-                onBlur={() => {
+                className="h-11 w-14 text-center font-mono max-sm:pointer-events-auto max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1 max-sm:place-self-center md:h-8"
+                onBlur={(event) => {
                   field.onBlur();
-                  commit();
+                  // Saving here would unmount Save as it gets focus.
+                  if (!retry.current || event.relatedTarget !== retry.current)
+                    commit();
                 }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter') return;
@@ -75,45 +87,60 @@ export function SkillRankCell({
                 }}
               />
             </FormControl>
-            {fieldState.error ? (
-              <FormMessage role="alert" className="max-w-40" />
-            ) : null}
-            {editor.status.kind === 'error' ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="min-h-10 md:min-h-8"
-                aria-describedby={reasonId}
-                disabled={isSaving || maintenance.readOnly}
-                onClick={() => {
-                  if (maintenance.readOnly) return;
-                  void editor.save();
-                }}
-              >
-                Save <span className="sr-only">{subject}</span>
-              </Button>
-            ) : null}
-            <SaveFeedback
-              status={
-                isDirty && editor.status.kind === 'saved'
-                  ? { kind: 'idle' }
-                  : editor.status
-              }
-              savingText="Saving…"
-              savedText="Ranks saved."
-              shouldHideWhenIdle
-            />
-            <RemoteNotice
-              isShown={editor.hasRemoteChange}
-              message={
-                isDirty
-                  ? 'Updated by another player. Your edits are kept.'
-                  : 'Updated by another player.'
-              }
-              subject={subject}
-              onDismiss={editor.dismissRemoteChange}
-            />
+            <div className="contents max-sm:pointer-events-auto max-sm:col-span-full max-sm:row-start-3 max-sm:flex max-sm:flex-col">
+              {exceededCap != null && (
+                <FormDescription className="text-xs text-amber-300">
+                  Above limit of {exceededCap}
+                </FormDescription>
+              )}
+              {fieldState.error ? (
+                <FormMessage role="alert" className="sm:max-w-40" />
+              ) : null}
+              <SaveFeedback
+                status={
+                  isDirty && editor.status.kind === 'saved'
+                    ? { kind: 'idle' }
+                    : editor.status
+                }
+                savingText="Saving…"
+                savedText="Ranks saved."
+                shouldHideWhenIdle
+              />
+              {editor.status.kind === 'error' ? (
+                <Button
+                  ref={retry}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 max-sm:self-end md:min-h-8"
+                  aria-describedby={reasonId}
+                  disabled={isSaving || maintenance.readOnly}
+                  onClick={(event) => {
+                    if (maintenance.readOnly) return;
+                    // Keyboard activation has no click count. Move focus before
+                    // Save disappears, without reopening the field on a tap.
+                    if (
+                      event.detail === 0 &&
+                      event.currentTarget === document.activeElement
+                    )
+                      input.current?.focus();
+                    void editor.save();
+                  }}
+                >
+                  Save <span className="sr-only">{subject}</span>
+                </Button>
+              ) : null}
+              <RemoteNotice
+                isShown={editor.hasRemoteChange}
+                message={
+                  isDirty
+                    ? 'Updated by another player. Your edits are kept.'
+                    : 'Updated by another player.'
+                }
+                subject={subject}
+                onDismiss={editor.dismissRemoteChange}
+              />
+            </div>
           </FormItem>
         )}
       />

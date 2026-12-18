@@ -18,6 +18,7 @@ export type GrantEntryTarget = { grantKey: GrantKey } | { entryId: string };
 
 export type GrantEntryView = {
   rowId: string;
+  ruleIdentity?: string;
   selection?: CharacterSheetSelectionRow;
   target: GrantEntryTarget;
   name: string;
@@ -151,14 +152,19 @@ export function buildCharacterSheetGrantsView({
       featureNumbers: numbers.featureNumbers ?? [],
       dailyMaxima: numbers.dailyMaxima ?? [],
     });
+  const byId = new Map(catalogEntries.map((row) => [row._id, row]));
+  const byIdentity = new Map<string, (typeof catalogEntries)[number]>();
+  for (const row of catalogEntries) {
+    if (!byIdentity.has(row.ruleIdentity))
+      byIdentity.set(row.ruleIdentity, row);
+  }
+  const selections = new Map(selectionRows.map((row) => [row.rowId, row]));
   const names = new Map(
     entries.map(({ entry }) => [
       entry._id,
-      catalogEntries.find(
-        (catalog) =>
-          catalog._id ===
-          ('catalogEntryId' in entry ? entry.catalogEntryId : undefined),
-      )?.name ?? 'Unavailable entry',
+      ('catalogEntryId' in entry
+        ? byId.get(entry.catalogEntryId)?.name
+        : undefined) ?? 'Unavailable entry',
     ]),
   );
   const rows = new Map<string, GrantEntryView>();
@@ -176,13 +182,15 @@ export function buildCharacterSheetGrantsView({
     const kept = 'kept' in entry && entry.kept === true && !isRetired;
     const gainedAtClassLevel =
       'gainedAtClassLevel' in entry ? entry.gainedAtClassLevel : undefined;
-    const source = catalogEntries.find(
-      (catalog) => catalog.ruleIdentity === grantKey?.source,
-    );
+    const source = grantKey ? byIdentity.get(grantKey.source) : undefined;
     const parentName = grantKey ? names.get(grantKey.source) : undefined;
     rows.set(entry._id, {
       rowId: entry._id,
-      selection: selectionRows.find((row) => row.rowId === entry._id),
+      ruleIdentity:
+        entry.kind === 'classFeature'
+          ? byId.get(entry.catalogEntryId)?.ruleIdentity
+          : undefined,
+      selection: selections.get(entry._id),
       target: grantKey
         ? { grantKey }
         : { entryId: resolved.storedEntryId ?? entry._id },

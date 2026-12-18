@@ -65,6 +65,8 @@ test('a fixture Character takes the admitted Skill Focus (Acrobatics) from the f
   await test.step('the owner makes the Character a level-1 Fighter with Acrobatics +0', async () => {
     for (const page of [owner, member]) {
       await page.goto(url);
+      await openSheetArea(page, 'Features');
+      await expect(findBlock({ page, name: 'Feats & traits' })).toBeVisible();
       await openSheetArea(page, 'Character');
     }
     await chooseClass({ page: owner, level: 1, name: 'Fighter' });

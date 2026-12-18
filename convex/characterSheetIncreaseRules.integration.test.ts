@@ -821,3 +821,132 @@ test('Catalog Copies stored before rotation-6 read and compute exactly as before
     ]),
   ).toEqual(stored);
 });
+
+// Simulate a change in the definitions read by an already populated sheet.
+// Only the fixture definitions change. The player writes through savePlay.
+test('a shared increase and a capacity change preserve daily keys, spends and effects', async () => {
+  const { t, owner, scope, read, oneOff } = await fixture();
+  const channel = 'classFeat_channelEnergy';
+  const increase = {
+    kind: 'dailyMaximumIncrease',
+    key: channel,
+    amount: 2,
+  } as const;
+  const points = {
+    kind: 'dailyMaximum',
+    key: 'classFeat_arcaneReservoir',
+    unit: 'points',
+    amount: 5,
+  } as const;
+  const host = await oneOff(
+    'host',
+    homebrew('Channel', {
+      detail: { kind: 'classFeature' },
+      ruleValues: [
+        { kind: 'dailyMaximum', key: channel, unit: 'uses', amount: 9 },
+      ],
+    }),
+  );
+  const feat = await oneOff(
+    'feat',
+    homebrew('Extra', { detail: { kind: 'feat' }, ruleValues: [increase] }),
+  );
+  const reservoir = await oneOff(
+    'reservoir',
+    homebrew('Reservoir', {
+      detail: { kind: 'classFeature' },
+      ruleValues: [points],
+    }),
+  );
+  const featId = await catalogEntryOf(read, feat);
+  const reservoirId = await catalogEntryOf(read, reservoir);
+  const state = async () => {
+    const sheet = await read();
+    return {
+      maxima: sheet.calculated.dailyMaxima,
+      play: sheet.entries.find((row) => row.kind === 'base')?.play,
+    };
+  };
+  const before = await state();
+  expect(before.maxima).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ entryId: host, ruleValueIndex: 0, value: 11 }),
+      expect.objectContaining({
+        entryId: reservoir,
+        ruleValueIndex: 0,
+        value: 5,
+      }),
+    ]),
+  );
+  const original = [
+    { key: 'daily:0:' + host, value: 10 },
+    { key: 'daily:0:' + reservoir, value: 4 },
+    { key: 'effect:1', label: 'Haste', value: 3 },
+  ];
+  const save = (expectedRevision: number, rows: typeof original) =>
+    owner.mutation(api.characterSheet.savePlay, {
+      ...scope,
+      expectedRevision,
+      data: { rows },
+    });
+  await save(0, original);
+  const saved = await state();
+  expect(saved.play?.data.rows).toEqual(original);
+  await t.run(async (ctx) => {
+    await ctx.db.patch('catalogEntry', featId, {
+      ruleValues: [
+        { ...increase, shared: 'extraChannel', oncePerSource: true },
+      ],
+    });
+    await ctx.db.patch('catalogEntry', reservoirId, {
+      ruleValues: [{ ...points, amount: 7 }],
+    });
+  });
+  const upgraded = await state();
+  expect(upgraded.play).toEqual(saved.play);
+  expect(upgraded.maxima).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        entryId: host,
+        ruleValueIndex: 0,
+        value: 11,
+        pool: expect.objectContaining({ amount: 2 }),
+      }),
+      expect.objectContaining({
+        entryId: reservoir,
+        ruleValueIndex: 0,
+        value: 7,
+      }),
+    ]),
+  );
+  const edited = original.map((row) =>
+    row.key === 'daily:0:' + reservoir ? { ...row, value: 8 } : row,
+  );
+  await save(1, edited);
+  for (const active of [false, true]) {
+    await owner.mutation(api.characterSheet.editSelection, {
+      ...scope,
+      entryId: feat,
+      active,
+      operationId: 'feat-' + active,
+    });
+    const after = await state();
+    expect(after.maxima.find((row) => row.entryId === host)?.value).toBe(
+      active ? 11 : 9,
+    );
+    expect(after.play?.data.rows).toEqual(edited);
+  }
+  for (const active of [false, true]) {
+    await owner.mutation(api.characterSheet.editSelection, {
+      ...scope,
+      entryId: host,
+      active,
+      operationId: 'host-' + active,
+    });
+    const after = await state();
+    expect(after.maxima.find((row) => row.entryId === host)?.value).toBe(
+      active ? 11 : undefined,
+    );
+    expect(after.play?.data.rows).toEqual(edited);
+  }
+});

@@ -21,6 +21,42 @@ import {
 // it is the same subscription both sheets render. Attack Routines are their
 // own journey (character-attacks.spec.ts, #752).
 
+// Keep one event history through both attempts, including the time
+// between feedback and retry and the other player's subscription update.
+async function watchRankFocus(rank: Locator) {
+  const watch = await rank.evaluateHandle((field) => {
+    const events: string[] = [];
+    const record = (event: Event) => events.push(event.type);
+    field.addEventListener('focus', record);
+    field.addEventListener('blur', record);
+    return (finish: boolean) => {
+      if (finish) {
+        field.removeEventListener('focus', record);
+        field.removeEventListener('blur', record);
+      }
+      return {
+        events,
+        focused: document.activeElement === field,
+        connected: field.isConnected,
+      };
+    };
+  });
+  return async (expected: string[], final = false) => {
+    const result = await watch.evaluate(async (read, finish) => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      return read(finish);
+    }, final);
+    if (final) await watch.dispose();
+    expect(result).toEqual({
+      events: expected,
+      focused: expected.at(-1) === 'focus',
+      connected: true,
+    });
+  };
+}
+
 const tablet = { width: 1024, height: 768 };
 const phone = { width: 390, height: 844 };
 
@@ -490,6 +526,164 @@ test('two players edit one living sheet; failures stay local and rows keep their
         .locator('visible=true'),
     ).toHaveCount(1);
     await shot(a, 'phone-final');
-    await a.setViewportSize(tablet);
+  });
+
+  await test.step('short screens and tablet keep navigation and skill ranks reachable', async () => {
+    for (const size of [
+      { width: 320, height: 256 },
+      { width: 740, height: 360 },
+      tablet,
+    ]) {
+      // Leave the pointer off the statistics while rotating. Hovering a
+      // statistic opens its breakdown over the links below it.
+      await a.mouse.move(1, 1);
+      await a.setViewportSize(size);
+      const summary = findSummary(a);
+      await expect(summary).toHaveCSS(
+        'position',
+        size.width === 320 ? 'static' : 'sticky',
+      );
+      await expectNoHorizontalOverflow(a);
+      const targets = await summary
+        .locator('button:visible')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const { width, height } = button.getBoundingClientRect();
+            return [
+              button.getAttribute('aria-label') ?? button.textContent,
+              width,
+              height,
+            ] as const;
+          }),
+        );
+      for (const [name, width, height] of targets) {
+        expect(width, name ?? '').toBeGreaterThanOrEqual(44);
+        expect(height, name ?? '').toBeGreaterThanOrEqual(44);
+      }
+      const gear = summary.getByRole('button', { name: /Gear/ });
+      await expect(gear).toHaveAccessibleName(/Equipment/);
+      await gear.tap();
+      await expect(a.locator('#area-Equipment')).toBeFocused();
+      await openSheetArea(a, 'Skills');
+      const skills = a.getByRole('table', { name: 'Skills' });
+      await expect(
+        skills.getByRole('columnheader', { name: 'Ranks' }),
+      ).toBeAttached();
+      await expect(skills.getByRole('rowheader').first()).toBeVisible();
+      const search = a.getByRole('searchbox', { name: 'Find a skill' });
+      await search.press('Enter');
+      const rank = skills.getByRole('spinbutton').first();
+      await expect(rank).toBeFocused();
+      await expect(rank).toBeInViewport({ ratio: 1 });
+      await expectNoHorizontalOverflow(a);
+      if (size.width === 320) await expect(summary).not.toBeInViewport();
+      await openSheetArea(a, 'Character');
+      await summary
+        .getByRole('button', { name: /^Strength .*edit scores$/ })
+        .click();
+      await expect(findScore(a, 'Strength')).toBeFocused();
+      await expect(findScore(a, 'Strength')).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  await test.step('a failed rank edit keeps room for the error and retry on a phone', async () => {
+    await b.setViewportSize({ width: 320, height: 676 });
+    await openSheetArea(b, 'Skills');
+    const rank = b.getByRole('spinbutton', {
+      name: 'Acrobatics ranks at level 1',
+    });
+    const row = b.getByRole('row').filter({ has: rank });
+    bWrites.refuseNext('characterSheet:editClassLevel');
+    await rank.fill('1');
+    await rank.press('Enter');
+    const alert = row.getByRole('alert');
+    await expect(alert).toContainText('Your edits are kept.');
+    await expect(rank).toHaveValue('1');
+    const retry = row.getByRole('button', {
+      name: 'Save Acrobatics ranks at level 1',
+    });
+    await expect(retry).toBeVisible();
+    await expectNoHorizontalOverflow(b);
+    expect((await alert.boundingBox())!.width).toBeGreaterThanOrEqual(
+      (await row.boundingBox())!.width - 10,
+    );
+    const message = (await alert.boundingBox())!;
+    expect(message.y + message.height).toBeLessThanOrEqual(
+      (await retry.boundingBox())!.y,
+    );
+    await rank.press('Tab');
+    await expect(retry).toBeFocused();
+    bWrites.refuseNext('characterSheet:editClassLevel');
+    await openSheetArea(a, 'Skills');
+    const other = a.getByRole('spinbutton', {
+      name: 'Acrobatics ranks at level 1',
+    });
+    const keyboardFocus = await watchRankFocus(rank);
+    await retry.press('Enter');
+    await expect(rank).toBeFocused();
+    await expect.poll(() => bWrites.isArmed()).toBe(false);
+    await expect(alert).toContainText('Your edits are kept.');
+    await expect(rank).toHaveValue('1');
+    await keyboardFocus(['focus']);
+    await rank.press('Tab');
+    await expect(retry).toBeFocused();
+    await retry.press('Enter');
+    await expect(row.getByText('Ranks saved.')).toBeVisible();
+    await expect(other).toHaveValue('1');
+    await expect(rank).toBeFocused();
+    await keyboardFocus(['focus', 'blur', 'focus'], true);
+    await b.reload();
+    await openSheetArea(b, 'Skills');
+    await expect(rank).toHaveValue('1');
+    for (const [action, value] of [
+      ['click', '0'],
+      ['tap', '1'],
+    ] as const) {
+      bWrites.refuseNext('characterSheet:editClassLevel');
+      await rank.fill(value);
+      await rank.press('Enter');
+      await expect(alert).toContainText('Your edits are kept.');
+      await rank.press('Tab');
+      await expect(retry).toBeFocused();
+      await alert.scrollIntoViewIfNeeded();
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await retry.scrollIntoViewIfNeeded();
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      bWrites.refuseNext('characterSheet:editClassLevel');
+      const pointerFocus = await watchRankFocus(rank);
+      await retry[action]();
+      await expect.poll(() => bWrites.isArmed()).toBe(false);
+      await expect(alert).toContainText('Your edits are kept.');
+      await expect(rank).toHaveValue(value);
+      await pointerFocus([]);
+      await retry[action]();
+      await expect(row.getByText('Ranks saved.')).toBeVisible();
+      await expect(other).toHaveValue(value);
+      await pointerFocus([], true);
+      await b.reload();
+      await openSheetArea(b, 'Skills');
+      await expect(rank).toHaveValue(value);
+    }
+    await expect(other).toHaveValue('1');
+    await other.fill('2');
+    await other.press('Enter');
+    await expect(rank).toHaveValue('2');
+    await expect(rank).toHaveAccessibleDescription('Above limit of 1');
+    await expect(row.getByText('Updated by another player.')).toBeVisible();
+    await expectNoHorizontalOverflow(b);
+    await row.getByRole('button', { name: /Dismiss Acrobatics ranks/ }).click();
+    await expect(row.getByText('Updated by another player.')).toHaveCount(0);
+    await rank.fill('3');
+    await other.fill('1');
+    await other.press('Enter');
+    await expect(
+      row.getByText('Updated by another player. Your edits are kept.'),
+    ).toBeVisible();
+    await expect(rank).toHaveValue('3');
+    const next = b.getByRole('spinbutton', { name: 'Climb ranks at level 1' });
+    await next.focus();
+    await expect(other).toHaveValue('3');
+    await expect(next).toBeFocused();
+    await expectNoHorizontalOverflow(b);
   });
 });

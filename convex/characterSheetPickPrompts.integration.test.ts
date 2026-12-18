@@ -25,6 +25,12 @@ import { holdScheduledFunctions } from '../tests/catalog-copy-turns';
 holdScheduledFunctions();
 
 const modules = import.meta.glob('./**/*.ts');
+const sources = import.meta.glob<string>('./**/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
 // fg-1a: a class feature's pool prompt names its members by stable key; a
 // Catalog Release resolves each key to its Catalog Entry and durable rule
 // identity, and the public write path refuses a pick outside the members, and
@@ -309,6 +315,53 @@ test('a release keeps a pool prompt members by stable key and rule identity, and
   });
 });
 
+// The input family is a prompt pick: a `prompt` source and a chosen entry.
+// The public mutations that accept a `selectionSource` are pinned here, so a
+// new one fails this test until it is covered below.
+/** A function module: not a test, generated code or a Node action module. */
+const isFunctionModule = (path: string) =>
+  !path.includes('.test.') &&
+  !path.startsWith('./_generated/') &&
+  !/^['"]use node['"]/m.test(sources[path] ?? '');
+/** A public mutation whose arguments include a Selection source. */
+function acceptsSelectionSource(registered: unknown) {
+  const fn = registered as {
+    isMutation?: boolean;
+    isPublic?: boolean;
+    exportArgs?: () => string;
+  } | null;
+  return Boolean(
+    fn?.isMutation &&
+    fn.isPublic &&
+    typeof fn.exportArgs === 'function' &&
+    fn.exportArgs().includes('"selectionSource"'),
+  );
+}
+
+test('the public mutations that accept a prompt source are exactly selectEntry and editSelection', async () => {
+  const accepting: string[] = [];
+  const unloadable: string[] = [];
+  for (const [path, load] of Object.entries(modules).filter(([path]) =>
+    isFunctionModule(path),
+  )) {
+    // A module that only loads in the Convex runtime, such as the component
+    // configuration, is skipped, and pinned below.
+    const exports = (await load().catch(() => {
+      unloadable.push(path);
+      return {};
+    })) as Record<string, unknown>;
+    for (const [name, registered] of Object.entries(exports))
+      if (acceptsSelectionSource(registered)) accepting.push(`${path}:${name}`);
+  }
+  expect(unloadable).toEqual(['./convex.config.ts']);
+  expect(accepting.sort()).toEqual([
+    './characterSheet.ts:editSelection',
+    './characterSheet.ts:selectEntry',
+  ]);
+});
+
+// The refused set, over every pinned path: selectEntry, and editSelection
+// changing the chosen entry, the source, or both.
 const refusedPicks: readonly {
   name: string;
   entry: string;

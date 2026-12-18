@@ -1,3 +1,9 @@
+import {
+  channelDestination,
+  type DisplayMaximum,
+  maximumUnit,
+  trainingDescription,
+} from './entry-rule-values';
 import { Fragment } from 'react';
 import type { DailyMaximum, FeatureNumber } from '~/lib/character-sheet';
 import { cn } from '~/lib/utils';
@@ -23,7 +29,7 @@ export function RuleValueChips({
   dailyMaxima = [],
 }: {
   featureNumbers?: readonly FeatureNumber[];
-  dailyMaxima?: readonly DailyMaximum[];
+  dailyMaxima?: readonly DisplayMaximum[];
 }) {
   return (
     <>
@@ -84,22 +90,49 @@ function NotCountedChips({
   });
 }
 
+function dailyMaximumLabel(maximum: DisplayMaximum) {
+  const value = maximum.value ?? unresolvedValue;
+  if (maximum.unit !== 'uses') return `${value} ${maximumUnit(maximum)}`;
+  if (maximum.oneClericAllowance) return `One Cleric allowance · ${value}/day`;
+  if (maximum.clericGrant) {
+    const minimum =
+      maximum.clericGrant === 'bounded' ? ' before the minimum' : '';
+    return `Grant · ${value}/day${minimum}`;
+  }
+  const shared =
+    maximum.pool?.key === 'extraChannel' && maximum.pool.targets.length > 1;
+  return shared ? `Shared grant · ${value}/day` : `${value}/day`;
+}
+
 /**
  * The entry's per-day maxima, such as 5/day or 12 rounds/day: the maximum
  * only (owner 2026-11-17), nothing to tally uses with. A total floored at 0
  * (rotation-5) says so in a muted chip beside it, with the sum it came to.
  */
-function DailyMaximumChips({ maxima }: { maxima: readonly DailyMaximum[] }) {
+function DailyMaximumChips({ maxima }: { maxima: readonly DisplayMaximum[] }) {
   return maxima.map((maximum) => {
-    const value = maximum.value ?? unresolvedValue;
     const key = `${maximum.entryId}:${maximum.ruleValueIndex}`;
     return (
       <Fragment key={key}>
-        <span className={maximum.value === null ? mutedChip : chip}>
-          {maximum.unit === 'uses'
-            ? `${value}/day`
-            : `${value} ${maximum.unit}/day`}
-        </span>
+        {!(maximum.training && maximum.value === null) && (
+          <span className={maximum.value === null ? mutedChip : chip}>
+            {dailyMaximumLabel(maximum)}
+          </span>
+        )}
+        {maximum.pool &&
+          maximum.pool.targets.length > 1 &&
+          maximum.pool.targets.map(({ key, name, limit }) =>
+            limit === undefined ? null : (
+              <span key={key} className={mutedChip}>
+                Shared · at most {limit} for {channelDestination({ key, name })}
+              </span>
+            ),
+          )}
+        {maximum.training && (
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {trainingDescription(maximum)}
+          </span>
+        )}
         {maximum.floor ? (
           <span className={mutedChip}>
             {`Floored at 0 (sum ${formatSigned(maximum.floor.sum)})`}

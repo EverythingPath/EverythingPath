@@ -5,10 +5,12 @@ import { useWatch, type UseFormReturn } from 'react-hook-form';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import type { PlayState } from '~/lib/sheet-play';
-import type { Resource } from './play-resources';
+import { spentCount, type Resource } from './play-resources';
+import { dailyBalance, PoolBalance, validCount } from './pool-balance';
 
 export function TrackingRow({
   resource,
+  rested,
   collections,
   form,
   i,
@@ -16,6 +18,7 @@ export function TrackingRow({
   remove,
 }: {
   resource: Resource;
+  rested: boolean;
   collections: Tracking['collections'];
   form: UseFormReturn<PlayState>;
   i: number;
@@ -33,7 +36,44 @@ export function TrackingRow({
   const countId = useId();
   const invalidCount = Boolean(errors.rows?.[i]?.value);
   const suggestions = recordedNames(collections, resource.slot);
-  const { name, kind, instruction, limit } = resource;
+  const { name, kind, limit } = resource;
+
+  function balance() {
+    if (resource.shared?.includedInHost) return null;
+    if (resource.ordinaryChannels ?? resource.combined ?? resource.shared)
+      return <PoolBalance resource={resource} form={form} rested={rested} />;
+    if (limit === undefined || !validCount(value)) return null;
+    return (
+      <span
+        className={value > limit ? 'text-amber-300' : 'text-muted-foreground'}
+      >
+        {' '}
+        · {dailyBalance(limit - value, limit)}
+      </span>
+    );
+  }
+
+  function counterNotes() {
+    const { instruction, shared, inactiveExtra } = resource;
+    return (
+      <>
+        {instruction && (
+          <p className="text-muted-foreground text-xs">{instruction}</p>
+        )}
+        {shared && !shared.includedInHost && (
+          <p className="text-muted-foreground text-xs">
+            Only spending recorded as extras reduces this pool.
+          </p>
+        )}
+        {!rested && inactiveExtra && (
+          <p className="text-muted-foreground text-xs">
+            {spentCount(inactiveExtra.value, inactiveExtra.unit)} spent. The
+            extra counter is inactive. Excluded from this allowance.
+          </p>
+        )}
+      </>
+    );
+  }
 
   function labelField() {
     if (!['effect', 'prepared', 'atWill'].includes(kind)) return null;
@@ -129,19 +169,8 @@ export function TrackingRow({
     <div className="border-foreground/10 flex flex-wrap items-center gap-2 border-t pt-2">
       <div className="min-w-0 flex-1 basis-44 wrap-anywhere">
         {name}
-        {limit !== undefined ? (
-          <span
-            className={
-              value > limit ? 'text-amber-300' : 'text-muted-foreground'
-            }
-          >
-            {' '}
-            · {limit - value} of {limit} left
-          </span>
-        ) : null}
-        {instruction ? (
-          <p className="text-muted-foreground text-xs">{instruction}</p>
-        ) : null}
+        {balance()}
+        {counterNotes()}
         {labelField()}
       </div>
       {countControl()}
