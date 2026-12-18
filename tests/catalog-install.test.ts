@@ -161,7 +161,7 @@ it.each([
   await fixture({ ...changes, comparison: true });
   await expect(
     inspectUpgrade(await localPair(options().path), '1'.repeat(64)),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/"binding"|"qualification"|does not match/);
 });
 
 it('requires the lock, report and artifact to agree even between supported scopes', async () => {
