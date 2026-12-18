@@ -1,4 +1,4 @@
-# Party scope (`campaign-party-v1`)
+# Party scope
 
 Launch is measured on the numbered campaign characters and companion 4c.
 The private `everythingpath-catalog` repository owns the builds and exceptions
@@ -8,8 +8,10 @@ authoring guide in `docs/catalog-import/party-scope.md`. Run
 
 ## Release build and qualification
 
-The application consumes the [locked release pair](releases.md). Its status
-must be QUALIFIED, with a matching report and no unresolved requirements.
+The installer and upgrade check accept `campaign-party-v1`, `campaign-party-v2`,
+`campaign-party-v3` and `campaign-party-v4`. Each version requires all 14 builds
+(1 through 13 and 4c) exactly once. The [release pair](releases.md) must be
+QUALIFIED, with a matching report and no unresolved requirements.
 An agreed exception is a choice to enter manually or skip. It does not grant
 permission to publish the excluded material. [Check the party](../owner-trial.md#check-the-campaign-party)
 in a fresh trial, including save, edit, reload and level-up.

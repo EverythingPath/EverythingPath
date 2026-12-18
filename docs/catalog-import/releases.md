@@ -17,7 +17,8 @@ and inputs, so even unchanged definitions can need a new release number.
 
 ### Scoped builds
 
-The local trial accepts only a standalone qualified `campaign-party-v1` pair.
+The local trial requires a standalone qualified pair for a
+[supported party scope](party-scope.md#release-build-and-qualification).
 In the app run `pnpm catalog:update /absolute/path/to/release.json` and review
 the lock diff. Follow [the trial guide](../owner-trial.md) for private source
 layout, offline verification and fresh installation. Changing a lock never
