@@ -2,6 +2,7 @@
 // @vitest-environment edge-runtime
 import { beforeAll, expect, test } from 'vitest';
 import {
+  expectKindsAreListRows,
   expectSourcesJoinWholeList,
   readChoicesBySources,
 } from '../tests/catalog-choice-sources';
@@ -13,6 +14,7 @@ import {
   releasedDefinition,
   releasedRetirement,
   selectRelease,
+  spellKey,
   traitKey,
 } from '../tests/catalog-limits-release';
 import {
@@ -121,6 +123,9 @@ test('rows created together stay in one window; more of them than a part may rea
   );
 });
 
+/** The scribe's recorded Spell that no release holds. */
+const unreleasedSpell = 'test/limits-spell-unreleased';
+
 /** A stored Feat's fields besides its name, identity and owner. */
 const fields = {
   modifiers: [],
@@ -131,10 +136,14 @@ const fields = {
 
 /**
  * A release of 450 Feats, 250 traits and 40 Spells that retires two more
- * Feats; eight further Feats are stored outside it, and the campaign prefers
- * its own copy of Feat 0. Stored before Spells: 460 Feats; after: 250 traits.
- * Under sheet authority the owner also has a Character outside any campaign,
- * with a definition of its own and its own copy of a retired Feat.
+ * Feats and one more Spell; eight further Feats are stored outside it, and
+ * the campaign prefers its own copy of Feat 0. Stored before Spells: 460
+ * Feats; after: 250 traits. Under sheet authority the owner also has two
+ * Characters outside any campaign: one with a definition of its own and its
+ * own copy of a retired Feat, and a scribe with 43 release-governed rows (a
+ * recorded Spell for each of the release's 40 and for the one it retires,
+ * each under a name of its own, one more no release holds, and its own copy
+ * of the other retired Feat).
  */
 async function createPartsFixture() {
   const fixture = await releaseFixture(modules);
@@ -143,6 +152,11 @@ async function createPartsFixture() {
     name: 'Outside',
     kind: 'pc',
     operationId: 'create-outside',
+  });
+  const scribeId = await fixture.owner.mutation(api.characterSheet.create, {
+    name: 'Scribe',
+    kind: 'pc',
+    operationId: 'create-scribe',
   });
   const released = featRows(0, 450, 200);
   const held = featRows(450, 452, 200);
@@ -153,10 +167,17 @@ async function createPartsFixture() {
     spells: 40,
     descriptionLength: 200,
   });
+  // Spell 40, the one the release retires.
+  const heldSpell = releaseRows({
+    feats: 0,
+    traits: 0,
+    spells: 41,
+    descriptionLength: 200,
+  }).slice(-1);
   await selectRelease(
     fixture,
-    [...released, ...held.map(releasedRetirement), ...rest],
-    [...released, ...held, ...outside, ...rest],
+    [...released, ...[...held, ...heldSpell].map(releasedRetirement), ...rest],
+    [...released, ...held, ...outside, ...rest, ...heldSpell],
   );
   const copyId = await fixture.t.run(async (ctx) => {
     const globalOf = async (ruleIdentity: string) => {
@@ -183,6 +204,27 @@ async function createPartsFixture() {
       ruleIdentity: featKey(450),
       copiedFrom: (await globalOf(featKey(450)))._id,
     });
+    const recorded = { scope: 'character' as const, characterId: scribeId };
+    const recordSpell = async (index: number, ruleIdentity: string) => {
+      const { _id, _creationTime, ...spell } = await globalOf(spellKey(index));
+      await ctx.db.insert('catalogEntry', {
+        ...spell,
+        ...recorded,
+        ruleIdentity,
+        importedSpell: true,
+        name: `Recorded ${ruleIdentity}`,
+      });
+    };
+    for (let index = 0; index <= 40; index += 1)
+      await recordSpell(index, spellKey(index));
+    await recordSpell(0, unreleasedSpell);
+    await ctx.db.insert('catalogEntry', {
+      ...fields,
+      ...recorded,
+      name: 'Limits Feat 0451, its own copy',
+      ruleIdentity: featKey(451),
+      copiedFrom: (await globalOf(featKey(451)))._id,
+    });
     return ctx.db.insert('catalogEntry', {
       ...fields,
       name: 'Limits Feat 0000, campaign copy',
@@ -197,7 +239,7 @@ async function createPartsFixture() {
     campaignId: fixture.campaignId,
     organizationId: fixture.scope.organizationId,
   };
-  return { ...fixture, campaign, copyId, outsideId };
+  return { ...fixture, campaign, copyId, outsideId, scribeId };
 }
 
 /** The tests below only read: one fixture serves them. */
@@ -313,7 +355,7 @@ test('on a release of 450 Feats, 250 traits and 40 Spells the parts are five win
     expect(reads.parts[index]).toBeLessThanOrEqual(2 * rows + 16);
   expect(reads.whole).toBeGreaterThan(460 + 250 + 740);
   // The campaign's own rows and the Character's read no release body and
-  // no stored global: the campaign's copy and the two retirements, or the
+  // no stored global: the campaign's copy and the three retirements, or the
   // Character's own rows, with the release selection and the caller's
   // access.
   expect(reads.onlyCampaign).toBeLessThan(24);
@@ -360,6 +402,78 @@ test('for a Character outside a campaign the sources join to the whole list of o
   expect(
     joined.definitions.some((row) => row.ruleIdentity === 'test/limits-own'),
   ).toBe(true);
+  // A picker's kind is that kind's rows of the list: the Character's own
+  // Feat and its held copy, then the globals in the parts' order.
+  expect(await expectKindsAreListRows(owner, outside, joined)).toEqual(
+    expect.arrayContaining(['feat', 'trait']),
+  );
+}, 180_000);
+
+test("a Character's own choices past 32 release-governed rows are the whole list's own rows, read from each recorded Spell's release row by its key and the release's retirements by one range", async () => {
+  const { t, owner, scribeId } = await partsFixture();
+  const scribe = { characterId: scribeId };
+  const whole = await owner.query(api.catalogChoices.forSheet, scribe);
+  const own = await owner.query(api.catalogChoices.forSheet, {
+    ...scribe,
+    onlyOwn: true,
+  });
+  if (!whole || !own) throw new Error('Expected a sheet');
+  // The whole list holds the release as two ranges and lists the
+  // Character's own rows first.
+  const ownIds = new Set<string>(own.definitions.map((row) => row._id));
+  expect(own.definitions).toEqual(
+    whole.definitions.slice(0, own.definitions.length),
+  );
+  expect(own.heldDefinitionIds).toEqual(
+    whole.heldDefinitionIds.filter((id) => ownIds.has(id)),
+  );
+  // A recorded Spell reads as its release body, the retired one as its
+  // last usable body, and the one no release holds as stored.
+  const recorded = own.definitions.filter((row) => row.importedSpell);
+  expect(recorded).toHaveLength(42);
+  const nameOf = (ruleIdentity: string) =>
+    recorded.find((row) => row.ruleIdentity === ruleIdentity)?.name;
+  expect(nameOf(spellKey(0))).toBe('Limits Spell 0000');
+  expect(nameOf(spellKey(39))).toBe('Limits Spell 0039');
+  expect(nameOf(spellKey(40))).toBe('Limits Spell 0040');
+  expect(nameOf(unreleasedSpell)).toBe(`Recorded ${unreleasedSpell}`);
+  const held = new Set<string>(own.heldDefinitionIds);
+  expect(
+    own.definitions.flatMap((row) =>
+      held.has(row._id) ? [row.ruleIdentity] : [],
+    ),
+  ).toEqual([spellKey(40), featKey(451)]);
+
+  // What it reads: the Character's rows, the release row of each of the 40
+  // released Spells, the three retirements, the release selection and the
+  // caller's access. The release's 740 definition rows stay unread.
+  const ownRows = await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('catalogEntry')
+      .withIndex('by_characterId_and_browseOnly', (q) =>
+        q.eq('characterId', scribeId),
+      )
+      .collect();
+    return rows.length;
+  });
+  const used = await owner.run(async (ctx) => {
+    const before = await ctx.meta.getTransactionMetrics();
+    await ctx.runQuery(api.catalogChoices.forSheet, {
+      ...scribe,
+      onlyOwn: true,
+    });
+    const after = await ctx.meta.getTransactionMetrics();
+    return {
+      documentsRead: after.documentsRead.used - before.documentsRead.used,
+      databaseQueries: after.databaseQueries.used - before.databaseQueries.used,
+    };
+  });
+  expect(used.documentsRead).toBeGreaterThanOrEqual(ownRows + 40);
+  expect(used.documentsRead).toBeLessThan(ownRows + 40 + 24);
+  // One lookup for each recorded Spell's release row and one range for the
+  // retirements: a lookup of each governed row's retirement as well would
+  // be 43 more.
+  expect(used.databaseQueries).toBeLessThan(41 + 43);
 }, 180_000);
 
 test('a window past twice its planned rows answers incomplete and decides nothing; one within it is read whole', async () => {

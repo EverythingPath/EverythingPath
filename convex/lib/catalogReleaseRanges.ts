@@ -94,8 +94,9 @@ export async function readReleaseRangeRows(
 
 /**
  * The selected release's retirement rows alone, for a read that projects no
- * release body (a campaign's own rows): no definition row is held, so one
- * asked for after all is read by its key.
+ * release body (a campaign's own rows) or few of them (a Character's own
+ * recorded Spells): no definition row is held, so each one asked for is read
+ * by its key.
  */
 export async function readRetirementRangeRows(
   ctx: ReadCtx,

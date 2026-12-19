@@ -325,7 +325,8 @@ export function ownedByCharacter(character: Doc<'character'>) {
  * and retirement rows are each read by one range and answer the
  * per-definition lookups (`ReleaseRanges`), with the global definitions read
  * here; the range holds Spells' rows too, since their keys share the index
- * with every other kind's.
+ * with every other kind's. With `onlyOwn` the read holds no global and no
+ * campaign row, and of the release what `readOwnRangeRows` gives it.
  */
 export async function readCatalogChoices(
   ctx: ReadCtx,
@@ -404,13 +405,13 @@ export async function readCatalogChoices(
       row.characterId === character._id
     )
       browseOnlyDefinitions.push(row);
-  const local = [...localDefinitions, ...browseOnlyDefinitions];
-  // Small sets of local copies use per-key lookups. Keep the range fallback
-  // for sheets with large numbers of imported or copied definitions.
   const ranges =
     rangeRows ??
-    (boundary.release && local.filter(isReleaseDefinition).length > 32
-      ? await readReleaseRangeRows(ctx, boundary.release._id)
+    (boundary.release
+      ? await readOwnRangeRows(ctx, boundary.release, [
+          ...localDefinitions,
+          ...browseOnlyDefinitions,
+        ])
       : null);
   return finishChoices(
     ctx,
@@ -431,6 +432,40 @@ export async function readCatalogChoices(
 
 type Boundary = Awaited<ReturnType<typeof readSelectedCatalogBoundary>>;
 type ChoiceOwner = Pick<Doc<'character'>, 'campaignId'>;
+
+/**
+ * The most release-governed rows of a Character's own (recorded Spells and
+ * Catalog Copies) whose retirements a read looks up one key at a time.
+ */
+const maxProbedOwnRows = 32;
+/**
+ * The most release-governed rows of a Character's own whose release bodies a
+ * read takes by key: a quarter of Convex's 4,096 index ranges for one query,
+ * and fewer than release 19's 1,544 definition rows, which two ranges read.
+ */
+const maxKeyedOwnRows = 1_024;
+
+/**
+ * The release rows a read of a Character's own choices alone answers from,
+ * so that what it reads follows the Character's rows and not the release
+ * (the sheet reads these choices again at every edit; release 19's
+ * definition rows are 3 MB, a Spell's body about 2.4 kB). A few
+ * release-governed rows hold none and look up each key. More take the
+ * release's retirements by one range and each recorded Spell's body by its
+ * key. Past `maxKeyedOwnRows` the read holds the whole release, as a read of
+ * the whole list does.
+ */
+function readOwnRangeRows(
+  ctx: ReadCtx,
+  release: Doc<'catalogRelease'>,
+  own: readonly Doc<'catalogEntry'>[],
+) {
+  const governed = own.filter(isReleaseDefinition).length;
+  if (governed <= maxProbedOwnRows) return null;
+  return governed <= maxKeyedOwnRows
+    ? readRetirementRangeRows(ctx, release._id)
+    : readReleaseRangeRows(ctx, release._id);
+}
 
 /** A campaign's own rows project no release body: its retirements suffice. */
 function readSharedRangeRows(
