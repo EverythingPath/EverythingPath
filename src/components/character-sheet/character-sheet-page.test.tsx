@@ -70,7 +70,8 @@ vi.mock('~/components/use-initial-migration-maintenance', () => ({
 
 const nameOf = characterSheetNames();
 vi.mock('convex/react', async () => ({
-  useQueries: ({ sheet }: { sheet: { args: Record<string, unknown> } }) => {
+  useQueries: ({ sheet }: { sheet?: { args: Record<string, unknown> } }) => {
+    if (!sheet) return {};
     readScope = sheet.args;
     return { sheet: readError ?? snapshot };
   },

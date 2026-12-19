@@ -49,6 +49,29 @@ let campaignChoices:
 let sheetChoices:
   | FunctionReturnType<typeof api.catalogChoices.forSheet>
   | undefined;
+type ReleasePart = FunctionReturnType<typeof api.catalogChoices.releasePart>;
+let releasePlan:
+  | FunctionReturnType<typeof api.catalogChoices.releaseParts>
+  | undefined;
+/** Each part's answer, by the creation time its window starts after. */
+let releaseAnswers = new Map<number | null, ReleasePart | Error>();
+/** The latest arguments of each catalog choices subscription. */
+let choiceReads: Record<string, unknown> = {};
+/** Each change of the plan subscription's arguments, 'skip' included. */
+let planReads: unknown[] = [];
+/** The answers of the catalog choices subscriptions a sheet holds itself. */
+const choiceAnswers = () =>
+  new Map<string, unknown>([
+    ['campaignChoices', campaignChoices],
+    ['sheetChoices', sheetChoices],
+    ['releaseParts', releasePlan],
+  ]);
+function recordChoiceRead(name: string, args: unknown) {
+  choiceReads[name] = args;
+  if (name !== 'releaseParts') return;
+  if (JSON.stringify(planReads.at(-1)) !== JSON.stringify(args))
+    planReads.push(args);
+}
 let catalogChoices: CharacterSheetSnapshot['catalogEntries'] | undefined;
 let hasFreshSnapshot = false;
 type Call = {
@@ -60,13 +83,29 @@ type Call = {
 let calls: Call[] = [];
 const nameOf = characterSheetNames();
 vi.mock('convex/react', () => ({
-  useQueries: ({ sheet }: { sheet: { args: Record<string, unknown> } }) => ({
-    sheet: sheetRead(sheet.args),
-  }),
-  useQuery: (query: FunctionReference<'query'>) => {
+  useQueries: (
+    requests: Record<
+      string,
+      {
+        query: FunctionReference<'query'>;
+        args: Record<string, unknown> & { part?: { after: number | null } };
+      }
+    >,
+  ) =>
+    Object.fromEntries(
+      Object.entries(requests).map(([key, { query, args }]) => {
+        if (nameOf(query) !== 'releasePart') return [key, sheetRead(args)];
+        choiceReads[`releasePart ${key}`] = args;
+        return [key, releaseAnswers.get(args.part?.after ?? null)];
+      }),
+    ),
+  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
     const name = nameOf(query);
-    if (name === 'campaignChoices') return campaignChoices;
-    if (name === 'sheetChoices') return sheetChoices;
+    const choices = choiceAnswers();
+    if (choices.has(name)) {
+      recordChoiceRead(name, args);
+      return args === 'skip' ? undefined : choices.get(name);
+    }
     return name === 'read'
       ? hasFreshSnapshot && snapshot
         ? structuredClone(snapshot)
@@ -271,6 +310,10 @@ beforeEach(() => {
   snapshot = undefined;
   campaignChoices = undefined;
   sheetChoices = undefined;
+  releasePlan = undefined;
+  releaseAnswers = new Map();
+  choiceReads = {};
+  planReads = [];
   catalogChoices = undefined;
   hasFreshSnapshot = false;
 });
@@ -348,6 +391,39 @@ test('separate catalog choices join only the same character, campaign, release a
     definitions: [...own].reverse(),
     heldDefinitionIds: [...own].reverse().map((row) => row._id),
   };
+  const globalOf = (id: string) => ({
+    ...own[0]!,
+    _id: id as Id<'catalogEntry'>,
+    scope: 'global' as const,
+    characterId: undefined,
+  });
+  const released = ['early', 'late', 'latest'].map(globalOf);
+  const windows = [
+    { kind: 'feat' as const, after: null, through: 5 },
+    { kind: 'feat' as const, after: 5, through: 9 },
+  ];
+  // The release's globals in two parts, the second holding a retired one.
+  const partOf = (
+    releaseNumber: number,
+    definitions: typeof released,
+    heldDefinitionIds: Id<'catalogEntry'>[] = [],
+  ): ReleasePart => ({
+    releaseNumber,
+    definitions,
+    heldDefinitionIds,
+    isComplete: true,
+  });
+  function selectRelease(releaseNumber: number) {
+    const first = partOf(releaseNumber, released.slice(0, 1));
+    const second = partOf(releaseNumber, released.slice(1), [released[2]!._id]);
+    releasePlan = { releaseNumber, parts: windows };
+    releaseAnswers = new Map([
+      [null, first],
+      [5, second],
+    ]);
+    return { first, second };
+  }
+  const { first, second } = selectRelease(1);
   for (const mismatch of [
     { characterId: 'other' as Id<'character'> },
     { campaignId: 'other' as Id<'campaign'> },
@@ -359,12 +435,7 @@ test('separate catalog choices join only the same character, campaign, release a
     expect(sheet.result.current.catalogSnapshot).toBeUndefined();
   }
   sheetChoices = matching;
-  const global = {
-    ...own[0]!,
-    _id: 'global' as Id<'catalogEntry'>,
-    scope: 'global' as const,
-    characterId: undefined,
-  };
+  const global = globalOf('campaign');
   const shared = {
     campaignId: initial.character.campaignId!,
     releaseNumber: 1,
@@ -375,13 +446,52 @@ test('separate catalog choices join only the same character, campaign, release a
   sheet.rerender();
   expect(sheet.result.current.catalogSnapshot).toBeUndefined();
   campaignChoices = shared;
+  // The release's parts are a source like the others: no list while one
+  // is unanswered, outgrew its plan or answers for another release.
+  for (const pending of [
+    new Map([[null, first]]),
+    new Map([
+      [null, first],
+      [5, { ...second, isComplete: false }],
+    ]),
+    new Map([
+      [null, first],
+      [5, { ...second, releaseNumber: 2 }],
+    ]),
+  ]) {
+    releaseAnswers = pending;
+    sheet.rerender();
+    expect(sheet.result.current.catalogSnapshot).toBeUndefined();
+  }
+  selectRelease(1);
   sheet.rerender();
   const prior = sheet.result.current.catalogSnapshot;
+  // Own choices in sheet order, then the campaign's, then each part's.
   expect(currentCatalog()).toMatchObject({
-    definitions: [...own, global],
-    heldDefinitionIds: [...own.map((row) => row._id), global._id],
+    definitions: [...own, global, ...released],
+    heldDefinitionIds: [
+      ...own.map((row) => row._id),
+      global._id,
+      released[2]!._id,
+    ],
   });
   expect(currentCatalog()?.separateChoices).toBeUndefined();
+  // Only the Character's own choices are read with the sheet; the campaign
+  // and the release read neither the Character nor its revision.
+  const campaign = {
+    campaignId: initial.character.campaignId,
+    organizationId: undefined,
+  };
+  expect(choiceReads).toEqual({
+    sheetChoices: { characterId: initial.character._id, onlyOwn: true },
+    campaignChoices: { ...campaign, onlyCampaign: true },
+    releaseParts: 'skip',
+    'releasePart feat:null': { ...campaign, part: windows[0] },
+    'releasePart feat:5': { ...campaign, part: windows[1] },
+  });
+  // The plan was read for the campaign until its parts answered, and again
+  // while one disagreed.
+  expect(planReads).toEqual([campaign, 'skip', campaign, 'skip']);
   snapshot = { ...initial, catalogView: { ...view, releaseNumber: 2 } };
   sheet.rerender();
   expect(sheet.result.current.catalogSnapshot).toBe(prior);
@@ -390,7 +500,11 @@ test('separate catalog choices join only the same character, campaign, release a
   expect(sheet.result.current.catalogSnapshot).toBe(prior);
   campaignChoices = { ...shared, releaseNumber: 2 };
   sheet.rerender();
+  expect(sheet.result.current.catalogSnapshot).toBe(prior);
+  selectRelease(2);
+  sheet.rerender();
   expect(currentCatalog()?.releaseNumber).toBe(2);
+  selectRelease(1);
   for (const campaignId of ['destination' as Id<'campaign'>, undefined]) {
     snapshot = {
       ...initial,
@@ -409,10 +523,198 @@ test('separate catalog choices join only the same character, campaign, release a
   }
   sheetChoices = { ...matching, campaignId: null };
   sheet.rerender();
-  expect(currentCatalog()?.definitions).toEqual(own);
+  // Outside a campaign the release is read for the caller, not a campaign.
+  expect(currentCatalog()?.definitions).toEqual([...own, ...released]);
+  expect(choiceReads).toEqual({
+    sheetChoices: { characterId: initial.character._id, onlyOwn: true },
+    campaignChoices: 'skip',
+    releaseParts: 'skip',
+    'releasePart feat:null': { part: windows[0] },
+    'releasePart feat:5': { part: windows[1] },
+  });
+  expect(planReads.slice(-2)).toEqual([{}, 'skip']);
   sheetChoices = null;
   sheet.rerender();
   expect(sheet.result.current.catalogSnapshot).toBeNull();
+});
+
+test('a failed part of the release choices fails the sheet as a failed list did', () => {
+  const initial = buildSheet();
+  snapshot = {
+    ...initial,
+    catalogView: {
+      releaseNumber: 1,
+      calculationIdentity: catalogRuntimeCompatibility.calculation,
+      resources: { castingTables: undefined },
+      legalInputs: null,
+      definitions: [],
+      advisories: [],
+      separateChoices: true,
+    },
+  };
+  releasePlan = {
+    releaseNumber: 1,
+    parts: [{ kind: 'feat', after: null, through: 5 }],
+  };
+  releaseAnswers = new Map([[null, new Error('The part could not be read')]]);
+  expect(() =>
+    renderHook(() => useCharacterSheet({ characterId: initial.character._id })),
+  ).toThrow('The part could not be read');
+});
+
+/** A sheet whose choices are its release's parts alone, for the plan's tests. */
+function renderReleaseSheet(releaseNumber: number | null) {
+  const initial = buildSheet({ hasClasses: true });
+  const campaignId = initial.character.campaignId;
+  const template = initial.catalogEntries.find(
+    (row) => row.scope === 'character' && row.detail.kind !== 'base',
+  );
+  if (!template) throw new Error('Expected a definition');
+  const globalOf = (id: string) => ({
+    ...template,
+    _id: id as Id<'catalogEntry'>,
+    scope: 'global' as const,
+    characterId: undefined,
+  });
+  const select = (selected: number | null, ids: string[]) => {
+    const empty = {
+      releaseNumber: selected,
+      definitions: [],
+      heldDefinitionIds: [],
+    };
+    snapshot = {
+      ...initial,
+      catalogView: {
+        releaseNumber: selected,
+        calculationIdentity: catalogRuntimeCompatibility.calculation,
+        resources: { castingTables: undefined },
+        legalInputs: null,
+        definitions: [],
+        advisories: [],
+        separateChoices: true,
+      },
+    };
+    sheetChoices = {
+      ...empty,
+      characterId: initial.character._id,
+      campaignId: campaignId ?? null,
+      revision: initial.revision,
+    };
+    campaignChoices = campaignId ? { ...empty, campaignId } : undefined;
+    // One window for each global, ending at its creation time.
+    releaseAnswers = new Map(
+      ids.map((id, index): [number | null, ReleasePart] => [
+        index === 0 ? null : index,
+        { ...empty, definitions: [globalOf(id)], isComplete: true },
+      ]),
+    );
+    return {
+      releaseNumber: selected,
+      parts: ids.map((_, index) => ({
+        kind: 'feat' as const,
+        after: index === 0 ? null : index,
+        through: index + 1,
+      })),
+    };
+  };
+  const plan = select(releaseNumber, ['first']);
+  const sheet = renderHook(() =>
+    useCharacterSheet({ characterId: initial.character._id }),
+  );
+  return {
+    sheet,
+    plan,
+    select,
+    scope: campaignId ? { campaignId, organizationId: undefined } : {},
+    listed: () =>
+      sheet.result.current.catalogSnapshot?.catalogView?.definitions.map(
+        (row) => row._id,
+      ),
+  };
+}
+
+test('under a selected release the plan of its parts is read until they answer, then kept until one disagrees', () => {
+  const { sheet, plan, select, scope, listed } = renderReleaseSheet(1);
+  // No list before the plan answers.
+  expect(listed()).toBeUndefined();
+  expect(planReads).toEqual([scope]);
+  releasePlan = plan;
+  sheet.rerender();
+  expect(listed()).toEqual(['first']);
+  expect(planReads).toEqual([scope, 'skip']);
+  // The next release's identities are stored: the plan would list them, and
+  // is not read, so the sheet reads nothing again.
+  releasePlan = { ...select(1, ['first', 'next']), releaseNumber: 1 };
+  releaseAnswers.delete(1);
+  sheet.rerender();
+  expect(listed()).toEqual(['first']);
+  expect(planReads).toEqual([scope, 'skip']);
+  // That release is selected: the parts answer for it, the kept plan no
+  // longer agrees and is read again.
+  releasePlan = select(2, ['first', 'next']);
+  sheet.rerender();
+  expect(listed()).toEqual(['first', 'next']);
+  expect(planReads).toEqual([scope, 'skip', scope, 'skip']);
+});
+
+test('while the plan is read again after a release change, the kept plan keeps its parts read and the sheet its last list', () => {
+  const { sheet, plan, select, scope, listed } = renderReleaseSheet(1);
+  releasePlan = plan;
+  sheet.rerender();
+  expect(planReads).toEqual([scope, 'skip']);
+  // The next release is selected and its plan has not answered yet.
+  const next = select(2, ['first', 'next']);
+  releasePlan = undefined;
+  choiceReads = {};
+  sheet.rerender();
+  expect(planReads).toEqual([scope, 'skip', scope]);
+  expect(choiceReads['releasePart feat:null']).toEqual({
+    ...scope,
+    part: plan.parts[0],
+  });
+  expect(choiceReads).not.toHaveProperty(['releasePart feat:1']);
+  expect(listed()).toEqual(['first']);
+  releasePlan = next;
+  sheet.rerender();
+  expect(listed()).toEqual(['first', 'next']);
+  expect(planReads).toEqual([scope, 'skip', scope, 'skip']);
+});
+
+test('a plan of no part stays read under a selected release, since no part could tell of the next one', () => {
+  const { sheet, select, scope, listed } = renderReleaseSheet(1);
+  releasePlan = select(1, []);
+  sheet.rerender();
+  expect(listed()).toEqual([]);
+  expect(planReads).toEqual([scope]);
+  releasePlan = select(2, ['next']);
+  sheet.rerender();
+  expect(listed()).toEqual(['next']);
+  expect(planReads).toEqual([scope, 'skip']);
+});
+
+test('a sheet read that is briefly without an answer keeps the plan: it is not read again when the sheet returns', () => {
+  const { sheet, plan, scope, listed } = renderReleaseSheet(1);
+  releasePlan = plan;
+  sheet.rerender();
+  expect(planReads).toEqual([scope, 'skip']);
+  const held = snapshot;
+  snapshot = undefined;
+  sheet.rerender();
+  snapshot = held;
+  sheet.rerender();
+  expect(listed()).toEqual(['first']);
+  expect(planReads).toEqual([scope, 'skip']);
+});
+
+test('with no release selected the plan of the stored globals stays read and follows a new one', () => {
+  const { sheet, plan, select, scope, listed } = renderReleaseSheet(null);
+  releasePlan = plan;
+  sheet.rerender();
+  expect(listed()).toEqual(['first']);
+  releasePlan = select(null, ['first', 'stored later']);
+  sheet.rerender();
+  expect(listed()).toEqual(['first', 'stored later']);
+  expect(planReads).toEqual([scope]);
 });
 
 test('equivalent fresh sheet responses stay stable and same-revision content changes replace the complete view', () => {

@@ -10,6 +10,11 @@
 // of listed definitions. The saves asserted are the retirement refusals the
 // base already makes; saves that succeed are the end-of-write check's
 // subject (sheet-write-release-check).
+// release-choice-parts: the sheet reads the list by its sources (the
+// Character's own choices, the campaign's, the release's globals in parts).
+// Over the same table, in the campaign and for a Character outside one, the
+// sources joined are the whole list: the same definitions in the same order
+// and the same held IDs.
 import { expect, test } from 'vitest';
 import { computeFingerprint } from '../scripts/catalog/fingerprint';
 import {
@@ -22,6 +27,7 @@ import {
   reconcile,
   releaseFixture,
 } from '../tests/catalog-release-fixture';
+import { expectSourcesJoinWholeList } from '../tests/catalog-choice-sources';
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -251,6 +257,7 @@ const shapes: Shape[] = [
 async function propertyFixture(
   check: (context: {
     ids: Map<Shape, Id<'catalogEntry'>>;
+    t: Awaited<ReturnType<typeof releaseFixture>>['t'];
     owner: Awaited<ReturnType<typeof releaseFixture>>['owner'];
     scope: Awaited<ReturnType<typeof releaseFixture>>['scope'];
     stage: 'no release' | 'release';
@@ -286,7 +293,7 @@ async function propertyFixture(
       return id ? [[shape, id] as const] : [];
     }),
   );
-  await check({ ids, owner, scope, stage: 'no release' });
+  await check({ ids, t, owner, scope, stage: 'no release' });
   await prepare(t, [
     releaseDefinition(featBody(shared.admitted)),
     releaseDefinition(featBody(shared.both)),
@@ -299,7 +306,7 @@ async function propertyFixture(
     internal.catalogReleaseActivation.activate,
     activationArgs(await reconcile(t, scope.characterId)),
   );
-  await check({ ids, owner, scope, stage: 'release' });
+  await check({ ids, t, owner, scope, stage: 'release' });
 }
 
 /** What the read is expected to show for a shape at a stage. */
@@ -342,4 +349,70 @@ test("for each table shape, with and without a release, the public read's listin
     }
   });
   expect(seen).toHaveLength(shapes.length * 2);
+});
+
+test("for the table's shapes, with and without a release, the list read by its sources is the whole list; the release's parts read outside a campaign hold each shared definition as released", async () => {
+  const stages: string[] = [];
+  await propertyFixture(async ({ ids, t, owner, scope, stage }) => {
+    const campaignId = await t.run(
+      async (ctx) =>
+        (await ctx.db.get('character', scope.characterId))?.campaignId,
+    );
+    if (!campaignId) throw new Error('Missing campaign');
+    const idOf = (shape: Shape) => {
+      const id = ids.get(shape);
+      if (!id) throw new Error(`Missing ${shape.name}`);
+      return id;
+    };
+
+    // In the campaign: the Character's own choices, then the campaign's whole
+    // list, as the sheet joined them before the parts.
+    const joined = await expectSourcesJoinWholeList(owner, scope, campaignId);
+    expect(joined.releaseNumbers).toEqual([stage === 'release' ? 1 : null]);
+    // The table's rows, read from the joined sources.
+    const listed = new Set<string>(joined.definitions.map(({ _id }) => _id));
+    const held = new Set<string>(joined.heldDefinitionIds);
+    for (const shape of shapes)
+      expect({
+        shape: shape.name,
+        stage,
+        listed: listed.has(idOf(shape)),
+        held: held.has(idOf(shape)),
+      }).toEqual({ shape: shape.name, stage, ...expectedRead(shape, stage) });
+    // The campaign's rows come once, from the campaign's own read.
+    expect(
+      joined.parts.flatMap((part) =>
+        part.definitions.filter((row) => row.scope !== 'global'),
+      ),
+    ).toEqual([]);
+
+    // Outside a campaign the parts are read for the caller: the same shared
+    // definitions, held ones marked, and the original no campaign replaces.
+    const plan = await owner.query(api.catalogChoices.releaseParts, {});
+    expect(plan).toEqual(joined.plan);
+    const outside = [];
+    for (const part of plan.parts)
+      outside.push(await owner.query(api.catalogChoices.releasePart, { part }));
+    const listedOutside = new Set<string>(
+      outside.flatMap((part) => part.definitions.map(({ _id }) => _id)),
+    );
+    const heldOutside = new Set<string>(
+      outside.flatMap((part) => part.heldDefinitionIds),
+    );
+    for (const shape of shapes) {
+      const isShared = shape.name.startsWith('shared ');
+      const isReplaced = shape.name.startsWith('a shared original');
+      const expected = isShared
+        ? expectedRead(shape, stage)
+        : { listed: isReplaced, held: false };
+      expect({
+        shape: shape.name,
+        stage,
+        listed: listedOutside.has(idOf(shape)),
+        held: heldOutside.has(idOf(shape)),
+      }).toEqual({ shape: shape.name, stage, ...expected });
+    }
+    stages.push(stage);
+  });
+  expect(stages).toEqual(['no release', 'release']);
 });

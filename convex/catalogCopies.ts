@@ -15,6 +15,7 @@ import type { ReadCtx } from './types';
 import {
   createReleaseRanges,
   readReleaseRangeRows,
+  readRetirementRangeRows,
   type ReleaseRanges,
 } from './lib/catalogReleaseRanges';
 import { ConvexError, v, type Infer } from 'convex/values';
@@ -431,13 +432,25 @@ export async function readCatalogChoices(
 type Boundary = Awaited<ReturnType<typeof readSelectedCatalogBoundary>>;
 type ChoiceOwner = Pick<Doc<'character'>, 'campaignId'>;
 
+/** A campaign's own rows project no release body: its retirements suffice. */
+function readSharedRangeRows(
+  ctx: ReadCtx,
+  release: Doc<'catalogRelease'>,
+  onlyCampaign: boolean,
+) {
+  return onlyCampaign
+    ? readRetirementRangeRows(ctx, release._id)
+    : readReleaseRangeRows(ctx, release._id);
+}
+
 async function readSharedSources(
   ctx: ReadCtx,
   character: ChoiceOwner,
   {
     boundary,
     isSpellIncluded,
-  }: { boundary: Boundary; isSpellIncluded?: boolean },
+    onlyCampaign = false,
+  }: { boundary: Boundary; isSpellIncluded?: boolean; onlyCampaign?: boolean },
 ) {
   const release = boundary.release;
   const [
@@ -447,15 +460,17 @@ async function readSharedSources(
     campaignAfterSpells,
     rangeRows,
   ] = await Promise.all([
-    ctx.db
-      .query('catalogEntry')
-      .withIndex('by_scope_and_detail_kind', (q) =>
-        isSpellIncluded === false
-          ? q.eq('scope', 'global').lt('detail.kind', 'spell')
-          : q.eq('scope', 'global'),
-      )
-      .take(maxCatalogScanRows + 1),
-    isSpellIncluded === false
+    onlyCampaign
+      ? []
+      : ctx.db
+          .query('catalogEntry')
+          .withIndex('by_scope_and_detail_kind', (q) =>
+            isSpellIncluded === false
+              ? q.eq('scope', 'global').lt('detail.kind', 'spell')
+              : q.eq('scope', 'global'),
+          )
+          .take(maxCatalogScanRows + 1),
+    isSpellIncluded === false && !onlyCampaign
       ? ctx.db
           .query('catalogEntry')
           .withIndex('by_scope_and_detail_kind', (q) =>
@@ -489,7 +504,7 @@ async function readSharedSources(
           )
           .take(maxCatalogScanRows + 1)
       : [],
-    release ? readReleaseRangeRows(ctx, release._id) : null,
+    release ? readSharedRangeRows(ctx, release, onlyCampaign) : null,
   ]);
   for (const rows of [
     globalBeforeSpells,
@@ -508,17 +523,24 @@ async function readSharedSources(
   return { globals, campaignDefinitions, rangeRows };
 }
 
-/** The same campaign and global rows for every sheet in a campaign. */
+/**
+ * The same campaign and global rows for every sheet in a campaign; with
+ * `onlyCampaign`, the campaign's rows alone, which read no release body:
+ * of the release they need its retirements, read by one range.
+ */
 export async function readCampaignChoices(
   ctx: ReadCtx,
   campaign: Doc<'campaign'>,
-  boundary: Boundary,
+  {
+    boundary,
+    onlyCampaign = false,
+  }: { boundary: Boundary; onlyCampaign?: boolean },
 ) {
   const owner = { campaignId: campaign._id };
   const { globals, campaignDefinitions, rangeRows } = await readSharedSources(
     ctx,
     owner,
-    { boundary, isSpellIncluded: false },
+    { boundary, isSpellIncluded: false, onlyCampaign },
   );
   return finishChoices(
     ctx,
