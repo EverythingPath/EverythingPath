@@ -417,7 +417,7 @@ it('reconciles a release needing 973 steps, the party release on a fresh deploym
       ...adapter,
       async discover(args) {
         discoveries++;
-        return discoveries < 972 ? true : discover(args);
+        return discoveries < 972 ? false : discover(args);
       },
       async status(args) {
         const current = await status(args);
@@ -429,4 +429,113 @@ it('reconciles a release needing 973 steps, the party release on a fresh deploym
   });
   // 972 discovery steps and one evaluation; a sealing finish takes no step.
   expect(result).toMatchObject({ runId, stopped: 'ready', stepCount: 973 });
+});
+
+it('reads the status when the discovery steps say they are complete, never between them', async () => {
+  const { adapter } = fixture();
+  const calls: string[] = [];
+  const discover = adapter.discover;
+  const status = adapter.status;
+  const result = await runCatalogReleaseImpactCommand({
+    releaseNumber: 7,
+    adapter: {
+      ...adapter,
+      async discover(args) {
+        calls.push('discover');
+        return calls.length < 6 ? false : discover(args);
+      },
+      async status(args) {
+        calls.push('status');
+        return status(args);
+      },
+    },
+  });
+  expect(result).toMatchObject({ stopped: 'ready', stepCount: 6 });
+  // One read before discovery, one after its five steps, then one after
+  // the page of work and one after sealing.
+  expect(calls).toEqual([
+    'status',
+    ...Array.from({ length: 5 }, () => 'discover'),
+    'status',
+    'status',
+    'status',
+  ]);
+});
+
+it('reads the status once when the budget ends discovery', async () => {
+  const { adapter } = fixture();
+  let statusReads = 0;
+  const status = adapter.status;
+  expect(
+    await runCatalogReleaseImpactCommand({
+      releaseNumber: 7,
+      adapter: {
+        ...adapter,
+        discover: async () => false,
+        async status(args) {
+          statusReads++;
+          return status(args);
+        },
+      },
+      maxSteps: 40,
+    }),
+  ).toMatchObject({
+    stopped: 'limit',
+    stepCount: 40,
+    status: { isDiscoveryComplete: false },
+  });
+  expect(statusReads).toBe(2);
+});
+
+it('ends discovery as failed when a step refuses a run whose status reports the failure, and throws any other refusal', async () => {
+  const { adapter } = fixture();
+  let discoveries = 0;
+  let discoveryError: string | undefined;
+  const status = adapter.status;
+  const refusing: CatalogReleaseImpactCommandAdapter = {
+    ...adapter,
+    async discover() {
+      if (++discoveries < 3) return false;
+      discoveryError = 'Catalog Release preparation was superseded';
+      throw new Error('Catalog Release preparation was superseded');
+    },
+    status: async (args) => ({
+      ...(await status(args)),
+      ...(discoveryError ? { discoveryError, failedCount: 1 } : {}),
+    }),
+  };
+  // The two steps taken count; the refused one does not.
+  expect(
+    await runCatalogReleaseImpactCommand({
+      releaseNumber: 7,
+      adapter: refusing,
+    }),
+  ).toMatchObject({
+    stopped: 'failed',
+    stepCount: 2,
+    status: { discoveryError: 'Catalog Release preparation was superseded' },
+  });
+  const failing: CatalogReleaseImpactCommandAdapter = {
+    ...adapter,
+    async discover() {
+      throw new Error('Stale release write epoch');
+    },
+  };
+  await expect(
+    runCatalogReleaseImpactCommand({ releaseNumber: 7, adapter: failing }),
+  ).rejects.toThrow('Stale release write epoch');
+  // The refusal is reported when the status cannot be read after it.
+  let statusReads = 0;
+  await expect(
+    runCatalogReleaseImpactCommand({
+      releaseNumber: 7,
+      adapter: {
+        ...failing,
+        async status(args) {
+          if (++statusReads > 1) throw new Error('Status is unavailable');
+          return status(args);
+        },
+      },
+    }),
+  ).rejects.toThrow('Stale release write epoch');
 });
