@@ -9,8 +9,22 @@ is committed here.
 ## Build the exact artifact
 
 In the catalog checkout, run `pnpm setup:catalog` and check its pinned app
-revision. Run `pnpm catalog:build NUMBER OUTPUT_DIRECTORY` for a fresh trial.
-For an existing deployment supply the active artifact as a third argument.
+revision. Choose the scope explicitly for both builds. For example, release 19
+expands the party catalog without changing the calculator.
+
+```sh
+pnpm catalog:build 19 "$FRESH" --scope campaign-party-v4
+pnpm catalog:build 19 "$UPGRADE" "$ACTIVE_15/release.json" --scope campaign-party-v4
+```
+
+Only the fresh pair belongs in the application lock. The upgrade from 15
+must match the active fingerprint. For a forward recovery to the previous
+scope, build and qualify a new release against that exact upgrade artifact.
+
+```sh
+pnpm catalog:build 20 "$RECOVERY" "$UPGRADE/release.json" --scope campaign-party-v1
+```
+
 Inspect the report, including each [party exception](party-scope.md). Do not
 reuse a published number. The release fingerprint covers the implementation
 and inputs, so even unchanged definitions can need a new release number.
