@@ -27,7 +27,7 @@ type TransactionLimit =
   | 'documentsWritten'
   | 'databaseQueries';
 
-const writeBatch = makeFunctionReference<
+export const writeBatch = makeFunctionReference<
   'mutation',
   { releaseNumber: number; batchIndex: number; rows: unknown },
   CatalogReleaseStatus
@@ -87,9 +87,8 @@ export async function releaseFixture(
   };
 }
 
-/** Prepares a numbered release with passing reports and the committed legal data. */
-export async function prepare(
-  t: ReleaseTest,
+/** A numbered release's artifact with passing reports and the committed legal data. */
+export function buildRelease(
   rows: ReleaseRow[] = [],
   releaseNumber = 1,
   baseRelease: Parameters<typeof buildCatalogRelease>[0]['baseRelease'] = null,
@@ -101,7 +100,7 @@ export async function prepare(
     requiredNotices: [],
     permanentNoticeSuperset: [],
   }).permanentNoticeSuperset;
-  const artifact = await buildCatalogRelease({
+  return buildCatalogRelease({
     releaseNumber,
     baseRelease,
     compatibility: {
@@ -134,6 +133,15 @@ export async function prepare(
       { kind: 'legal', key: 'resources', payload: resourcesData },
     ],
   });
+}
+
+/** Prepares a numbered release with passing reports and the committed legal data. */
+export async function prepare(
+  t: ReleaseTest,
+  ...release: Parameters<typeof buildRelease>
+) {
+  const [, releaseNumber = 1] = release;
+  const artifact = await buildRelease(...release);
   await t.mutation(internal.catalogRelease.begin, {
     manifest: artifact.manifest,
   });
@@ -274,9 +282,7 @@ export async function setMigrationAuthority(
 }
 
 /** The `content:scope` summary a scoped build stages (`releaseScopeContent`). */
-export function scopeSummary(
-  status: 'QUALIFIED' | 'FAILED',
-): ReleaseRow {
+export function scopeSummary(status: 'QUALIFIED' | 'FAILED'): ReleaseRow {
   const summary = {
     binding: {
       version: 'campaign-mvp-v1',

@@ -1084,7 +1084,7 @@ test('checking that a preparation is current reads no release document while no 
   const first = await artifact();
   await t.mutation(beginBoundary, { manifest: first.manifest });
   // Every reconciliation step and status read makes this check, and a
-  // release document carries its whole manifest.
+  // release document stored before its batches were rows carries them.
   const countDocumentsRead = () =>
     t.run(async (ctx) => {
       const release = await ctx.db

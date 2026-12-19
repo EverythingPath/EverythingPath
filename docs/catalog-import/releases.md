@@ -163,6 +163,21 @@ Target kinds are `preview`, `development` and `production`; naming the target do
 
 After interruption or a lost response, inspect the authoritative candidate, then rerun the same `prepare` command and artifact. Preparation resumes at the recorded next batch; exact batch retries and prepared retries are idempotent. An input/output change requires a manually incremented number and a new artifact. Candidate definitions/resources/remaps live in separate private rows and never enter ordinary pickers or current sheets. Workers cannot replace an existing number's manifest or write after it is prepared.
 
+### Where the manifest is stored
+
+The release document (`catalogRelease`) holds the manifest without its batch commitments. Those are in rows of their own (`catalogReleaseBatches`), in manifest order, at most 32 to a row, and each row names the index of its first batch (`convex/lib/catalogReleaseManifest.ts`). Every catalog read takes the selected release's document: a sheet read, each part of the catalog list, each reconciliation step, which reads up to three of them. Only `begin`, `writeBatch`, `finalize` and status inspection read the batches. On release 19 the 199 batches were 23 kB of the 25 kB document, and the document without them is 1.9 kB, however many batches a release has. On a copy of production (2026-12-19) a Character's own choices read 4.3 kB where they read 27.6 kB, and each part of the list 23 kB less. A status still returns the manifest whole, read from the rows (26.8 kB for release 19, where the document was 25.3 kB), so the command of an older checkout works unchanged. `writeBatch` wrote the whole document back with every batch it staged and now writes 1.9 kB.
+
+A release begun before this storage still holds its batches in its document, and every reader takes either form (`convex/catalogReleaseManifest.integration.test.ts`). To move them, read the current epoch from `initialMigration:status`, then run private `catalogRelease:compactManifests` with `{writeEpoch}` until it returns `isDone: true`:
+
+```sh
+pnpm exec convex run catalogRelease:manifestsHoldingBatches '{}'
+pnpm exec convex run catalogRelease:compactManifests '{"writeEpoch":<epoch>}'
+```
+
+It is a general Write Gate writer. A call moves whole releases, lowest number first, while their batches together stay within 4,096 (and always at least one release), and returns the release numbers it moved. It checks that the rows it wrote reproduce the manifest's fingerprints. A release that already has rows, or whose document counts other batches than it holds, refuses the whole call with "Catalog Release N manifest batches are inconsistent", one whose rows do not reproduce its fingerprints with "Catalog Release N manifest does not verify", and nothing moves. Afterwards `catalogRelease:manifestsHoldingBatches` returns `[]` and a second run moves nothing. The copy of production moved its four releases (1, 2, 15 and 19) in one call, with every manifest answered as before. Moving the selected release's batches rewrites its document, so every open sheet's catalog reads run once more.
+
+Once a release is begun on this build, or a deployment's releases are moved, a build from before this storage can no longer be deployed to that deployment: its schema requires the batches in the document, and Convex refuses a schema its documents do not fit. A status whose rows are missing, out of order or not the number the document counts refuses with "Catalog Release manifest batches are incomplete"; a manifest is never answered in part.
+
 Inspect report or payload rows with a bounded page:
 
 ```sh
