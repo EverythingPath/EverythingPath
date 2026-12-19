@@ -1,6 +1,7 @@
 import { expect } from 'vitest';
 import { api } from '../convex/_generated/api';
 import type { Id } from '../convex/_generated/dataModel';
+import { listedKinds } from '../convex/catalogChoices';
 import type { ReleaseTest } from './catalog-release-fixture';
 
 type Reader = Pick<ReleaseTest, 'query'>;
@@ -90,4 +91,41 @@ export async function expectSourcesJoinWholeList(
     ...whole.heldDefinitionIds,
   ]);
   return joined;
+}
+
+/**
+ * Expects each listed kind, as `catalogChoices.byKind` answers it for the
+ * Character, to be that kind's rows of its list joined from its sources
+ * (`readChoicesBySources`): the same definitions in the same order and the
+ * same held IDs. A picker answers a kind from the list the sheet holds
+ * (`useCatalogChoices`), so the two must not differ. Returns the kinds that
+ * had rows.
+ */
+export async function expectKindsAreListRows(
+  reader: Reader,
+  scope: { characterId: Id<'character'>; organizationId?: string },
+  joined: Pick<
+    Awaited<ReturnType<typeof readChoicesBySources>>,
+    'definitions' | 'heldDefinitionIds'
+  >,
+) {
+  const held = new Set<string>(joined.heldDefinitionIds);
+  const answered = [];
+  for (const kind of listedKinds) {
+    const answer = await reader.query(api.catalogChoices.byKind, {
+      ...scope,
+      kind,
+    });
+    const rows = joined.definitions.filter((row) => row.detail.kind === kind);
+    expect({ kind, definitions: answer?.definitions }).toEqual({
+      kind,
+      definitions: rows,
+    });
+    expect({ kind, held: answer?.heldDefinitionIds }).toEqual({
+      kind,
+      held: rows.flatMap((row) => (held.has(row._id) ? [row._id] : [])),
+    });
+    if (rows.length) answered.push(kind);
+  }
+  return answered;
 }

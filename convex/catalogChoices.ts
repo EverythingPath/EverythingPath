@@ -69,7 +69,7 @@ const scope = {
 };
 
 /** Every kind the catalog list holds, the Spells aside (`byKind` refuses them). */
-const listedKinds = [
+export const listedKinds = [
   'archetype',
   'class',
   'classFeature',

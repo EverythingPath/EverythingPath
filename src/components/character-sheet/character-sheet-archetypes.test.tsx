@@ -864,7 +864,8 @@ test('a retired Archetype is unavailable to a new fighter but stays choosable fo
       calculationIdentity: catalogRuntimeCompatibility.calculation,
       resources: { castingTables: undefined },
       legalInputs: null,
-      definitions: [],
+      // The sheet's catalog list answers the class and Archetype questions.
+      definitions: sheet.catalogEntries,
       advisories: [],
       heldDefinitionIds: ['fighter-archer' as Id<'catalogEntry'>],
     },

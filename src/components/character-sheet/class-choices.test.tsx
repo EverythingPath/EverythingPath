@@ -765,27 +765,54 @@ test("an Archetype group's cards and the retired mark are those the sheet's cata
 
 test('an Archetype list arriving, or arriving again unchanged, shows no Archetypes or replaced features changed. notice', () => {
   const { sheet, classes, archetypes } = archerSheet();
-  const [archer] = archetypes;
-  if (!archer) throw new Error('Missing the Archer');
-  // The sheet's catalog list, which the block reads no longer.
-  const listing = (definitions: Definition[]) =>
-    ({
-      ...sheet,
-      catalogView: { ...sheet.catalogView, definitions },
-    }) as CharacterSheetSnapshot;
-  const view = renderBlocks(listing([archer]));
+  const view = renderBlocks(sheet);
   answerClasses(classes);
   answerArchetypes(archetypes);
   answerArchetypes([...archetypes]);
   answerClasses([...classes]);
-  // Another sheet write in which only the catalog list changed, and the
-  // Archetype answer arriving again with it.
-  view.show({ ...listing(archetypes), lastOperationId: 'another' });
+  // Another sheet write, and the Archetype answer arriving again with it.
+  view.show({ ...sheet, lastOperationId: 'another' });
   answerArchetypes([...archetypes]);
   expect(archetypeBox('Second example')).toBeEnabled();
   expect(
     screen.queryByText('Archetypes or replaced features changed.'),
   ).toBeNull();
+});
+
+test("the sheet's catalog list answers the classes and Archetypes while the sheet holds it, asking nothing, and the list growing or arriving again unchanged shows no Archetypes or replaced features changed. notice", () => {
+  const { sheet, classes, archetypes } = archerSheet();
+  const [archer] = archetypes;
+  if (!archer) throw new Error('Missing the Archer');
+  const listing = (definitions: Definition[]) =>
+    ({
+      ...sheet,
+      catalogView: { ...sheet.catalogView, definitions },
+    }) as CharacterSheetSnapshot;
+  const view = renderBlocks(listing([...classes, archer]));
+  expect(archetypeBox('Archer')).toBeChecked();
+  expect(
+    fighterGroup().queryByRole('checkbox', {
+      name: 'Second example for Fighter',
+    }),
+  ).toBeNull();
+  // Another sheet write in which the list gained an Archetype, then one in
+  // which only its array is new.
+  view.show({
+    ...listing([...classes, ...archetypes]),
+    lastOperationId: 'another',
+  });
+  expect(archetypeBox('Second example')).toBeEnabled();
+  view.show({
+    ...listing([...classes, ...archetypes]),
+    lastOperationId: 'a third',
+  });
+  expect(archetypeBox('Second example')).toBeEnabled();
+  expect(
+    screen.queryByText('Archetypes or replaced features changed.'),
+  ).toBeNull();
+  expect(
+    catalogChoicesServer.asks.filter((ask) => ask.name === 'byKind'),
+  ).toEqual([]);
 });
 
 test('a class picked for the next level stays picked when the class list drops or reloads, and Level up adds it', () => {

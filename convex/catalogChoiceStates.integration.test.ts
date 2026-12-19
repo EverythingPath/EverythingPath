@@ -27,7 +27,10 @@ import {
   reconcile,
   releaseFixture,
 } from '../tests/catalog-release-fixture';
-import { expectSourcesJoinWholeList } from '../tests/catalog-choice-sources';
+import {
+  expectKindsAreListRows,
+  expectSourcesJoinWholeList,
+} from '../tests/catalog-choice-sources';
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -379,6 +382,12 @@ test("for the table's shapes, with and without a release, the list read by its s
         listed: listed.has(idOf(shape)),
         held: held.has(idOf(shape)),
       }).toEqual({ shape: shape.name, stage, ...expectedRead(shape, stage) });
+    // Each kind as a picker would ask for it is that kind's rows of the
+    // list: the pickers answer from the list the sheet holds. The table's
+    // shapes are Feats and a race.
+    expect(await expectKindsAreListRows(owner, scope, joined)).toEqual(
+      expect.arrayContaining(['feat', 'race']),
+    );
     // The campaign's rows come once, from the campaign's own read.
     expect(
       joined.parts.flatMap((part) =>

@@ -1383,7 +1383,8 @@ test('the class picker marks a retired class unavailable unless the Character al
       calculationIdentity: catalogRuntimeCompatibility.calculation,
       resources: { castingTables: undefined },
       legalInputs: null,
-      definitions: [],
+      // The sheet's catalog list answers the class question.
+      definitions: sheet.catalogEntries,
       advisories: [],
       heldDefinitionIds: ['fighter', 'rogue'] as Id<'catalogEntry'>[],
     },
