@@ -40,9 +40,17 @@ function options() {
   };
 }
 
+const partyScopes = [
+  'campaign-party-v1',
+  'campaign-party-v2',
+  'campaign-party-v3',
+  'campaign-party-v4',
+];
+const partyIds = [...Array.from({ length: 13 }, (_, i) => String(i + 1)), '4c'];
+
 it('keeps the committed catalog lock compatible with the running calculator', async () => {
   const lock = await readCatalogLock(process.cwd());
-  expect(lock.scope).toBe('campaign-party-v1');
+  expect(partyScopes).toContain(lock.scope);
   expect(lock.calculation).toBe(catalogRuntimeCompatibility.calculation);
   expect(lock.schema).toBe(catalogRuntimeCompatibility.schema);
 });
@@ -51,6 +59,7 @@ it('keeps the committed catalog lock compatible with the running calculator', as
 async function fixture({
   status = 'QUALIFIED',
   scope = 'campaign-party-v1',
+  ids = partyIds,
   calculation = String(catalogRuntimeCompatibility.calculation),
   comparison = false,
 } = {}) {
@@ -59,10 +68,7 @@ async function fixture({
     status,
     findings: [],
     counts: { failed: 0 },
-    characters: [
-      ...Array.from({ length: 13 }, (_, i) => String(i + 1)),
-      '4c',
-    ].map((id) => ({ id, served: true, failing: [] })),
+    characters: ids.map((id) => ({ id, served: true, failing: [] })),
   };
   const rows = [{ subject: 'row', outcome: 'included', key: 'test/example' }];
   const batch = [
@@ -117,6 +123,61 @@ async function fixture({
   await writeFile(reportPath, JSON.stringify(report));
   return { artifact, report, reportPath };
 }
+
+it.each(partyScopes)(
+  'accepts qualified installs and upgrades for %s',
+  async (scope) => {
+    await fixture({ scope });
+    const lock = await updateCatalog(options());
+    expect(lock.scope).toBe(scope);
+    expect(await readCatalogLock(root)).toEqual(lock);
+    expect((await fetchCatalog(options())).characters).toEqual(partyIds);
+
+    const { artifact } = await fixture({ scope, comparison: true });
+    const upgrade = await inspectUpgrade(
+      await localPair(options().path),
+      '1'.repeat(64),
+    );
+    expect(upgrade.artifactFingerprint).toBe(
+      artifact.manifest.artifactFingerprint,
+    );
+  },
+);
+
+it.each([
+  { scope: 'campaign-party-v0' },
+  { scope: 'campaign-party-v5' },
+  { scope: 'campaign-party-v02' },
+  { scope: 'campaign-party-v4-preview' },
+  { scope: 'campaign-party-v2', status: 'FAILED' },
+  { scope: 'campaign-party-v3', ids: partyIds.slice(0, -1) },
+  { scope: 'campaign-party-v4', ids: [...partyIds.slice(0, -1), '4'] },
+  { scope: 'campaign-party-v4', ids: [...partyIds.slice(0, -1), '14'] },
+])('rejects invalid party installs and upgrades %o', async (changes) => {
+  await fixture(changes);
+  await expect(updateCatalog(options())).rejects.toThrow(
+    /QUALIFIED|does not match/,
+  );
+  await fixture({ ...changes, comparison: true });
+  await expect(
+    inspectUpgrade(await localPair(options().path), '1'.repeat(64)),
+  ).rejects.toThrow(/"binding"|"qualification"|does not match/);
+});
+
+it('requires the lock, report and artifact to agree even between supported scopes', async () => {
+  const { reportPath, report } = await fixture({ scope: 'campaign-party-v4' });
+  const lock = await updateCatalog(options());
+  await writeFile(
+    join(root, 'catalog.lock.json'),
+    JSON.stringify({ ...lock, scope: 'campaign-party-v3' }),
+  );
+  await expect(fetchCatalog(options())).rejects.toThrow('identity differs');
+  await writeFile(
+    reportPath,
+    JSON.stringify({ ...report, binding: { version: 'campaign-party-v3' } }),
+  );
+  await expect(updateCatalog(options())).rejects.toThrow('does not match');
+});
 
 it('fetches a locked pair once, stages offline and protects previously staged files', async () => {
   const { root, environment, path } = options();

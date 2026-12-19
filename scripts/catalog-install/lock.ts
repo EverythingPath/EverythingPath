@@ -12,7 +12,12 @@ import { catalogRuntimeCompatibility } from '../../src/lib/catalog/runtime-compa
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const file = z.strictObject({ bytes: z.int().positive(), sha256: digest });
 const lockSchema = z.strictObject({
-  scope: z.literal('campaign-party-v1'),
+  scope: z.enum([
+    'campaign-party-v1',
+    'campaign-party-v2',
+    'campaign-party-v3',
+    'campaign-party-v4',
+  ]),
   releaseNumber: z.int().positive(),
   schema: z.literal(catalogRuntimeCompatibility.schema),
   calculation: z.literal(catalogRuntimeCompatibility.calculation),
@@ -147,7 +152,7 @@ export async function inspectRelease(
   } catch (error) {
     if (error instanceof CatalogInstallError) throw error;
     throw new CatalogInstallError(
-      'The release must be intact, compatible and QUALIFIED for campaign-party-v1.',
+      'The release must be intact, compatible and QUALIFIED for a supported campaign party scope.',
     );
   }
 }

@@ -115,7 +115,8 @@ If the lock changes, preserve the original trial or
 ## Check the campaign party
 
 Use a fresh trial after a catalog change. Check that the release report
-names `campaign-party-v1`, says `QUALIFIED` and lists 1 through 13 and 4c.
+names the same [party scope](catalog-import/party-scope.md#release-build-and-qualification)
+as `catalog.lock.json`, says `QUALIFIED` and lists 1 through 13 and 4c.
 A complete line counts agreed exceptions. The sibling catalog repository
 holds `../everythingpath-catalog/scripts/catalog/party/party-exceptions.json`
 and `../everythingpath-catalog/scripts/catalog/party/party-builds.json`.
