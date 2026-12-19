@@ -33,6 +33,8 @@ vi.mock(
   () => import('../weekly-draft-workspace/native-select-test-double'),
 );
 vi.mock('convex/react', async () => ({
+  // `useReleaseChoices`: a sheet that carries its whole list asks for no part.
+  useQueries: () => ({}),
   useConvex: (await import('./catalog-choices-test-fixture')).useFakeConvex,
   useQuery: (query: FunctionReference<'query'>) => {
     const name = nameOf(query);
