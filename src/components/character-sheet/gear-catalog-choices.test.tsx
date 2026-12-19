@@ -33,6 +33,8 @@ vi.mock(
   () => import('../weekly-draft-workspace/native-select-test-double'),
 );
 vi.mock('convex/react', async () => ({
+  // `useReleaseChoices`: a sheet that carries its whole list asks for no part.
+  useQueries: () => ({}),
   useConvex: (await import('./catalog-choices-test-fixture')).useFakeConvex,
   useQuery: (query: FunctionReference<'query'>) => {
     const name = nameOf(query);
@@ -56,26 +58,28 @@ const catalog = buildSheet({
   itemAbilities: ['bane', 'flaming', 'keen', 'shadow'],
 }).catalogEntries;
 
+/** The catalog as a release lists it: two rows are the campaign's. */
+const listed = catalog.map((row) => ({
+  ...row,
+  scope:
+    row._id === 'flaming' || row._id === 'arrows-catalog'
+      ? 'campaign'
+      : 'global',
+}));
+
 function answer(args: typeof items, releaseNumber = 7) {
   answerCatalogChoices('byKind', args, {
     releaseNumber,
-    definitions: catalog
-      .filter((row) => row.detail.kind === args.kind)
-      .map((row) => ({
-        ...row,
-        scope:
-          row._id === 'flaming' || row._id === 'arrows-catalog'
-            ? 'campaign'
-            : 'global',
-      })),
+    definitions: listed.filter((row) => row.detail.kind === args.kind),
     heldDefinitionIds: args.kind === 'item' ? ['dagger-catalog'] : ['keen'],
   });
 }
 
+/** The sheet as read once the list has left it: the pickers ask by kind. */
 function renderSheet(sheet: CharacterSheetSnapshot) {
   snapshot = {
     ...sheet,
-    catalogView: { releaseNumber: 7, definitions: [], advisories: [] },
+    catalogView: { releaseNumber: 7, advisories: [] },
   } as unknown as CharacterSheetSnapshot;
   render(<CharacterSheetBlocks blocks={['equipment', 'attacks', 'catalog']} />);
   expect(catalogChoicesServer.asks).toEqual([]);
@@ -84,6 +88,36 @@ function renderSheet(sheet: CharacterSheetSnapshot) {
 beforeEach(() => {
   resetCatalogChoicesServer();
   write.mockReset().mockImplementation(() => new Promise(() => undefined));
+});
+
+test('while the sheet holds its catalog list the item choices are its rows at once, a held one left out, and nothing is asked', () => {
+  snapshot = {
+    ...buildSheet(),
+    catalogView: {
+      releaseNumber: 7,
+      advisories: [],
+      definitions: listed,
+      heldDefinitionIds: ['dagger-catalog', 'keen'],
+    },
+  } as unknown as CharacterSheetSnapshot;
+  render(<CharacterSheetBlocks blocks={['equipment', 'attacks', 'catalog']} />);
+  const equipment = within(screen.getByRole('region', { name: 'Equipment' }));
+  const attacks = within(screen.getByRole('region', { name: 'Attacks' }));
+  fireEvent.click(equipment.getByRole('button', { name: 'Add weapon' }));
+  expect(equipment.queryByText('Loading weapons…')).toBeNull();
+  expect(equipment.queryByRole('button', { name: 'Dagger' })).toBeNull();
+  fireEvent.click(equipment.getByRole('button', { name: 'Longsword' }));
+  expect(write).toHaveBeenCalledWith(
+    'selectEntry',
+    expect.objectContaining({ catalogEntryId: 'sword-catalog' }),
+  );
+  fireEvent.click(attacks.getByRole('button', { name: 'Add ammunition' }));
+  fireEvent.click(attacks.getByRole('button', { name: 'Arrows' }));
+  expect(write).toHaveBeenCalledWith(
+    'selectEntry',
+    expect.objectContaining({ catalogEntryId: 'arrows-catalog' }),
+  );
+  expect(catalogChoicesServer.asks).toEqual([]);
 });
 
 test('a fresh sheet shares released item choices between Equipment and Attacks and selects their catalog IDs', () => {

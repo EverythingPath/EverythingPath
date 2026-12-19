@@ -2053,6 +2053,11 @@ test('obsolete runs and changed comparison bases fence both discovery and delaye
   await expect(
     t.mutation(internal.catalogReleaseImpact.discover, { runId }),
   ).rejects.toThrow('superseded');
+  // The command reads the status after a refused step, which names the
+  // refusal's cause.
+  expect(
+    await t.query(internal.catalogReleaseImpact.status, { runId }),
+  ).toMatchObject({ discoveryError: expect.stringContaining('superseded') });
   await expect(
     t.mutation(internal.catalogReleaseImpact.complete, {
       runId,
@@ -2071,6 +2076,11 @@ test('obsolete runs and changed comparison bases fence both discovery and delaye
   await expect(
     t.mutation(internal.catalogReleaseImpact.discover, { runId: nextRun }),
   ).rejects.toThrow('comparison base');
+  expect(
+    await t.query(internal.catalogReleaseImpact.status, { runId: nextRun }),
+  ).toMatchObject({
+    discoveryError: expect.stringContaining('comparison base'),
+  });
 });
 
 test('release impact operator writes share maintenance and stale Write Epoch fencing', async () => {

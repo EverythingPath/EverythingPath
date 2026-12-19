@@ -86,6 +86,8 @@ const names = {
   catalogList: api.catalogCopies.list,
   sheetChoices: api.catalogChoices.forSheet,
   campaignChoices: api.catalogChoices.forCampaign,
+  releaseParts: api.catalogChoices.releaseParts,
+  releasePart: api.catalogChoices.releasePart,
   catalogAdvisories: api.catalogCopies.advisories,
   createOneOff: api.catalogCopies.createOneOff,
   editDefinition: api.catalogCopies.editDefinition,

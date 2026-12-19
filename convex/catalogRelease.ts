@@ -10,6 +10,11 @@ import type { ReadCtx } from './types';
 import { generalInternalMutation } from './lib/writeGate';
 import { retirementKeyPrefix } from './lib/catalogCandidateDefinition';
 import {
+  insertReleaseBatches,
+  manifestHeader,
+  readReleaseManifest,
+} from './lib/catalogReleaseManifest';
+import {
   MAX_RELEASE_BATCH_BYTES,
   MAX_RELEASE_BATCH_ROWS,
   releaseFingerprint,
@@ -75,20 +80,28 @@ function toReleaseStatus(release: CatalogReleaseStatus) {
   };
 }
 
+/**
+ * The release's status as the operator's command reads it, with the manifest
+ * whole (`readReleaseManifest`): the document holds it without its batches.
+ */
+async function readReleaseStatus(ctx: ReadCtx, release: Doc<'catalogRelease'>) {
+  return toReleaseStatus({
+    ...release,
+    manifest: await readReleaseManifest(ctx, release),
+  });
+}
+
 async function requireCurrentBase(
   ctx: ReadCtx,
   release: Doc<'catalogRelease'>,
 ) {
-  await requireComparisonBase(
-    ctx,
-    validateCatalogReleaseManifest(release.manifest),
-  );
+  await requireComparisonBase(ctx, release.manifest);
 }
 
-async function requireComparisonBase(
-  ctx: ReadCtx,
-  manifest: CatalogReleaseManifest,
-) {
+/** What a manifest says of its comparison base; its batches are not read. */
+type ComparisonBase = Pick<CatalogReleaseManifest, 'baseRelease'>;
+
+async function requireComparisonBase(ctx: ReadCtx, manifest: ComparisonBase) {
   if (!(await isComparisonBaseCurrent(ctx, manifest)))
     throw new ConvexError(
       'Catalog Release comparison base artifact is no longer active',
@@ -97,7 +110,7 @@ async function requireComparisonBase(
 
 export async function isComparisonBaseCurrent(
   ctx: ReadCtx,
-  manifest: CatalogReleaseManifest,
+  manifest: ComparisonBase,
 ) {
   const active = await readActiveCatalogRelease(ctx);
   if (!active && manifest.baseRelease === null) return true;
@@ -110,10 +123,9 @@ export async function isComparisonBaseCurrent(
     )
     .unique();
   if (!base) return false;
-  const baseManifest = validateCatalogReleaseManifest(base.manifest);
   if (
     base.state !== 'prepared' ||
-    baseManifest.artifactFingerprint !==
+    base.manifest.artifactFingerprint !==
       manifest.baseRelease.artifactFingerprint
   )
     return false;
@@ -270,12 +282,17 @@ export async function requireCurrentPreparation(
   release: Doc<'catalogRelease'>,
 ) {
   await requireCurrentBase(ctx, release);
-  const latest = await ctx.db
+  // Release numbers only increase (`begin`), so a later preparation has a
+  // greater number. Asking for one reads no document while there is none;
+  // reading the latest release read this one's manifest again on every
+  // reconciliation step.
+  const later = await ctx.db
     .query('catalogRelease')
-    .withIndex('by_releaseNumber')
-    .order('desc')
+    .withIndex('by_releaseNumber', (q) =>
+      q.gt('releaseNumber', release.releaseNumber),
+    )
     .first();
-  if (latest?._id !== release._id)
+  if (later)
     throw new ConvexError('Catalog Release preparation was superseded');
 }
 
@@ -357,15 +374,16 @@ export const begin = generalInternalMutation({
       )
       .unique();
     if (existing) {
+      const stored = await readReleaseManifest(ctx, existing);
       if (
-        (await releaseFingerprint(existing.manifest)) !==
+        (await releaseFingerprint(stored)) !==
         (await releaseFingerprint(manifest))
       )
         throw new ConvexError(
           'Catalog Release number is already bound to different inputs or output',
         );
       await requireCurrentBase(ctx, existing);
-      return toReleaseStatus(existing);
+      return toReleaseStatus({ ...existing, manifest: stored });
     }
     const highest = await ctx.db
       .query('catalogRelease')
@@ -382,16 +400,20 @@ export const begin = generalInternalMutation({
       releaseNumber: manifest.releaseNumber,
       state: 'preparing' as const,
       baseReleaseNumber: active?.releaseNumber ?? null,
-      manifest,
       nextBatchIndex: 0,
       batchCount: manifest.batches.length,
       stagedRows: 0,
       reportCategories: [],
       legalKeys: [],
     };
-    await ctx.db.insert('catalogRelease', fields);
+    // The document holds the manifest without its batches, which are rows.
+    const releaseId = await ctx.db.insert('catalogRelease', {
+      ...fields,
+      manifest: manifestHeader(manifest),
+    });
+    await insertReleaseBatches(ctx, releaseId, manifest.batches);
     await supersedeCatalogImpactTracking(ctx);
-    return toReleaseStatus(fields);
+    return toReleaseStatus({ ...fields, manifest });
   },
 });
 
@@ -541,12 +563,12 @@ export const writeBatch = generalInternalMutation({
   handler: async (ctx, args) => {
     const release = await getCatalogRelease(ctx, args.releaseNumber);
     await requireCurrentPreparation(ctx, release);
-    const manifest = validateCatalogReleaseManifest(release.manifest);
+    const manifest = await readReleaseManifest(ctx, release);
     validateCatalogReleaseRows(args.rows);
     const rows = args.rows;
     await requireBatchCommitment(manifest, args.batchIndex, rows);
     if (args.batchIndex < release.nextBatchIndex)
-      return toReleaseStatus(release);
+      return toReleaseStatus({ ...release, manifest });
     if (
       release.state !== 'preparing' ||
       args.batchIndex !== release.nextBatchIndex
@@ -555,7 +577,7 @@ export const writeBatch = generalInternalMutation({
     await requireUniqueReleaseRows(ctx, release, rows);
     const patch = await stageReleaseBatch(ctx, release, args.batchIndex, rows);
     await ctx.db.patch('catalogRelease', release._id, patch);
-    return toReleaseStatus({ ...release, ...patch });
+    return toReleaseStatus({ ...release, ...patch, manifest });
   },
 });
 
@@ -565,7 +587,7 @@ export const finalize = generalInternalMutation({
   handler: async (ctx, args) => {
     const release = await getCatalogRelease(ctx, args.releaseNumber);
     await requireCurrentPreparation(ctx, release);
-    if (release.state === 'prepared') return toReleaseStatus(release);
+    if (release.state === 'prepared') return readReleaseStatus(ctx, release);
     if (release.nextBatchIndex !== release.batchCount)
       throw new ConvexError('Catalog Release batches are incomplete');
     if (
@@ -579,7 +601,7 @@ export const finalize = generalInternalMutation({
       );
     await requireLegalGate(ctx, release);
     await ctx.db.patch('catalogRelease', release._id, { state: 'prepared' });
-    return toReleaseStatus({ ...release, state: 'prepared' });
+    return readReleaseStatus(ctx, { ...release, state: 'prepared' });
   },
 });
 
@@ -587,7 +609,85 @@ export const inspect = internalQuery({
   args: { releaseNumber: v.number() },
   returns: statusValidator,
   handler: async (ctx, args) =>
-    toReleaseStatus(await getCatalogRelease(ctx, args.releaseNumber)),
+    readReleaseStatus(ctx, await getCatalogRelease(ctx, args.releaseNumber)),
+});
+
+/** The most batches one `compactManifests` transaction moves. */
+const maxCompactedBatches = 4_096;
+/** The most release documents the manifest storage reads scan. */
+const maxScannedReleases = 1_024;
+
+/** Every release document, lowest number first; more than a scan reads refuse. */
+async function readEveryRelease(ctx: ReadCtx) {
+  const releases = await ctx.db
+    .query('catalogRelease')
+    .withIndex('by_releaseNumber')
+    .take(maxScannedReleases + 1);
+  if (releases.length > maxScannedReleases)
+    throw new ConvexError('Too many Catalog Releases to scan');
+  return releases;
+}
+
+/**
+ * release-header: moves the batches that release documents stored before
+ * `catalogReleaseBatches` still hold into rows of their own, lowest release
+ * number first, and takes each such document's batches out of it. A release
+ * begun since is stored that way from the start. One call moves releases
+ * while their batches fit `maxCompactedBatches` and says whether any is
+ * left; a release that already has rows, or whose rows do not reproduce the
+ * manifest its document commits to, refuses the whole call and is named in
+ * the refusal. Running it again moves nothing more.
+ */
+export const compactManifests = generalInternalMutation({
+  args: {},
+  returns: v.object({
+    releaseNumbers: v.array(v.number()),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx) => {
+    const releaseNumbers = [];
+    let written = 0;
+    for (const release of await readEveryRelease(ctx)) {
+      const batches = release.manifest.batches;
+      if (!batches) continue;
+      if (written > 0 && written + batches.length > maxCompactedBatches)
+        return { releaseNumbers, isDone: false };
+      const existing = await ctx.db
+        .query('catalogReleaseBatches')
+        .withIndex('by_releaseId_and_firstBatchIndex', (q) =>
+          q.eq('releaseId', release._id),
+        )
+        .first();
+      if (existing || batches.length !== release.batchCount)
+        throw new ConvexError(
+          `Catalog Release ${release.releaseNumber} manifest batches are inconsistent`,
+        );
+      await insertReleaseBatches(ctx, release._id, batches);
+      const header = manifestHeader(release.manifest);
+      await ctx.db.patch('catalogRelease', release._id, { manifest: header });
+      // The rows must reproduce the manifest the document commits to.
+      await readReleaseManifest(ctx, { ...release, manifest: header })
+        .then(verifyCatalogReleaseManifest)
+        .catch((error: unknown) => {
+          throw new ConvexError(
+            `Catalog Release ${release.releaseNumber} manifest does not verify: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      written += batches.length;
+      releaseNumbers.push(release.releaseNumber);
+    }
+    return { releaseNumbers, isDone: true };
+  },
+});
+
+/** The releases whose documents still hold their batches, by number. */
+export const manifestsHoldingBatches = internalQuery({
+  args: {},
+  returns: v.array(v.number()),
+  handler: async (ctx) =>
+    (await readEveryRelease(ctx)).flatMap((release) =>
+      release.manifest.batches ? [release.releaseNumber] : [],
+    ),
 });
 
 export const inspectRows = internalQuery({
@@ -640,7 +740,7 @@ export const readiness = internalQuery({
   }),
   handler: async (ctx, args) => {
     const release = await getCatalogRelease(ctx, args.releaseNumber);
-    const manifest = validateCatalogReleaseManifest(release.manifest);
+    const manifest = release.manifest;
     const latest = await ctx.db
       .query('catalogRelease')
       .withIndex('by_releaseNumber')

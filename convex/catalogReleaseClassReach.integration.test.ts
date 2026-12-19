@@ -12,6 +12,7 @@ import {
   releaseFixture,
   type ReleaseTest,
 } from '../tests/catalog-release-fixture';
+import { expectSourcesJoinWholeList } from '../tests/catalog-choice-sources';
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import type {
   ReleaseJson,
@@ -619,6 +620,17 @@ describe('levels counted as each release counts them', () => {
       counting: true,
       reason: null,
     });
+    // release-choice-parts: both classes with their schedules and the
+    // retired feature, read in parts, are the whole list's.
+    const joined = await expectSourcesJoinWholeList(
+      fixture.owner,
+      scope,
+      fixture.campaignId,
+    );
+    expect(joined.plan.parts.map(({ kind }) => kind)).toContain('class');
+    expect(joined.heldDefinitionIds).toContain(
+      (await allocated(t, featureKey(2)))._id,
+    );
   });
 
   test('an Archetype of the original on its allocated Unchained version finds a change to its 1st-level addition', async () => {
@@ -663,6 +675,14 @@ describe('levels counted as each release counts them', () => {
       active: true,
       counting: true,
     });
+    // release-choice-parts: the Archetype with the features it adds, read
+    // in parts, is the whole list's.
+    const joined = await expectSourcesJoinWholeList(
+      fixture.owner,
+      scope,
+      fixture.campaignId,
+    );
+    expect(joined.plan.parts.map(({ kind }) => kind)).toContain('archetype');
     await prepare(
       t,
       [

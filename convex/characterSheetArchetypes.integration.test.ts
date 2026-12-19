@@ -1,7 +1,12 @@
 // @vitest-environment edge-runtime
+import {
+  expectKindsAreListRows,
+  readChoicesBySources,
+} from '../tests/catalog-choice-sources';
 import { withSheetCatalog } from '../tests/character-sheet-catalog';
 import { expect, test } from 'vitest';
 import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import { campaignPc } from '../tests/sheet-campaign';
 import { expectWriteGateAdmits } from '../tests/write-gate-admission';
 import { holdScheduledFunctions } from '../tests/catalog-copy-turns';
@@ -9,6 +14,31 @@ import { holdScheduledFunctions } from '../tests/catalog-copy-turns';
 holdScheduledFunctions();
 
 const modules = import.meta.glob('./**/*.ts');
+
+/**
+ * The kinds with rows, each as a picker asks for it (`catalogChoices.byKind`)
+ * being that kind's rows of the catalog list the sheet holds: the pickers
+ * answer from that list (`useCatalogChoices`).
+ */
+async function expectPickersReadTheList(
+  reader: Parameters<typeof readChoicesBySources>[0],
+  scope: {
+    organizationId: string;
+    campaignId: Id<'campaign'>;
+    characterId: Id<'character'>;
+  },
+) {
+  const sheet = {
+    organizationId: scope.organizationId,
+    characterId: scope.characterId,
+  };
+  return expectKindsAreListRows(
+    reader,
+    sheet,
+    await readChoicesBySources(reader, sheet, scope.campaignId),
+  );
+}
+
 async function fixture() {
   const { t, owner, member, outsider, campaignId, characterId } =
     await campaignPc(modules, {
@@ -952,6 +982,11 @@ test('prepared examples expose complete Fighter and Rogue schedules and apply Ar
         row.entry.grantKey?.source === 'fighter-archer',
     ),
   ).toHaveLength(20);
+  // The Character's own class, Archetype and features and the prepared
+  // examples, with the Archer applied.
+  expect(await expectPickersReadTheList(owner, scope)).toEqual(
+    expect.arrayContaining(['archetype', 'class', 'classFeature']),
+  );
 });
 
 test('reads refuse a persisted replacement choice pointing at another Character’s feature', async () => {
@@ -1363,6 +1398,11 @@ test('stale global Archetype choices use campaign copies and survive detaching t
       },
     },
   ]);
+  // Global rows with the campaign's copies of the class, the Archetype and a
+  // feature in their place.
+  expect(await expectPickersReadTheList(member, scope)).toEqual(
+    expect.arrayContaining(['archetype', 'class', 'classFeature']),
+  );
 });
 
 test('referenced-only reads load Archetype replacement overrides and class-feature upgrades without unrelated global definitions', async () => {

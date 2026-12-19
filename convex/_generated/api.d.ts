@@ -57,6 +57,7 @@ import type * as lib_catalogReleaseBoundary from "../lib/catalogReleaseBoundary.
 import type * as lib_catalogReleaseClassReach from "../lib/catalogReleaseClassReach.js";
 import type * as lib_catalogReleaseCompatibility from "../lib/catalogReleaseCompatibility.js";
 import type * as lib_catalogReleaseImpact from "../lib/catalogReleaseImpact.js";
+import type * as lib_catalogReleaseManifest from "../lib/catalogReleaseManifest.js";
 import type * as lib_catalogReleaseRanges from "../lib/catalogReleaseRanges.js";
 import type * as lib_catalogReleaseSelection from "../lib/catalogReleaseSelection.js";
 import type * as lib_characterAccess from "../lib/characterAccess.js";
@@ -168,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   "lib/catalogReleaseClassReach": typeof lib_catalogReleaseClassReach;
   "lib/catalogReleaseCompatibility": typeof lib_catalogReleaseCompatibility;
   "lib/catalogReleaseImpact": typeof lib_catalogReleaseImpact;
+  "lib/catalogReleaseManifest": typeof lib_catalogReleaseManifest;
   "lib/catalogReleaseRanges": typeof lib_catalogReleaseRanges;
   "lib/catalogReleaseSelection": typeof lib_catalogReleaseSelection;
   "lib/characterAccess": typeof lib_characterAccess;

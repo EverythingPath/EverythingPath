@@ -46,6 +46,8 @@ vi.mock('~/components/use-initial-migration-maintenance', () => ({
 }));
 const nameOf = characterSheetNames();
 vi.mock('convex/react', async () => ({
+  // `useReleaseChoices`: a sheet that carries its whole list asks for no part.
+  useQueries: () => ({}),
   useQuery: (query: FunctionReference<'query'>) => {
     const name = nameOf(query);
     return name === 'read' ? snapshot : name === 'companions' ? [] : undefined;
@@ -862,7 +864,8 @@ test('a retired Archetype is unavailable to a new fighter but stays choosable fo
       calculationIdentity: catalogRuntimeCompatibility.calculation,
       resources: { castingTables: undefined },
       legalInputs: null,
-      definitions: [],
+      // The sheet's catalog list answers the class and Archetype questions.
+      definitions: sheet.catalogEntries,
       advisories: [],
       heldDefinitionIds: ['fighter-archer' as Id<'catalogEntry'>],
     },

@@ -64,6 +64,8 @@ const nameOf = characterSheetNames({
   editLevel: api.characterSheet.editClassLevel,
 });
 vi.mock('convex/react', async () => ({
+  // `useReleaseChoices`: a sheet that carries its whole list asks for no part.
+  useQueries: () => ({}),
   useQuery: (query: FunctionReference<'query'>) => {
     const name = nameOf(query);
     return name === 'read' ? snapshot : name === 'companions' ? [] : undefined;
@@ -1381,7 +1383,8 @@ test('the class picker marks a retired class unavailable unless the Character al
       calculationIdentity: catalogRuntimeCompatibility.calculation,
       resources: { castingTables: undefined },
       legalInputs: null,
-      definitions: [],
+      // The sheet's catalog list answers the class question.
+      definitions: sheet.catalogEntries,
       advisories: [],
       heldDefinitionIds: ['fighter', 'rogue'] as Id<'catalogEntry'>[],
     },

@@ -97,17 +97,40 @@ async function retryFailedWork(session: ImpactCommandSession) {
   }
 }
 
+/**
+ * A step answers whether discovery is complete, so the status is read once
+ * the steps say so or the budget ends, never between steps: each status
+ * read costs the release documents again. The status still decides, and a
+ * run it reports as open again is discovered further. A step refuses a run
+ * whose status reports the failure (the run was superseded, or its
+ * preparation is no longer current); that ends discovery as the status read
+ * after a step did.
+ */
 async function discoverDependencies(session: ImpactCommandSession) {
   while (
     !session.status.isDiscoveryComplete &&
     !session.status.discoveryError &&
     session.stepCount < session.maxSteps
   ) {
-    await session.adapter.discover({
-      runId: session.runId,
-      writeEpoch: session.writeEpoch,
-    });
-    session.stepCount++;
+    let isComplete = false;
+    while (!isComplete && session.stepCount < session.maxSteps) {
+      try {
+        isComplete = await session.adapter.discover({
+          runId: session.runId,
+          writeEpoch: session.writeEpoch,
+        });
+      } catch (error) {
+        // The refusal is the error to report when the status cannot be read.
+        try {
+          await refreshStatus(session);
+        } catch {
+          throw error;
+        }
+        if (session.status.discoveryError) return;
+        throw error;
+      }
+      session.stepCount++;
+    }
     await refreshStatus(session);
   }
 }

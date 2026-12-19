@@ -81,6 +81,7 @@ import {
 } from '../src/lib/character-sheet-attack-types';
 import {
   catalogReleaseManifestValidator,
+  catalogReleaseStoredManifestValidator,
   catalogReleaseRowValidator,
 } from '../src/lib/catalog/release-validators';
 import { unverifiedReasons } from '../src/lib/catalog/imported-entry-schema';
@@ -1348,7 +1349,7 @@ export default defineSchema({
     releaseNumber: v.number(),
     state: v.union(v.literal('preparing'), v.literal('prepared')),
     baseReleaseNumber: v.union(v.number(), v.null()),
-    manifest: catalogReleaseManifestValidator,
+    manifest: catalogReleaseStoredManifestValidator,
     nextBatchIndex: v.number(),
     batchCount: v.number(),
     stagedRows: v.number(),
@@ -1361,6 +1362,18 @@ export default defineSchema({
       v.object({ count: v.number(), firstExternalKey: v.string() }),
     ),
   }).index('by_releaseNumber', ['releaseNumber']),
+  // The batches a release's manifest commits to, in manifest order: each row
+  // holds a bounded run of them from `firstBatchIndex` on
+  // (`convex/lib/catalogReleaseManifest.ts`). Only preparation reads them,
+  // and every catalog read takes the release document.
+  catalogReleaseBatches: defineTable({
+    releaseId: v.id('catalogRelease'),
+    firstBatchIndex: v.number(),
+    batches: catalogReleaseManifestValidator.fields.batches,
+  }).index('by_releaseId_and_firstBatchIndex', [
+    'releaseId',
+    'firstBatchIndex',
+  ]),
   catalogReleaseRow: defineTable(
     v.union(
       ...catalogReleaseRowValidator.members.map((row) =>

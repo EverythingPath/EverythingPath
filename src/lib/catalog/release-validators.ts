@@ -37,6 +37,16 @@ export const catalogReleaseManifestValidator = v.object({
   ),
   artifactFingerprint: v.string(),
 });
+/**
+ * The manifest as a release document stores it. Its batches are in rows of
+ * their own (`catalogReleaseBatches`), so the document every catalog read
+ * takes stays small however many batches the release has; a document stored
+ * before those rows existed still holds them.
+ */
+export const catalogReleaseStoredManifestValidator = v.object({
+  ...catalogReleaseManifestValidator.fields,
+  batches: v.optional(catalogReleaseManifestValidator.fields.batches),
+});
 export const catalogReleaseStatusValidator = v.object({
   releaseNumber: v.number(),
   state: v.union(v.literal('preparing'), v.literal('prepared')),

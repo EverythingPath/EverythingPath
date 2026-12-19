@@ -353,3 +353,121 @@ test('a failure read twice is still one failure: the hook reads failed, not load
   rerender({ request: feats, isOpen: true });
   expect(result.current).toMatchObject({ kind: 'failed' });
 });
+
+// While the sheet holds its catalog list, a kind is answered from it: a
+// `byKind` subscription reads the Character, so it would read the kind again
+// on every sheet write for rows the sheet already has.
+const second = definition('toughness', {
+  kind: 'feat',
+  featTypes: ['general'],
+  repeatable: 'no',
+});
+const listing = (
+  definitions: Definition[],
+  heldDefinitionIds?: Definition['_id'][],
+): SheetRelease => ({
+  ...sheet,
+  catalogView: { releaseNumber: 7, definitions, heldDefinitionIds },
+});
+
+test('a sheet that holds its catalog list answers a kind from it, in the list’s order with the held IDs among its rows, and asks nothing', () => {
+  const { result, rerender } = renderChoices({
+    request: feats,
+    isOpen: true,
+    snapshot: listing([feat, trait, second], [trait._id, second._id]),
+  });
+  expect(result.current).toEqual({
+    kind: 'ready',
+    definitions: [feat, second],
+    heldDefinitionIds: [second._id],
+  });
+  // Another kind reads at once, never loading; a kind the list has none of
+  // reads ready and empty.
+  rerender({
+    request: { kind: 'byKind', definitionKind: 'trait' },
+    isOpen: true,
+    snapshot: listing([feat, trait, second], [trait._id, second._id]),
+  });
+  expect(result.current).toEqual({
+    kind: 'ready',
+    definitions: [trait],
+    heldDefinitionIds: [trait._id],
+  });
+  rerender({
+    request: { kind: 'byKind', definitionKind: 'class' },
+    isOpen: true,
+    snapshot: listing([feat, trait]),
+  });
+  expect(result.current).toEqual({
+    kind: 'ready',
+    definitions: [],
+    heldDefinitionIds: [],
+  });
+  rerender({ request: feats, isOpen: false, snapshot: listing([feat]) });
+  expect(result.current).toEqual({ kind: 'closed' });
+  expect(server.asks).toEqual([]);
+});
+
+test('a kind’s rows from the list stay the same arrays while a later list holds the same rows, so a view memoized on them stays put', () => {
+  const { result, rerender } = renderChoices({
+    request: feats,
+    isOpen: true,
+    snapshot: listing([feat, trait], [feat._id]),
+  });
+  const first = result.current;
+  if (first.kind !== 'ready') throw new Error('Expected a ready list');
+  // A sheet write: a new list of the same feats, with another trait.
+  rerender({
+    request: feats,
+    isOpen: true,
+    snapshot: listing([feat, { ...trait }], [feat._id]),
+  });
+  expect(result.current).toMatchObject({
+    definitions: expect.toSatisfy((rows) => rows === first.definitions),
+    heldDefinitionIds: expect.toSatisfy(
+      (ids) => ids === first.heldDefinitionIds,
+    ),
+  });
+  // A changed feat is a new array.
+  rerender({
+    request: feats,
+    isOpen: true,
+    snapshot: listing([{ ...feat }, trait], [feat._id]),
+  });
+  expect(result.current).toMatchObject({ kind: 'ready' });
+  expect(result.current).not.toMatchObject({
+    definitions: expect.toSatisfy((rows) => rows === first.definitions),
+  });
+});
+
+test('once the list leaves the sheet an open kind asks byKind, and reads loading until its answer', () => {
+  const { result, rerender } = renderChoices({
+    request: feats,
+    isOpen: true,
+    snapshot: listing([feat]),
+  });
+  expect(result.current).toMatchObject({ kind: 'ready' });
+  rerender({ request: feats, isOpen: true, snapshot });
+  expect(server.asks).toEqual([{ name: 'byKind', args: featArgs }]);
+  expect(result.current).toEqual({ kind: 'loading' });
+  answer('byKind', featArgs, featAnswer);
+  expect(result.current).toMatchObject({
+    kind: 'ready',
+    definitions: [feat],
+  });
+});
+
+test('IDs are asked of the server whether or not the sheet holds its list', () => {
+  const { result } = renderChoices({
+    request: { kind: 'byIds', ids: [feat._id] },
+    isOpen: true,
+    snapshot: listing([feat]),
+  });
+  expect(server.asks).toEqual([
+    {
+      name: 'byIds',
+      args: { characterId: sheet.character._id, ids: [feat._id] },
+    },
+  ]);
+  expect(result.current).toEqual({ kind: 'loading' });
+});

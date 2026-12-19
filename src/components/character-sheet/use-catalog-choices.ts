@@ -3,7 +3,7 @@
 import { api } from '@convex/_generated/api';
 import { useConvex } from 'convex/react';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CharacterScope } from './character-scope';
 import type { CharacterSheetSnapshot } from './use-character-sheet';
 
@@ -55,13 +55,16 @@ export type CatalogChoicesByIdsState =
       retry: () => void;
     });
 
-/** What the hook reads of the sheet: its Character and its release. */
+type SheetCatalogView = NonNullable<CharacterSheetSnapshot['catalogView']>;
+
+/**
+ * What the hook reads of the sheet: its Character, its release and, while
+ * the sheet still holds it, its catalog list with the held IDs.
+ */
 export type SheetRelease = {
   character: Pick<CharacterSheetSnapshot['character'], '_id'>;
-  catalogView?: Pick<
-    NonNullable<CharacterSheetSnapshot['catalogView']>,
-    'releaseNumber'
-  >;
+  catalogView?: Pick<SheetCatalogView, 'releaseNumber'> &
+    Partial<Pick<SheetCatalogView, 'definitions' | 'heldDefinitionIds'>>;
 };
 
 type ByKindRequest = Extract<CatalogChoicesRequest, { kind: 'byKind' }>;
@@ -206,11 +209,80 @@ function readAnswer(
 }
 
 /**
+ * `items`, or the array kept from before while it holds the same items in
+ * the same order, so a view memoized on the array stays put.
+ */
+function useSameItems<Items extends readonly unknown[]>(
+  items: Items | undefined,
+) {
+  const [kept, setKept] = useState(items);
+  const isSame = hasSameItems(kept, items);
+  if (!isSame) setKept(items);
+  return isSame ? kept : items;
+}
+
+function hasSameItems(
+  kept: readonly unknown[] | undefined,
+  items: readonly unknown[] | undefined,
+) {
+  if (kept === items) return true;
+  // One of them undefined, or arrays of other lengths.
+  if (kept?.length !== items?.length) return false;
+  return Boolean(kept?.every((item, index) => item === items?.[index]));
+}
+
+/**
+ * One kind's choices from the catalog list the sheet holds: the list's
+ * definitions of that kind, in its order, and the held IDs among them.
+ * Undefined for a request by IDs, with none, or without a list. The list is
+ * the same decision as
+ * `catalogChoices.byKind`'s over the same sources (the Character's own
+ * rows, its campaign's and the release's globals), read by sources a sheet
+ * write does not read again but for the Character's own
+ * (`useCompleteCharacterSheet`).
+ */
+function useListedChoices(
+  view: SheetRelease['catalogView'],
+  request: CatalogChoicesRequest | undefined,
+): CatalogChoicesReady | undefined {
+  const kind = request?.kind === 'byKind' ? request.definitionKind : undefined;
+  const listed = view?.definitions;
+  const held = view?.heldDefinitionIds;
+  const definitions = useSameItems(
+    useMemo(
+      () =>
+        kind === undefined
+          ? undefined
+          : listed?.filter((row) => row.detail.kind === kind),
+      [listed, kind],
+    ),
+  );
+  const heldDefinitionIds = useSameItems(
+    useMemo(() => {
+      if (!definitions) return undefined;
+      const ids = new Set<string>(definitions.map((row) => row._id));
+      return (held ?? []).filter((id) => ids.has(id));
+    }, [definitions, held]),
+  );
+  return useMemo(
+    () =>
+      definitions && heldDefinitionIds
+        ? { kind: 'ready', definitions, heldDefinitionIds }
+        : undefined,
+    [definitions, heldDefinitionIds],
+  );
+}
+
+/**
  * The catalog choices a picker shows, loaded when it opens
  * (`catalogChoices.byKind` or `byIds`) and dropped when it closes:
- * docs/catalog-kind-pickers-ui-contract.md. An answer whose release is not
- * the sheet's is dropped and reads `loading` until the sheet's own release's
- * answer arrives, as the Spell browser does (`use-character-spell-browser.ts`).
+ * docs/catalog-kind-pickers-ui-contract.md. A kind is answered from the
+ * sheet's catalog list while the sheet holds one, and asks nothing: a
+ * `byKind` subscription reads the Character, so it would read the kind
+ * again on every sheet write for rows the sheet already has. An answer
+ * whose release is not the sheet's is dropped and reads `loading` until the
+ * sheet's own release's answer arrives, as the Spell browser does
+ * (`use-character-spell-browser.ts`).
  * From each ask (opening, `retry`, another kind or other IDs) it reads
  * `loading` until the new subscription's first answer. A failed query stays
  * here as `failed`, where `useQuery` would throw it to the route's error
@@ -226,6 +298,28 @@ export function useCatalogChoices(
   input: ChoicesInput<CatalogChoicesRequest>,
 ): CatalogChoicesState | CatalogChoicesByIdsState;
 export function useCatalogChoices({
+  scope,
+  snapshot,
+  request,
+  isOpen,
+}: ChoicesInput<CatalogChoicesRequest>):
+  | CatalogChoicesState
+  | CatalogChoicesByIdsState {
+  const listed = useListedChoices(
+    snapshot?.catalogView,
+    isOpen ? request : undefined,
+  );
+  const asked = useAskedChoices({
+    scope,
+    snapshot,
+    request,
+    isOpen: isOpen && !listed,
+  });
+  return listed ?? asked;
+}
+
+/** The choices asked of the server: `closed` while `isOpen` is false. */
+function useAskedChoices({
   scope,
   snapshot,
   request,
