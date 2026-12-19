@@ -45,6 +45,7 @@ import {
 import { maxCharacterChildRows } from './lib/characterSheetData';
 import schema from './schema';
 import type { ReadCtx } from './types';
+import { getUserByTokenIdentifier } from './user';
 
 // choices-by-kind (PRD #251, LA7): the catalog choices of one kind, and of
 // a set of IDs, as their own reads. Each answers exactly what the sheet
@@ -208,7 +209,7 @@ function listOwnReferenceIds(
  */
 async function readPreferredCopies(
   ctx: ReadCtx,
-  character: Doc<'character'>,
+  character: Pick<Doc<'character'>, 'campaignId'>,
   originalIds: readonly Id<'catalogEntry'>[],
 ) {
   const campaignId = character.campaignId;
@@ -273,9 +274,13 @@ async function readRetirementRange(
  * and `read` answers from the started read, or reads a key no plan listed,
  * so an answer never depends on the plan.
  */
-function keyedLookups<Row>(lookup: (key: string) => Promise<Row>) {
+function keyedLookups<Row>(
+  lookup: (key: string) => Promise<Row>,
+  onStart?: () => void,
+) {
   const started = new Map<string, Promise<Row>>();
   const startOne = (key: string) => {
+    onStart?.();
     const row = lookup(key);
     started.set(key, row);
     return row;
@@ -303,18 +308,22 @@ type ReleaseBody = ReturnType<typeof importedCatalogEntrySchema.parse>;
  * global definition) is counted before it starts and read once, however
  * many rows name its key; the projection then answers from what was read,
  * through `ranges`. `retirements` is the retirement range when the read took
- * it, else null: each retirement is then a counted lookup by its key.
+ * it, else null: each retirement is then a counted lookup by its key. A read
+ * that plans nothing (`readReleasePart`) passes `onLookup`, called as each
+ * lookup starts, and counts there.
  */
 function createCountedRelease({
   ctx,
   release,
   globals,
   retirements,
+  onLookup,
 }: {
   ctx: ReadCtx;
   release: Doc<'catalogRelease'>;
   globals: readonly Doc<'catalogEntry'>[];
   retirements: ReadonlyMap<string, Doc<'catalogReleaseRow'>> | null;
+  onLookup?: () => void;
 }) {
   const globalsByIdentity = new Map<string, Doc<'catalogEntry'>[]>();
   for (const row of globals)
@@ -322,14 +331,17 @@ function createCountedRelease({
       ...(globalsByIdentity.get(row.ruleIdentity) ?? []),
       row,
     ]);
-  const definitionRows = keyedLookups((identity) =>
-    releaseRow(ctx, release._id, 'definition', identity),
+  const definitionRows = keyedLookups(
+    (identity) => releaseRow(ctx, release._id, 'definition', identity),
+    onLookup,
   );
-  const retirementRows = keyedLookups((identity) =>
-    readRetiredDefinition(ctx, release._id, identity),
+  const retirementRows = keyedLookups(
+    (identity) => readRetiredDefinition(ctx, release._id, identity),
+    onLookup,
   );
-  const globalRows = keyedLookups((identity) =>
-    globalDefinition(ctx, identity),
+  const globalRows = keyedLookups(
+    (identity) => globalDefinition(ctx, identity),
+    onLookup,
   );
   const ranges: ReleaseRanges = {
     ctx,
@@ -702,16 +714,312 @@ export const forCampaign = query({
   args: {
     campaignId: v.id('campaign'),
     organizationId: v.optional(v.string()),
+    /** Leave the globals to the release's parts (`releaseParts`). */
+    onlyCampaign: v.optional(v.boolean()),
   },
   returns: v.object({ ...choicesValidator, campaignId: v.id('campaign') }),
-  async handler(ctx, args) {
+  async handler(ctx, { onlyCampaign, ...args }) {
     const { campaign } = await requireCharacterCampaignAccess(ctx, args);
     const boundary = await readSelectedCatalogBoundary(ctx);
-    const choices = await readCampaignChoices(ctx, campaign, boundary);
+    const choices = await readCampaignChoices(ctx, campaign, {
+      boundary,
+      onlyCampaign,
+    });
     return {
       campaignId: campaign._id,
       releaseNumber: boundary.control?.releaseNumber ?? null,
       ...choices,
+    };
+  },
+});
+
+// release-choice-parts: the release's global choices, Spells aside, read in
+// bounded parts. One query that projects every global runs past Convex's
+// one-second limit as the release grows, and it read the whole release for
+// each sheet edit. A part is one kind's globals created in a window; it
+// reads those rows, the release rows they need by key and nothing of the
+// Character, so it stays valid across sheet edits. `releaseParts` lists the
+// windows; the parts' definitions in that order are the list's globals, as
+// `forSheet` and `forCampaign` hold them, through the same decision
+// (`decideCatalogChoices`). Every window ends at a stored row, so a global
+// stored later (the next release's identities) is in none: it changes no
+// part's answer, and the plan alone, which a sheet under a selected release
+// stops reading once its parts answered (`useReleaseChoices`).
+
+/** Whose sheets the release's choices are read for: a campaign's, or the caller's own. */
+const releaseScope = {
+  campaignId: v.optional(v.id('campaign')),
+  organizationId: v.optional(v.string()),
+};
+
+const releasePartValidator = v.object({
+  kind: v.union(...listedKinds.map((kind) => v.literal(kind))),
+  /**
+   * The window of creation times: later than `after` (null: from the
+   * kind's first row) and up to `through`, included.
+   */
+  after: v.union(v.number(), v.null()),
+  through: v.number(),
+});
+type ReleasePart = {
+  kind: ListedKind;
+  after: number | null;
+  through: number;
+};
+
+/**
+ * The most globals a part is planned to hold. On release 19 in production a
+ * part of 192 Class Features ran in about 230 ms of the second a query may
+ * run and counted about 440 of the 2,000 lookups a read may count. A class
+ * or an archetype names far more rows than another definition, each a
+ * counted lookup (a class of release 19 about 22; an archetype reads its
+ * targets' release rows too), so a part holds eight: about 190 lookups and
+ * 85 ms for eight classes. A part's rows do not bound its lookups: a
+ * release whose definitions name more rows than a part may look up refuses
+ * that part (`requireCatalogChoiceLookupsWithinLimit`).
+ */
+const releasePartRows = (kind: ListedKind) =>
+  kind === 'class' || kind === 'archetype' ? 8 : 192;
+
+/**
+ * The most a part reads and decides: twice its planned rows, the room for
+ * rows created together with a window's last. A part past this answers
+ * incomplete, deciding nothing.
+ */
+const maxReleasePartRows = (kind: ListedKind) => 2 * releasePartRows(kind);
+
+/**
+ * The campaign whose members read its sheets' choices, or null for the
+ * caller's own sheets, which hold no campaign content: any registered user.
+ */
+async function requireReleaseChoicesAccess(
+  ctx: ReadCtx,
+  args: { campaignId?: Id<'campaign'>; organizationId?: string },
+) {
+  if (args.campaignId) {
+    const { campaign } = await requireCharacterCampaignAccess(ctx, {
+      campaignId: args.campaignId,
+      organizationId: args.organizationId,
+    });
+    return campaign;
+  }
+  if (args.organizationId !== undefined)
+    throw new ConvexError('Campaign is required for an organization');
+  const identity = await ctx.auth.getUserIdentity();
+  if (
+    !identity ||
+    !(await getUserByTokenIdentifier(ctx, identity.tokenIdentifier))
+  )
+    throw new ConvexError('Authentication required');
+  return null;
+}
+
+type PlannedRow = {
+  detail: Pick<Doc<'catalogEntry'>['detail'], 'kind'>;
+  _creationTime: number;
+};
+
+/**
+ * The creation times of `rows` by kind, each in the rows' order. Base
+ * definitions are never offered, and the Spells, which have their own
+ * browser, refuse. A kind the schema gains is a compile error here until
+ * the list holds it (`listedKinds`).
+ */
+function createdByKind(rows: readonly PlannedRow[]) {
+  const created = new Map<ListedKind, number[]>();
+  for (const row of rows) {
+    const stored = row.detail.kind;
+    if (stored === 'base') continue;
+    if (stored === 'spell')
+      throw new ConvexError(`Catalog choices of kind ${stored} are not listed`);
+    const kind: ListedKind = stored;
+    const times = created.get(kind);
+    if (times) times.push(row._creationTime);
+    else created.set(kind, [row._creationTime]);
+  }
+  return created;
+}
+
+/**
+ * One kind's windows over its rows' creation times, in order. Each takes the
+ * kind's planned rows from where the last ended, and any row created
+ * together with its last. Rows stored later extend or follow the last
+ * window and move no earlier one. More rows created together than a part
+ * may read refuse.
+ */
+function planKindParts(kind: ListedKind, times: readonly number[]) {
+  const parts: ReleasePart[] = [];
+  let after: number | null = null;
+  let start = 0;
+  while (start < times.length) {
+    const last = Math.min(start + releasePartRows(kind), times.length) - 1;
+    const through = times[last];
+    if (through === undefined) break;
+    const end = times.lastIndexOf(through) + 1;
+    // A part past its bound would answer incomplete for good.
+    if (end - start > maxReleasePartRows(kind))
+      throw new ConvexError(
+        `Catalog choices of kind ${kind} cannot be read in bounded parts`,
+      );
+    parts.push({ kind, after, through });
+    after = through;
+    start = end;
+  }
+  return parts;
+}
+
+/**
+ * The windows that hold `rows` (the stored globals in index order: by kind,
+ * then creation time), each of at most its kind's planned rows. A kind's
+ * first window has no lower bound, each next one starts after the one
+ * before it and the last ends at the kind's last row, so every row of a
+ * planned kind is in exactly one.
+ */
+export function planReleaseParts(rows: readonly PlannedRow[]) {
+  return [...createdByKind(rows)].flatMap(([kind, times]) =>
+    planKindParts(kind, times),
+  );
+}
+
+/** The stored globals of one part, one row past its bound. */
+function readPartRows(ctx: ReadCtx, { kind, after, through }: ReleasePart) {
+  return ctx.db
+    .query('catalogEntry')
+    .withIndex('by_scope_and_detail_kind', (q) => {
+      const ofKind = q.eq('scope', 'global').eq('detail.kind', kind);
+      return after === null
+        ? ofKind.lte('_creationTime', through)
+        : ofKind.gt('_creationTime', after).lte('_creationTime', through);
+    })
+    .take(maxReleasePartRows(kind) + 1);
+}
+
+/**
+ * One part of the release's global choices, for a campaign's sheets or
+ * (`campaignId` undefined) a Character's outside one: its globals as the
+ * list decides them, held ones marked, the originals the campaign prefers a
+ * copy of left out. Each release row, retirement, referenced global and
+ * preferred copy is read once by its key and counted as it starts
+ * (`requireCatalogChoiceLookupsWithinLimit`). A release with no retirement
+ * row answers every retirement from one read.
+ */
+async function readReleasePart(
+  ctx: ReadCtx,
+  part: ReleasePart,
+  {
+    campaignId,
+    boundary,
+  }: {
+    campaignId?: Id<'campaign'>;
+    boundary: Awaited<ReturnType<typeof readSelectedCatalogBoundary>>;
+  },
+) {
+  const stored = await readPartRows(ctx, part);
+  if (stored.length > maxReleasePartRows(part.kind))
+    return { definitions: [], heldDefinitionIds: [], isComplete: false };
+  const globals = stored.filter((row) => !row.characterId && !row.campaignId);
+  const owner = { campaignId };
+  const plan: LookupPlan = { counted: 0 };
+  countLookups(plan, campaignId ? globals.length : 0);
+  // The campaign's rows as its own choices hold them (`readSharedSources`).
+  const copies = (
+    await readPreferredCopies(
+      ctx,
+      owner,
+      globals.map((row) => row._id),
+    )
+  ).filter((copy) => !copy.characterId);
+  const release = boundary.release;
+  const hasRetirements =
+    release &&
+    (await ctx.db
+      .query('catalogReleaseRow')
+      .withIndex('by_releaseId_and_kind_and_key', (q) =>
+        q
+          .eq('releaseId', release._id)
+          .eq('kind', 'report')
+          .gte('key', retirementKeyPrefix)
+          .lt('key', retirementKeyEnd),
+      )
+      .first()) !== null;
+  const counted = release
+    ? createCountedRelease({
+        ctx,
+        release,
+        globals,
+        retirements: hasRetirements ? null : new Map(),
+        onLookup: () => countLookups(plan, 1),
+      })
+    : null;
+  // The decision asks for each retirement in turn; start them together.
+  if (counted && hasRetirements)
+    await mapInChunks(globals, (row) =>
+      counted.ranges.retirementRow(row.ruleIdentity).catch(() => null),
+    );
+  const choices = await decideCatalogChoices(
+    ctx,
+    { local: [], browseOnly: [], campaign: [], globals },
+    {
+      character: owner,
+      boundary,
+      ranges: counted?.ranges,
+      preferredCopies: copies,
+      isHeldIncluded: true,
+    },
+  );
+  return { ...choices, isComplete: true };
+}
+
+/**
+ * The parts of the release's global choices, in the list's order. It reads
+ * the stored globals, Spells aside, and nothing of the release's bodies,
+ * and plans over every row a part reads, whatever a part then leaves out.
+ */
+export const releaseParts = query({
+  args: releaseScope,
+  returns: v.object({
+    releaseNumber: v.union(v.number(), v.null()),
+    parts: v.array(releasePartValidator),
+  }),
+  async handler(ctx, args) {
+    await requireReleaseChoicesAccess(ctx, args);
+    const boundary = await readSelectedCatalogBoundary(ctx);
+    const [beforeSpells, afterSpells] = await Promise.all([
+      ctx.db
+        .query('catalogEntry')
+        .withIndex('by_scope_and_detail_kind', (q) =>
+          q.eq('scope', 'global').lt('detail.kind', 'spell'),
+        )
+        .take(maxCatalogScanRows + 1),
+      ctx.db
+        .query('catalogEntry')
+        .withIndex('by_scope_and_detail_kind', (q) =>
+          q.eq('scope', 'global').gt('detail.kind', 'spell'),
+        )
+        .take(maxCatalogScanRows + 1),
+    ]);
+    for (const rows of [beforeSpells, afterSpells])
+      requireCatalogScanWithinLimit(rows.length);
+    return {
+      releaseNumber: boundary.control?.releaseNumber ?? null,
+      parts: planReleaseParts([...beforeSpells, ...afterSpells]),
+    };
+  },
+});
+
+/** One part of `releaseParts`; `isComplete` false asks for the parts again. */
+export const releasePart = query({
+  args: { ...releaseScope, part: releasePartValidator },
+  returns: v.object({ ...choicesValidator, isComplete: v.boolean() }),
+  async handler(ctx, { part, ...args }) {
+    const campaign = await requireReleaseChoicesAccess(ctx, args);
+    const boundary = await readSelectedCatalogBoundary(ctx);
+    return {
+      releaseNumber: boundary.control?.releaseNumber ?? null,
+      ...(await readReleasePart(ctx, part, {
+        campaignId: campaign?._id,
+        boundary,
+      })),
     };
   },
 });

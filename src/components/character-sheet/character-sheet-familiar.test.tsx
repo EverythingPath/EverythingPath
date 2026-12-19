@@ -42,6 +42,8 @@ vi.mock('~/components/use-initial-migration-maintenance', () => ({
 }));
 const nameOf = characterSheetNames();
 vi.mock('convex/react', () => ({
+  // `useReleaseChoices`: a sheet that carries its whole list asks for no part.
+  useQueries: () => ({}),
   useQuery: (query: FunctionReference<'query'>, args: unknown) => {
     const name = nameOf(query);
     if (args === 'skip') return undefined;

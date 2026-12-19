@@ -8,6 +8,7 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { refuseRepeatedPaginatedQueries } from '../tests/convex-paginated-queries';
 
 import { api, internal } from './_generated/api';
+import { requireCurrentPreparation } from './catalogRelease';
 import schema from './schema';
 import {
   releaseFingerprint,
@@ -1076,6 +1077,32 @@ test('numbers bind every input, output, compatibility and comparison identity wh
     isPrepared: false,
     isActivationImplemented: true,
   });
+});
+
+test('checking that a preparation is current reads no release document while no later one exists', async () => {
+  const t = convexTest(schema, modules);
+  const first = await artifact();
+  await t.mutation(beginBoundary, { manifest: first.manifest });
+  // Every reconciliation step and status read makes this check, and a
+  // release document carries its whole manifest.
+  const countDocumentsRead = () =>
+    t.run(async (ctx) => {
+      const release = await ctx.db
+        .query('catalogRelease')
+        .withIndex('by_releaseNumber', (q) => q.eq('releaseNumber', 1))
+        .unique();
+      if (!release) throw new Error('Release 1 is missing');
+      const before = await ctx.meta.getTransactionMetrics();
+      await requireCurrentPreparation(ctx, release);
+      const after = await ctx.meta.getTransactionMetrics();
+      return after.documentsRead.used - before.documentsRead.used;
+    });
+  expect(await countDocumentsRead()).toBe(0);
+  const second = await artifact(2);
+  await t.mutation(beginBoundary, { manifest: second.manifest });
+  await expect(countDocumentsRead()).rejects.toThrow(
+    'Catalog Release preparation was superseded',
+  );
 });
 
 test('invalid batches and incomplete finalization commit nothing; corrected immutable batches resume', async () => {

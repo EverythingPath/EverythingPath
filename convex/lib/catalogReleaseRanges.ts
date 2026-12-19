@@ -53,6 +53,23 @@ function rangeRows(
   };
 }
 
+function readRetirementRows(
+  ctx: ReadCtx,
+  releaseId: Id<'catalogRelease'>,
+  bound: number,
+) {
+  return ctx.db
+    .query('catalogReleaseRow')
+    .withIndex('by_releaseId_and_kind_and_key', (q) =>
+      q
+        .eq('releaseId', releaseId)
+        .eq('kind', 'report')
+        .gte('key', retirementKeyPrefix)
+        .lt('key', retirementKeyEnd),
+    )
+    .take(bound + 1);
+}
+
 /** The selected release's definition and retirement rows, one range each. */
 export async function readReleaseRangeRows(
   ctx: ReadCtx,
@@ -66,21 +83,32 @@ export async function readReleaseRangeRows(
         q.eq('releaseId', releaseId).eq('kind', 'definition'),
       )
       .take(bound + 1),
-    ctx.db
-      .query('catalogReleaseRow')
-      .withIndex('by_releaseId_and_kind_and_key', (q) =>
-        q
-          .eq('releaseId', releaseId)
-          .eq('kind', 'report')
-          .gte('key', retirementKeyPrefix)
-          .lt('key', retirementKeyEnd),
-      )
-      .take(bound + 1),
+    readRetirementRows(ctx, releaseId, bound),
   ]);
   return {
     releaseId,
     definitions: rangeRows(definitions, bound),
     retirements: rangeRows(retirements, bound),
+  };
+}
+
+/**
+ * The selected release's retirement rows alone, for a read that projects no
+ * release body (a campaign's own rows): no definition row is held, so one
+ * asked for after all is read by its key.
+ */
+export async function readRetirementRangeRows(
+  ctx: ReadCtx,
+  releaseId: Id<'catalogRelease'>,
+  bound = releaseRangeRows,
+): ReturnType<typeof readReleaseRangeRows> {
+  return {
+    releaseId,
+    definitions: { rows: new Map(), isComplete: false },
+    retirements: rangeRows(
+      await readRetirementRows(ctx, releaseId, bound),
+      bound,
+    ),
   };
 }
 

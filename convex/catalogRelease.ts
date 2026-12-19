@@ -270,12 +270,17 @@ export async function requireCurrentPreparation(
   release: Doc<'catalogRelease'>,
 ) {
   await requireCurrentBase(ctx, release);
-  const latest = await ctx.db
+  // Release numbers only increase (`begin`), so a later preparation has a
+  // greater number. Asking for one reads no document while there is none;
+  // reading the latest release read this one's manifest again on every
+  // reconciliation step.
+  const later = await ctx.db
     .query('catalogRelease')
-    .withIndex('by_releaseNumber')
-    .order('desc')
+    .withIndex('by_releaseNumber', (q) =>
+      q.gt('releaseNumber', release.releaseNumber),
+    )
     .first();
-  if (latest?._id !== release._id)
+  if (later)
     throw new ConvexError('Catalog Release preparation was superseded');
 }
 

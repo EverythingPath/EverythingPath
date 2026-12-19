@@ -64,6 +64,8 @@ const nameOf = characterSheetNames({
   editLevel: api.characterSheet.editClassLevel,
 });
 vi.mock('convex/react', async () => ({
+  // `useReleaseChoices`: a sheet that carries its whole list asks for no part.
+  useQueries: () => ({}),
   useQuery: (query: FunctionReference<'query'>) => {
     const name = nameOf(query);
     return name === 'read' ? snapshot : name === 'companions' ? [] : undefined;

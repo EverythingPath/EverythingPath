@@ -45,6 +45,8 @@ vi.mock('./stat-breakdown', async (importOriginal) => {
 });
 const nameOf = characterSheetNames();
 vi.mock('convex/react', () => ({
+  // `useReleaseChoices`: a sheet that carries its whole list asks for no part.
+  useQueries: () => ({}),
   useQuery: (query: FunctionReference<'query'>) => {
     const name = nameOf(query);
     return name === 'read' ? snapshot : name === 'companions' ? [] : undefined;
