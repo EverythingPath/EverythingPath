@@ -1,3 +1,4 @@
+import { saveMilitiaSnapshot } from './militiaCharacterStorage';
 import { readSelectedCanonicalMilitiaState } from './selectedCanonicalMilitiaState';
 import { readWeeklyRulesetVersion } from './weeklyRulesetVersion';
 import { ConvexError } from 'convex/values';
@@ -108,7 +109,7 @@ export async function confirmDraft(
       error instanceof Error ? error.message : 'Confirmation rejected',
     );
   }
-  await ctx.db.patch('canonicalMilitiaState', state._id, {
+  await saveMilitiaSnapshot(ctx, state, {
     revision: state.storedRevision + 1,
     snapshot: prepared.after.militiaSnapshot,
   });

@@ -167,6 +167,8 @@ After interruption or a lost response, inspect the authoritative candidate, then
 
 The release document (`catalogRelease`) holds the manifest without its batch commitments. Those are in rows of their own (`catalogReleaseBatches`), in manifest order, at most 32 to a row, and each row names the index of its first batch (`convex/lib/catalogReleaseManifest.ts`). Every catalog read takes the selected release's document: a sheet read, each part of the catalog list, each reconciliation step, which reads up to three of them. Only `begin`, `writeBatch`, `finalize` and status inspection read the batches. On release 19 the 199 batches were 23 kB of the 25 kB document, and the document without them is 1.9 kB, however many batches a release has. On a copy of production (2026-12-19) a Character's own choices read 4.3 kB where they read 27.6 kB, and each part of the list 23 kB less. A status still returns the manifest whole, read from the rows (26.8 kB for release 19, where the document was 25.3 kB), so the command of an older checkout works unchanged. `writeBatch` wrote the whole document back with every batch it staged and now writes 1.9 kB.
 
+Deploy the backend before using the updated `prepare` command. It asks `writeBatch` for progress only. The mutation checks the batch against the one indexed row containing its commitment and returns the next batch index. `finalize` verifies the complete manifest before marking the release prepared. Older operators can still request the full status.
+
 A release begun before this storage still holds its batches in its document, and every reader takes either form (`convex/catalogReleaseManifest.integration.test.ts`). To move them, read the current epoch from `initialMigration:status`, then run private `catalogRelease:compactManifests` with `{writeEpoch}` until it returns `isDone: true`:
 
 ```sh
@@ -178,7 +180,7 @@ It is a general Write Gate writer. A call moves whole releases, lowest number fi
 
 Once a release is begun on this build, or a deployment's releases are moved, a build from before this storage can no longer be deployed to that deployment: its schema requires the batches in the document, and Convex refuses a schema its documents do not fit. A status whose rows are missing, out of order or not the number the document counts refuses with "Catalog Release manifest batches are incomplete"; a manifest is never answered in part.
 
-Inspect report or payload rows with a bounded page:
+Inspect the rows retained on the deployment with a bounded page.
 
 ```sh
 pnpm catalog:release inspect \
@@ -191,9 +193,29 @@ pnpm catalog:release inspect \
 
 Use the returned `continueCursor` as `--cursor` for the next page until `isDone`. Kinds are `definition`, `resource`, `remap`, `report` and `legal`; every page enforces row and byte read limits. Status inspection returns the immutable manifest, state, base release, next batch and staged counts.
 
+### Keep release evidence offline
+
+Keep the complete, immutable release artifact in the private release archive. It is the audit record and the comparison input for future builds. Preparation still verifies the manifest and every original batch. `stagedRows` counts all verified input rows. The deployed database holds definitions, resources, legal inputs, retirement bodies and the scope version and qualification result. Activation also checks the gate categories and summary of unestablished rule values on the release itself. The notice exception certificate is used during finalization and then removed. Normal play does not run that check.
+
+Detailed reports and reviewed remaps stay in the artifact. Use it for evidence inspection. `inspect --kind report` returns the retained rows and `inspect --kind remap` returns none for newly prepared releases. The builder orders rows by kind and key. Preparation remembers the last omitted key until finalization so a duplicate across batches cannot escape validation. Uploads already in progress at deployment finish in the old layout.
+
+For an older prepared release, confirm the matching private artifact is durably backed up before removing evidence. Use the original artifact, including its comparison base. This separate operation deletes data and needs authorization for the named deployment. Production also requires `--target-kind production --production`.
+
+```sh
+pnpm catalog:release compact-evidence --number 1 \
+  --artifact /secure/path/release.json \
+  --deployment-name your-preview \
+  --deployment-url https://your-preview.convex.cloud \
+  --target-kind preview \
+  --admin-key-file /secure/path/convex-admin.key \
+  --write-epoch 0
+```
+
+The operator checks the entire archive locally before making a request. Each transaction verifies the release fingerprint and one original batch, checks stored evidence against the archived payload, and removes matching evidence or reduces a scope report. An interruption leaves completed batches compacted. Retry with the same archive. The command reports `removed` and `reduced` counts. Unchanged rows contribute to neither count. The command leaves the active selection and release identities intact. Never run this operation as part of routine `optimize`.
+
 ## Committed reports and legal data
 
-The artifact stages only newly admitted upstream definitions/resources and reviewed applied remaps, plus explicit authored supporting resources. It always contains five report summaries and individually keyed records:
+The artifact contains only newly admitted upstream definitions/resources and reviewed applied remaps, plus explicit authored supporting resources. It always contains five report summaries and individually keyed records:
 
 - `content`: normalized added/changed/unchanged definitions, complete inventory records/pack coverage and unsupported details.
 - `resources`: normalized upstream/authored resource changes and captured identities.
@@ -238,6 +260,25 @@ The command calls the private `catalogIdentityAllocation:allocate` mutation over
 - **A wrong order.** A `reconcile` before `allocate` stops with `missing-identities`. After allocating, rerun `reconcile`: the same run rechecks only its identity coverage (discovery stage `identities`, converting each newly stored body through the adapter) and can then be ready. A `reconcile` during an interrupted allocation can instead record a discovery failure, a body whose referenced identity isn't allocated yet; finish the allocation, then `reconcile --retry-failed` retries it in the same run (`convex/catalogReleaseScope.integration.test.ts`, "an allocation interrupted between batches").
 
 **Spell overrides.** Allocated identities carry no bodies, so a first release, which has no base, compares every Spell with its bodiless identity and stages it as a changed override; `campaign-mvp-v1` holds 1,183. Since #413 F2 the Spell browser and reconciliation read that metadata a bounded page at a time, so the number of staged Spells has no limit; see [Spell browser metadata](#spell-browser-metadata).
+
+## Reduce repeated sheet and picker reads
+
+For a prepared release that people will use repeatedly, run this optional step after allocating identities. It also works on an already selected release. Use the current open Write Epoch. Production requires both `--target-kind production` and `--production` and the usual authorization.
+
+```sh
+pnpm catalog:release optimize --number 1 \
+  --deployment-name your-preview \
+  --deployment-url https://your-preview.convex.cloud \
+  --target-kind preview \
+  --admin-key-file /secure/path/convex-admin.key \
+  --write-epoch 0
+```
+
+- `indexed` indicates whether this run updated the casting table fingerprint. New releases record it during preparation. Rerun `optimize` after deploying the backend to repair an existing fingerprint that included source metadata. Sheets and reconciliation compare the validated casting rules. When those rules match the bundle, sheets skip the resource read. Different rules still come from the selected release.
+- `packed`, `existing` and `skipped` count global picker windows. Each new pack costs one read of the window's identities and definitions and one compressed document in `catalogChoicePack`. Reads spend CPU decompressing it. Windows over 1 MiB before compression or with insufficient savings stay on the ordinary path. The original rows remain authoritative.
+- Each window is a separate transaction. Rerunning can finish an interrupted job or replace a damaged pack. A missing window or key falls back to the original rows. Campaign preferences, retirements, global identities and permission checks remain live. Running this command never selects a release or changes its contents.
+
+Optimize only the releases worth the extra storage. Packs are scoped to a release and window and persist across activations. Revisit the command for a new release. Keep both schema additions when rolling back application code after writing this data.
 
 ## Reconcile candidate Character facts
 

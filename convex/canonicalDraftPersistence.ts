@@ -1,7 +1,11 @@
-import { readSelectedCanonicalMilitiaState } from './lib/selectedCanonicalMilitiaState';
+import type { Doc, Id } from './_generated/dataModel';
+import {
+  readSelectedCanonicalMilitiaState,
+  readWeekCharacter,
+} from './lib/selectedCanonicalMilitiaState';
 import { z } from 'zod';
 import { workspaceSourceSchema } from '../src/lib/weekly-workspace-source';
-import { requireScope } from './lib/canonicalDraftStorage';
+import { readWeekSummary, requireScope } from './lib/canonicalDraftStorage';
 import { internal } from './_generated/api';
 import { campaignMutation } from './lib/campaignRuntime';
 import { readWriteGate } from './lib/writeGate';
@@ -213,39 +217,30 @@ export const workspace = query({
     if (!militia) return null;
     const scope = { campaignId: args.campaignId, militiaId: militia._id };
     await requireScope(ctx, scope);
-    const draft = await ctx.db
-      .query('canonicalWeeklyDraft')
-      .withIndex('by_campaignId_and_status', (q) =>
-        q.eq('campaignId', args.campaignId).eq('status', 'open'),
-      )
-      .unique();
-    const source = await readSelectedCanonicalMilitiaState(ctx, militia._id);
-    if (
-      !draft?.draft ||
-      !source ||
-      draft.militiaId !== militia._id ||
-      source.campaignId !== args.campaignId
-    )
-      return null;
+    const summary = await readWeekSummary(ctx, scope, true);
+    if (!summary?.open) return null;
+    const records = new Map<Id<'character'>, Doc<'character'> | null>();
+    const source = await readSelectedCanonicalMilitiaState(
+      ctx,
+      militia._id,
+      records,
+    );
+    if (source?.campaignId !== args.campaignId) return null;
     const people = await Promise.all(
-      source.snapshot.roster.people.map(async (person) => {
-        const id = ctx.db.normalizeId('character', person.characterId);
-        const character = id ? await ctx.db.get('character', id) : null;
+      source.snapshot.roster.people.map(async ({ characterId }) => {
+        const id = ctx.db.normalizeId('character', characterId);
+        const character = id && (await readWeekCharacter(ctx, id, records));
         return {
-          characterId: person.characterId,
+          characterId,
           name:
             character?.campaignId === args.campaignId ? character.name : null,
         };
       }),
     );
-    const initialization = await ctx.db
-      .query('canonicalCampaignInitialization')
-      .withIndex('by_militiaId', (q) => q.eq('militiaId', militia._id))
-      .unique();
     return workspaceSourceSchema.parse({
-      setupNotes: initialization?.setupNotes,
-      key: { ...scope, draftId: draft.draftId },
-      week: draft.draft.week,
+      setupNotes: summary.setupNotes,
+      key: { ...scope, draftId: summary.open.draftId },
+      week: summary.open.week,
       sourceRevision: source.revision,
       snapshot: source.snapshot,
       people,

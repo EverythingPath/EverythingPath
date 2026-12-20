@@ -1,3 +1,7 @@
+import {
+  materializeMilitiaState,
+  saveMilitiaSnapshot,
+} from './lib/militiaCharacterStorage';
 import { seedAcceptedCampaign } from './lib/acceptedCampaignFixture';
 import {
   gatedMutation,
@@ -202,7 +206,7 @@ async function ownedSource(
     .unique();
   if (row?.militiaId !== state.militiaId || row.campaignId !== campaign._id)
     throw new Error('Wrong fixture draft');
-  return { state, row };
+  return { state: await materializeMilitiaState(ctx, state), row };
 }
 export const changeSource = generalInternalMutation({
   args: zodOutputToConvex(
@@ -226,7 +230,7 @@ export const changeSource = generalInternalMutation({
         availableWeek: 1,
         consumedWeek: null,
       });
-    await ctx.db.patch('canonicalMilitiaState', state._id, {
+    await saveMilitiaSnapshot(ctx, state, {
       revision: state.revision + 1,
       snapshot,
     });
@@ -508,7 +512,10 @@ export const initializeUpkeep = generalInternalMutation({
         },
       ];
     }
-    await ctx.db.patch('canonicalMilitiaState', state._id, { snapshot });
+    await saveMilitiaSnapshot(ctx, state, {
+      revision: state.revision,
+      snapshot,
+    });
     await ctx.db.patch('canonicalWeeklyDraft', row._id, {
       draft: weeklyDraftDataSchema.parse(draft),
       initialDraft: weeklyDraftDataSchema.parse(draft),
@@ -534,7 +541,10 @@ export const installAcceptanceSource = generalInternalMutation({
       throw new Error('Acceptance draft identity mismatch');
     const draft = weeklyDraftDataSchema.parse(args.draft);
     const snapshot = militiaSnapshotSchema.parse(args.snapshot);
-    await ctx.db.patch('canonicalMilitiaState', state._id, { snapshot });
+    await saveMilitiaSnapshot(ctx, state, {
+      revision: state.revision,
+      snapshot,
+    });
     await ctx.db.patch('canonicalWeeklyDraft', row._id, {
       draft,
       initialDraft: draft,

@@ -306,11 +306,12 @@ test('browse-only definitions naming 2,048 references (2,012 granted Spells besi
   // The fixture's 438 options, the two released Feats, the feature and its
   // 2,012 Spells. Each reference costs one range. The list checks release
   // compatibility once, including fixture isolation. The sheet shares its
-  // selected release with the picker and probes for copies and retirements.
+  // selected release with the picker and advisories, including the gate
+  // and fixture isolation checks, and probes for copies and retirements.
   const references = 2_048;
   expect(await measuredRead(atBound, 'characterSheet.read')).toEqual({
     definitions: 2_453,
-    indexRanges: references + 41,
+    indexRanges: references + 36,
   });
   expect(await measuredRead(atBound, 'catalogCopies.list')).toEqual({
     definitions: 2_453,

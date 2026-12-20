@@ -1,7 +1,7 @@
 'use client';
 import type { CSSProperties } from 'react';
 import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
-import type { Doc, Id } from '@convex/_generated/dataModel';
+import type { Doc } from '@convex/_generated/dataModel';
 import { GuardedLink } from '~/components/campaign-shell/navigation-guard';
 import { Button } from '~/components/ui/button';
 import { Skeleton } from '~/components/ui/skeleton';
@@ -36,8 +36,8 @@ const row =
 const currentRow = 'border-primary bg-primary/10';
 const phoneDivider = 'max-md:border-b max-md:border-foreground/15';
 
-function WeekLabel({ campaignId }: { campaignId: Id<'campaign'> }) {
-  const week = useCampaignWeek(campaignId);
+function WeekLabel({ campaign }: { campaign: Doc<'campaign'> }) {
+  const week = useCampaignWeek(campaign._id, campaign.organizationId);
   switch (week.kind) {
     case 'loading':
       return (
@@ -55,7 +55,7 @@ function WeekLabel({ campaignId }: { campaignId: Id<'campaign'> }) {
   }
 }
 
-// Its own component so the week subscription lives as long as the row.
+// Rows in one organization share a single week subscription.
 function CampaignRow({
   campaign,
   current,
@@ -78,7 +78,7 @@ function CampaignRow({
             {campaign.name}
           </span>
           <span className="text-muted-foreground block">
-            <WeekLabel campaignId={campaign._id} />
+            <WeekLabel campaign={campaign} />
             {campaign.description !== '' ? (
               <span className="hidden truncate pt-0.5 text-xs xl:block">
                 {campaign.description}

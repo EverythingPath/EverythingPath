@@ -1,8 +1,10 @@
+import { insertMilitiaState } from './lib/militiaCharacterStorage';
 import { z } from 'zod';
 import { campaignMutation as mutation } from './lib/campaignRuntime';
 import { ConvexError, v } from 'convex/values';
 import { zodOutputToConvex } from 'convex-helpers/server/zod4';
 import { query, type MutationCtx } from './_generated/server';
+import { mirrorRosterKinds } from '../src/lib/character-kind';
 import type { Id } from './_generated/dataModel';
 import type { ReadCtx } from './types';
 import { loadPreparedCharacterSheets } from './lib/preparedCharacterSheet';
@@ -14,7 +16,6 @@ import {
 import { draftKeySchema } from './lib/canonicalStorageValidators';
 import {
   submittedSetupValidator,
-  withCurrentRecordKinds,
   withSubmittedKindsNormalized,
 } from './lib/canonicalCharacters';
 import {
@@ -143,7 +144,7 @@ export const initialize = mutation({
         draftId: receipt.draftId,
       };
     }
-    await requireReviewedCharacters(
+    const records = await requireReviewedCharacters(
       ctx,
       args.campaignId,
       setup.state.militiaSnapshot.characters,
@@ -167,22 +168,24 @@ export const initialize = mutation({
         name: campaign.name,
       }));
     const key = { campaignId: args.campaignId, militiaId, draftId };
-    await openDraft(ctx, {
-      campaignId: args.campaignId,
-      militiaId,
-      draft: plan.draft,
-    });
+    await openDraft(
+      ctx,
+      {
+        campaignId: args.campaignId,
+        militiaId,
+        draft: plan.draft,
+      },
+      setup.notes,
+    );
     // The receipt keeps the submitted source for same-source retries; the
     // live roster mirrors each person's current record kind.
-    await ctx.db.insert('canonicalMilitiaState', {
+    await insertMilitiaState(ctx, {
       campaignId: args.campaignId,
       militiaId,
-      revision: 0,
-      snapshot: await withCurrentRecordKinds(
-        ctx,
-        args.campaignId,
-        plan.snapshot,
-      ),
+      snapshot: {
+        ...plan.snapshot,
+        roster: mirrorRosterKinds(plan.snapshot.roster, records),
+      },
     });
     await ctx.db.insert('canonicalCampaignInitialization', {
       campaignId: args.campaignId,
@@ -201,6 +204,7 @@ async function requireReviewedCharacters(
   campaignId: Id<'campaign'>,
   characters: z.infer<typeof militiaSnapshotSchema>['characters'],
 ) {
+  const records = [];
   for (const person of characters) {
     const id = ctx.db.normalizeId('character', person.characterId);
     const character = id && (await ctx.db.get('character', id));
@@ -216,5 +220,7 @@ async function requireReviewedCharacters(
       throw new ConvexError(
         'Character facts changed. Reload setup to review the ledger.',
       );
+    records.push({ characterId: person.characterId, kind: character.kind });
   }
+  return records;
 }

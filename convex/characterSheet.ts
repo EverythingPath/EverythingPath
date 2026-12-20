@@ -228,6 +228,9 @@ import {
   isManualCatalogEntry,
   isSeededCatalogEntry,
   loadCharacterSheet,
+  loadCharacterSheetFromAccess,
+  editSheetText,
+  loadWritablePlayBase,
   pruneWarningAcceptancesAndRecordChange,
   rememberRemovedRows,
   updateCharacterArchive,
@@ -1305,7 +1308,7 @@ export const read = query({
       ...(catalogChoices.heldDefinitionIds.length
         ? { heldDefinitionIds: catalogChoices.heldDefinitionIds }
         : {}),
-      advisories: await readCatalogAdvisories(ctx, sheet),
+      advisories: await readCatalogAdvisories(ctx, sheet, boundary),
     });
     const response = {
       ...result,
@@ -1349,9 +1352,7 @@ export const savePlay = campaignMutation({
       throw new ConvexError(
         'Check the number of entries, names and whole counts.',
       );
-    const sheet = await loadWritableSheet(ctx, args);
-    const base = sheet.entries.find((row) => row.kind === 'base');
-    if (!base) throw new ConvexError('Base scores are unavailable');
+    const base = await loadWritablePlayBase(ctx, args);
     const revision = base.play?.revision ?? 0;
     if (base.play && compareValues(base.play.data, parsed.data) === 0)
       return null;
@@ -2431,8 +2432,8 @@ export const editDetails = campaignMutation({
   args: { ...writeScope, before: sheetDetails, details: sheetDetails },
   returns: v.null(),
   async handler(ctx, args) {
-    const sheet = await loadWritableSheet(ctx, args);
-    const { character } = sheet;
+    const access = await requireCharacterAccess(ctx, args);
+    const { character } = access;
     const { before, details } = args;
     if (
       character.name !== before.name ||
@@ -2445,6 +2446,19 @@ export const editDetails = campaignMutation({
     }
     const name = details.name.trim();
     if (!name) throw new ConvexError('Character name cannot be empty');
+    if (
+      details.kind === character.kind &&
+      (await editSheetText(ctx, access, {
+        name,
+        description: details.description,
+        operationId: args.operationId,
+      }))
+    )
+      return null;
+    const sheet = await loadCharacterSheetFromAccess(ctx, access, {
+      isWritable: true,
+    });
+    if (!sheet) throw new ConvexError('Character has no sheet');
     const patch = { ...details, name };
     await ctx.db.patch('character', character._id, patch);
     sheet.character = { ...character, ...patch };

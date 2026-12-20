@@ -1,3 +1,4 @@
+import { readWeekSummary } from './lib/canonicalDraftStorage';
 import { requireCatalogCampaignAdmission } from './lib/catalogFixturePolicy';
 import { ConvexError, v } from 'convex/values';
 import { query } from './_generated/server';
@@ -33,20 +34,16 @@ export const listNavigationContexts = query({
           .query('militia')
           .withIndex('by_campaign', (q) => q.eq('campaignId', campaign._id))
           .unique();
-        const draft = militia
-          ? await ctx.db
-              .query('canonicalWeeklyDraft')
-              .withIndex('by_campaignId_and_status', (q) =>
-                q.eq('campaignId', campaign._id).eq('status', 'open'),
-              )
-              .unique()
+        const summary = militia
+          ? await readWeekSummary(ctx, {
+              campaignId: campaign._id,
+              militiaId: militia._id,
+            })
           : null;
         return {
           campaignId: campaign._id,
           hasMilitia: militia !== null,
-          ...(draft?.draft && draft.militiaId === militia?._id
-            ? { week: draft.draft.week }
-            : {}),
+          ...(summary?.open ? { week: summary.open.week } : {}),
         };
       }),
     );

@@ -4,6 +4,7 @@ import {
   writeDraftTargets,
 } from './canonicalDraftTargets';
 import { ConvexError, compareValues } from 'convex/values';
+import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { requireScope } from './canonicalDraftStorage';
 import { type draftKeySchema } from './canonicalStorageValidators';
@@ -30,7 +31,10 @@ export async function requireDraft(ctx: QueryCtx | MutationCtx, key: Key) {
   return row;
 }
 export async function observeDraft(ctx: QueryCtx | MutationCtx, key: Key) {
-  const row = await requireDraft(ctx, key);
+  return observation(await requireDraft(ctx, key));
+}
+
+function observation(row: Doc<'canonicalWeeklyDraft'>) {
   return draftObservationSchema.parse({
     draftId: row.draftId,
     revision: row.revision,
@@ -66,7 +70,7 @@ export async function persistDraftOperation(
     return {
       operationId: operation.operationId,
       acceptedRevision: previous.acceptedRevision,
-      observation: await observeDraft(ctx, key),
+      observation: observation(row),
     };
   }
   if (row.status !== 'open') throw new ConvexError('Draft is closed');
@@ -138,10 +142,11 @@ export async function persistDraftOperation(
   }
   if (draftReferenceRequirements(referenceDraft, source, source).length)
     throw new ConvexError('Invalid draft entity reference');
-  await ctx.db.patch('canonicalWeeklyDraft', row._id, {
+  const patch = {
     draft: weeklyDraftDataSchema.parse(accepted.draft),
     revision: accepted.draft.revision,
-  });
+  };
+  await ctx.db.patch('canonicalWeeklyDraft', row._id, patch);
   await writeDraftTargets(ctx, key, accepted.targets, accepted.draft.revision);
   await ctx.db.insert('canonicalDraftOperation', {
     ...key,
@@ -149,11 +154,11 @@ export async function persistDraftOperation(
     baseRevision: operation.baseRevision,
     edit: operation.edit,
     acceptedRevision: accepted.draft.revision,
-    acceptedDraft: weeklyDraftDataSchema.parse(accepted.draft),
+    acceptedDraft: patch.draft,
   });
   return {
     operationId: operation.operationId,
     acceptedRevision: accepted.draft.revision,
-    observation: await observeDraft(ctx, key),
+    observation: observation({ ...row, ...patch }),
   };
 }

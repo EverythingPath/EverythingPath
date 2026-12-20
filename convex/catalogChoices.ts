@@ -1,11 +1,15 @@
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, getDocumentSize, v } from 'convex/values';
 import { listCatalogReferences } from '../src/lib/catalog-copy-references';
 import { importedArchetypeKeys } from '../src/lib/catalog/imported-archetype';
 import { importedCatalogEntrySchema } from '../src/lib/catalog/imported-entry-schema';
 import { isObject } from '../src/lib/catalog/release-schema';
 import { characterNotFound } from '../src/lib/character-not-found';
 import type { Doc, Id } from './_generated/dataModel';
-import { query } from './_generated/server';
+import { internalQuery, query } from './_generated/server';
+import { generalInternalMutation } from './lib/writeGate';
+import { validate } from 'convex-helpers/validators';
+import { zlibSync, unzlibSync } from 'fflate/browser';
+import { sha256 } from '../src/lib/catalog/release-sha256';
 import {
   decideCatalogChoices,
   ownedByCharacter,
@@ -317,12 +321,14 @@ function createCountedRelease({
   release,
   globals,
   retirements,
+  packed,
   onLookup,
 }: {
   ctx: ReadCtx;
   release: Doc<'catalogRelease'>;
   globals: readonly Doc<'catalogEntry'>[];
   retirements: ReadonlyMap<string, Doc<'catalogReleaseRow'>> | null;
+  packed?: ReadonlyMap<string, Doc<'catalogReleaseRow'>>;
   onLookup?: () => void;
 }) {
   const globalsByIdentity = new Map<string, Doc<'catalogEntry'>[]>();
@@ -332,7 +338,9 @@ function createCountedRelease({
       row,
     ]);
   const definitionRows = keyedLookups(
-    (identity) => releaseRow(ctx, release._id, 'definition', identity),
+    async (identity) =>
+      packed?.get(identity) ??
+      releaseRow(ctx, release._id, 'definition', identity),
     onLookup,
   );
   const retirementRows = keyedLookups(
@@ -894,6 +902,139 @@ function readPartRows(ctx: ReadCtx, { kind, after, through }: ReleasePart) {
     .take(maxReleasePartRows(kind) + 1);
 }
 
+// A pack holds only the release's original definition rows. Global IDs,
+// preferred copies, retirements, projection and access are still resolved
+// live. A missing key (including one in a newly extended window) always
+// goes through the normal point lookup.
+const maxPackBytes = 1_048_576;
+const packedRows = v.array(schema.doc('catalogReleaseRow'));
+
+function findPack(
+  ctx: ReadCtx,
+  releaseId: Id<'catalogRelease'>,
+  part: ReleasePart,
+) {
+  return ctx.db
+    .query('catalogChoicePack')
+    .withIndex('by_releaseId_and_kind_and_after_and_through', (q) =>
+      q
+        .eq('releaseId', releaseId)
+        .eq('kind', part.kind)
+        .eq('after', part.after)
+        .eq('through', part.through),
+    )
+    .unique();
+}
+
+async function unpack(ctx: ReadCtx, pack: Doc<'catalogChoicePack'>) {
+  if (
+    !Number.isSafeInteger(pack.byteLength) ||
+    pack.byteLength <= 0 ||
+    pack.byteLength > maxPackBytes
+  )
+    return;
+  try {
+    const bytes = unzlibSync(new Uint8Array(pack.compressed), {
+      out: new Uint8Array(pack.byteLength),
+    });
+    if (
+      bytes.length !== pack.byteLength ||
+      (await sha256(bytes)) !== pack.checksum
+    )
+      return;
+    const rows: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (
+      !validate(packedRows, rows, { db: ctx.db }) ||
+      rows.some(
+        (row) => row.releaseId !== pack.releaseId || row.kind !== 'definition',
+      )
+    )
+      return;
+    return new Map(rows.map((row) => [row.key, row]));
+  } catch {
+    // A damaged or obsolete pack must never prevent an ordinary read.
+    return;
+  }
+}
+
+async function readPackedDefinitions(
+  ctx: ReadCtx,
+  releaseId: Id<'catalogRelease'>,
+  part: ReleasePart,
+) {
+  const pack = await findPack(ctx, releaseId, part);
+  return pack ? unpack(ctx, pack) : undefined;
+}
+
+// Keep a batch small even if every definition is close to the release
+// upload limit. Stop as soon as the window is too large to pack.
+async function buildPack(
+  ctx: ReadCtx,
+  releaseId: Id<'catalogRelease'>,
+  part: ReleasePart,
+) {
+  const stored = await readPartRows(ctx, part);
+  if (stored.length > maxReleasePartRows(part.kind)) return;
+  const globals = stored.filter((row) => !row.campaignId && !row.characterId);
+  const rows = [];
+  let size = 0;
+  const batchSize = 8;
+  for (let offset = 0; offset < globals.length; offset += batchSize) {
+    const batch = await Promise.all(
+      globals
+        .slice(offset, offset + batchSize)
+        .map((row) =>
+          releaseRow(ctx, releaseId, 'definition', row.ruleIdentity),
+        ),
+    );
+    for (const row of batch) {
+      if (!row) continue;
+      size += getDocumentSize(row);
+      if (size > maxPackBytes) return;
+      rows.push(row);
+    }
+  }
+  if (!rows.length) return;
+  const bytes = new TextEncoder().encode(JSON.stringify(rows));
+  if (bytes.length > maxPackBytes) return;
+  const pack = {
+    releaseId,
+    ...part,
+    checksum: await sha256(bytes),
+    byteLength: bytes.length,
+    compressed: zlibSync(bytes, { level: 3 }).slice().buffer,
+  };
+  if (getDocumentSize(pack) < size) return pack;
+}
+
+/** One bounded, retryable optimization. Never edit the original release. */
+export const packReleasePart = generalInternalMutation({
+  args: { releaseNumber: v.number(), part: releasePartValidator },
+  returns: v.union(
+    v.literal('packed'),
+    v.literal('existing'),
+    v.literal('skipped'),
+  ),
+  async handler(ctx, { releaseNumber, part }) {
+    const release = await ctx.db
+      .query('catalogRelease')
+      .withIndex('by_releaseNumber', (q) =>
+        q.eq('releaseNumber', releaseNumber),
+      )
+      .unique();
+    if (release?.state !== 'prepared')
+      throw new ConvexError('Catalog Release is not prepared');
+    const releaseId = release._id;
+    const previous = await findPack(ctx, releaseId, part);
+    if (previous && (await unpack(ctx, previous))) return 'existing' as const;
+    const pack = await buildPack(ctx, releaseId, part);
+    if (!pack) return 'skipped' as const;
+    if (previous) await ctx.db.replace('catalogChoicePack', previous._id, pack);
+    else await ctx.db.insert('catalogChoicePack', pack);
+    return 'packed' as const;
+  },
+});
+
 /**
  * One part of the release's global choices, for a campaign's sheets or
  * (`campaignId` undefined) a Character's outside one: its globals as the
@@ -948,6 +1089,7 @@ async function readReleasePart(
         release,
         globals,
         retirements: hasRetirements ? null : new Map(),
+        packed: await readPackedDefinitions(ctx, release._id, part),
         onLookup: () => countLookups(plan, 1),
       })
     : null;
@@ -970,6 +1112,33 @@ async function readReleasePart(
   return { ...choices, isComplete: true };
 }
 
+async function readPartPlan(ctx: ReadCtx) {
+  const [beforeSpells, afterSpells] = await Promise.all([
+    ctx.db
+      .query('catalogEntry')
+      .withIndex('by_scope_and_detail_kind', (q) =>
+        q.eq('scope', 'global').lt('detail.kind', 'spell'),
+      )
+      .take(maxCatalogScanRows + 1),
+    ctx.db
+      .query('catalogEntry')
+      .withIndex('by_scope_and_detail_kind', (q) =>
+        q.eq('scope', 'global').gt('detail.kind', 'spell'),
+      )
+      .take(maxCatalogScanRows + 1),
+  ]);
+  for (const rows of [beforeSpells, afterSpells])
+    requireCatalogScanWithinLimit(rows.length);
+  return planReleaseParts([...beforeSpells, ...afterSpells]);
+}
+
+/** The operator uses the very same windows as the sheet. */
+export const packPlan = internalQuery({
+  args: {},
+  returns: v.array(releasePartValidator),
+  handler: readPartPlan,
+});
+
 /**
  * The parts of the release's global choices, in the list's order. It reads
  * the stored globals, Spells aside, and nothing of the release's bodies,
@@ -984,25 +1153,9 @@ export const releaseParts = query({
   async handler(ctx, args) {
     await requireReleaseChoicesAccess(ctx, args);
     const boundary = await readSelectedCatalogBoundary(ctx);
-    const [beforeSpells, afterSpells] = await Promise.all([
-      ctx.db
-        .query('catalogEntry')
-        .withIndex('by_scope_and_detail_kind', (q) =>
-          q.eq('scope', 'global').lt('detail.kind', 'spell'),
-        )
-        .take(maxCatalogScanRows + 1),
-      ctx.db
-        .query('catalogEntry')
-        .withIndex('by_scope_and_detail_kind', (q) =>
-          q.eq('scope', 'global').gt('detail.kind', 'spell'),
-        )
-        .take(maxCatalogScanRows + 1),
-    ]);
-    for (const rows of [beforeSpells, afterSpells])
-      requireCatalogScanWithinLimit(rows.length);
     return {
       releaseNumber: boundary.control?.releaseNumber ?? null,
-      parts: planReleaseParts([...beforeSpells, ...afterSpells]),
+      parts: await readPartPlan(ctx),
     };
   },
 });

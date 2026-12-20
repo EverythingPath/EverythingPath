@@ -258,12 +258,10 @@ test('facts discrepancies fail without silently correcting a current mirror or i
   const owner = t.withIdentity({ tokenIdentifier: 'test|gm' });
   const { key } = await owner.run((ctx) => seedAcceptedCampaign(ctx));
   await t.run(async (ctx) => {
-    const source = await ctx.db.query('canonicalMilitiaState').first();
-    const fact = source?.snapshot.characters[0];
-    if (!source || !fact) throw new Error('Missing fixture Character facts');
-    fact.strength = 19;
-    await ctx.db.patch('canonicalMilitiaState', source._id, {
-      snapshot: source.snapshot,
+    const member = await ctx.db.query('canonicalMilitiaCharacter').unique();
+    if (!member) throw new Error('Missing fixture Character facts');
+    await ctx.db.patch('canonicalMilitiaCharacter', member._id, {
+      facts: { ...member.facts, strength: 19 },
     });
   });
   const ledgerArgs = { campaignId: key.campaignId, militiaId: key.militiaId };
@@ -305,6 +303,9 @@ test('a current militia source and open draft cannot certify a deleted campaign 
         roster: { people: [], officers: [], teams: [] },
       },
     });
+    const member = await ctx.db.query('canonicalMilitiaCharacter').unique();
+    if (!member) throw new Error('Missing fixture Character facts');
+    await ctx.db.delete('canonicalMilitiaCharacter', member._id);
     await ctx.db.delete('character', characterId);
     await ctx.db.delete('campaign', key.campaignId);
   });
@@ -805,10 +806,13 @@ test('oversized source reference sets are reported without truncating long Notes
       description: 'x'.repeat(128 * 1024),
     });
     const source = await ctx.db.query('canonicalMilitiaState').first();
-    const prototype = source?.snapshot.characters[0];
-    if (!source || !prototype)
-      throw new Error('Missing fixture Character facts');
+    const member = await ctx.db.query('canonicalMilitiaCharacter').unique();
+    if (!source || !member) throw new Error('Missing fixture Character facts');
+    const prototype = member.facts;
+    // Simulate an oversized source written before separate Character rows.
+    await ctx.db.delete('canonicalMilitiaCharacter', member._id);
     await ctx.db.patch('canonicalMilitiaState', source._id, {
+      hasCharacterRows: undefined,
       snapshot: {
         ...source.snapshot,
         characters: Array.from({ length: 1025 }, (_, index) => ({
@@ -1311,19 +1315,10 @@ test.each([
           name: 'Second militia',
         });
       if (failure === 'rosterKind') {
-        const source = await ctx.db.query('canonicalMilitiaState').first();
-        if (!source) throw new Error('Missing source fixture');
-        await ctx.db.patch('canonicalMilitiaState', source._id, {
-          snapshot: {
-            ...source.snapshot,
-            roster: {
-              ...source.snapshot.roster,
-              people: source.snapshot.roster.people.map((person) => ({
-                ...person,
-                kind: 'npc' as const,
-              })),
-            },
-          },
+        const member = await ctx.db.query('canonicalMilitiaCharacter').unique();
+        if (!member?.roster) throw new Error('Missing roster fixture');
+        await ctx.db.patch('canonicalMilitiaCharacter', member._id, {
+          roster: { ...member.roster, kind: 'npc' },
         });
       }
       if (failure === 'crossScopeCompanion') {

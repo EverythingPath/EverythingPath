@@ -49,6 +49,32 @@ export async function insertReleaseBatches(
     });
 }
 
+/** One indexed row suffices to check a batch while the operator uploads it. */
+export async function readBatchCommitment(
+  ctx: ReadCtx,
+  release: Doc<'catalogRelease'>,
+  index: number,
+) {
+  const held = release.manifest.batches;
+  if (held) {
+    if (held.length !== release.batchCount)
+      throw new ConvexError('Catalog Release manifest batches are incomplete');
+    return held[index];
+  }
+  const first = index - (index % batchesPerRow);
+  const row = await ctx.db
+    .query('catalogReleaseBatches')
+    .withIndex('by_releaseId_and_firstBatchIndex', (q) =>
+      q.eq('releaseId', release._id).eq('firstBatchIndex', first),
+    )
+    .unique();
+  if (
+    row?.batches.length !== Math.min(batchesPerRow, release.batchCount - first)
+  )
+    throw new ConvexError('Catalog Release manifest batches are incomplete');
+  return row.batches[index - first];
+}
+
 /**
  * The release's manifest whole, as `begin` took it: the document's fields
  * with its batches, from the document when it still holds them, else from

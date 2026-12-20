@@ -292,12 +292,12 @@ test.each(['during preparation', 'after activation'] as const)(
       )?.campaign,
     ).toBeNull();
     const departureAudit = await t.run(async (ctx) => {
-      const source = await ctx.db
-        .query('canonicalMilitiaState')
+      const members = await ctx.db
+        .query('canonicalMilitiaCharacter')
         .withIndex('by_militiaId', (q) =>
           q.eq('militiaId', accepted.key.militiaId),
         )
-        .unique();
+        .collect();
       const corrections = await ctx.db
         .query('canonicalSourceCorrection')
         .withIndex('by_militiaId', (q) =>
@@ -305,7 +305,7 @@ test.each(['during preparation', 'after activation'] as const)(
         )
         .collect();
       return {
-        source,
+        facts: members.map((row) => row.facts),
         correction: corrections.find((row) =>
           row.reason.startsWith('Automatic Character departure:'),
         ),
@@ -315,7 +315,7 @@ test.each(['during preparation', 'after activation'] as const)(
       expectedRevision: selected.revision,
       revision: departed.revision,
     });
-    expect(departureAudit.source?.snapshot.characters).toEqual(
+    expect(departureAudit.facts).toEqual(
       departed.state.militiaSnapshot.characters,
     );
 

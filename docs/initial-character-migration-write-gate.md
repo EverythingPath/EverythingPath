@@ -238,6 +238,7 @@ The inventory contains 198 registrations, including the race, equipment, profici
 | `convex/canonicalPersistenceFixtures.ts:installAcceptanceSource` | general | Shared write gate (epoch + maintenance) |
 | `convex/canonicalPersistenceFixtures.ts:resetAndInitialize` | legacyCharacter | Shared write gate (epoch + maintenance + legacy Character authority) |
 | `convex/canonicalSetup.ts:initialize` | general | Shared write gate (epoch + maintenance) |
+| `convex/catalogChoices.ts:packReleasePart` | general | Shared write gate (epoch + maintenance) |
 | `convex/catalogCopies.ts:createOneOff` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/catalogCopies.ts:customizeForCampaign` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/catalogCopies.ts:detach` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
@@ -247,8 +248,10 @@ The inventory contains 198 registrations, including the race, equipment, profici
 | `convex/catalogCopyTurns.ts:scheduleTurns` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/catalogIdentityAllocation.ts:allocate` | sheetCharacter | Shared write gate (epoch + maintenance; legacy or sheet Character authority) |
 | `convex/catalogRelease.ts:begin` | general | Shared write gate (epoch + maintenance) |
+| `convex/catalogRelease.ts:compactEvidence` | general | Shared write gate (epoch + maintenance) |
 | `convex/catalogRelease.ts:compactManifests` | general | Shared write gate (epoch + maintenance) |
 | `convex/catalogRelease.ts:finalize` | general | Shared write gate (epoch + maintenance) |
+| `convex/catalogRelease.ts:indexCastingTables` | general | Shared write gate (epoch + maintenance) |
 | `convex/catalogRelease.ts:writeBatch` | general | Shared write gate (epoch + maintenance) |
 | `convex/catalogReleaseActivation.ts:activate` | general | Shared write gate (epoch + maintenance) |
 | `convex/catalogReleaseImpact.ts:abandon` | general | Shared write gate (epoch + maintenance) |

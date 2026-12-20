@@ -382,6 +382,8 @@ async function removeGraph(ctx: MutationCtx, scope: FixtureScope) {
         'canonicalDraftOperation',
         'canonicalDraftSourceReview',
         'canonicalResolutionRecord',
+        'canonicalMilitiaCharacter',
+        'canonicalWeekSummary',
         'canonicalMilitiaState',
         'canonicalSourceCorrection',
         'canonicalCampaignInitialization',

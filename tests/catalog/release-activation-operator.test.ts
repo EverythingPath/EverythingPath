@@ -190,7 +190,7 @@ it.each([
   [['--fixture-only'], '--production cannot be combined with --fixture-only.'],
   [
     ['--target-kind', 'preview'],
-    '--production applies only to allocate or activate with --target-kind production.',
+    '--production applies only to allocate, compact-evidence, optimize or activate with --target-kind production.',
   ],
 ])(
   'refuses production activation with %j before any adapter, credential or request',

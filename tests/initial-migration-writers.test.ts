@@ -890,7 +890,7 @@ test('every registration has a class and only the fixture builders stay legacy-o
   for (const { writerClass } of inventory)
     counts[writerClass] = (counts[writerClass] ?? 0) + 1;
   expect(counts).toEqual({
-    general: 48,
+    general: 51,
     housekeeping: 2,
     legacyCharacter: 4,
     operator: 16,

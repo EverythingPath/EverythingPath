@@ -1,3 +1,4 @@
+import { saveMilitiaSnapshot } from './lib/militiaCharacterStorage';
 import { readSelectedCanonicalMilitiaState } from './lib/selectedCanonicalMilitiaState';
 import { ConvexError, v } from 'convex/values';
 import { z } from 'zod';
@@ -27,10 +28,10 @@ export const read = query({
     state: zodOutputToConvex(canonicalWeekStateSchema),
   }),
   handler: async (ctx, args) => {
-    await requireScope(ctx, args);
-    const source = await readSelectedCanonicalMilitiaState(ctx, args.militiaId);
     const draft = await readOpenDraft(ctx, args);
-    if (!source || !draft) throw new ConvexError('Militia week unavailable');
+    const source = await readSelectedCanonicalMilitiaState(ctx, args.militiaId);
+    if (source?.campaignId !== args.campaignId || !draft)
+      throw new ConvexError('Militia week unavailable');
     const { persistentPhaseEligible: _eligibility, ...context } = draft.context;
     return {
       revision: source.revision,
@@ -94,7 +95,7 @@ export const save = campaignMutation({
       );
     const storedRevision = source.storedRevision + 1;
     const effectiveRevision = source.revision + 1;
-    await ctx.db.patch('canonicalMilitiaState', source._id, {
+    await saveMilitiaSnapshot(ctx, source, {
       snapshot: await withCurrentRecordKinds(ctx, args.campaignId, snapshot),
       revision: storedRevision,
     });

@@ -258,6 +258,14 @@ test('the return keeps campaign homebrew as each Character’s own copy, and the
       .query('canonicalWeeklyDraft')
       .withIndex('by_militiaId', (q) => q.eq('militiaId', key.militiaId))
       .take(10),
+    summaries: await ctx.db
+      .query('canonicalWeekSummary')
+      .withIndex('by_militiaId', (q) => q.eq('militiaId', key.militiaId))
+      .take(10),
+    members: await ctx.db
+      .query('canonicalMilitiaCharacter')
+      .withIndex('by_militiaId', (q) => q.eq('militiaId', key.militiaId))
+      .take(10),
     state: await ctx.db
       .query('canonicalMilitiaState')
       .withIndex('by_militiaId', (q) => q.eq('militiaId', key.militiaId))
@@ -277,6 +285,8 @@ test('the return keeps campaign homebrew as each Character’s own copy, and the
     militia: null,
     drafts: [],
     state: [],
+    members: [],
+    summaries: [],
     homebrew: [],
   });
   expect(kept.records.length).toBeGreaterThan(0);

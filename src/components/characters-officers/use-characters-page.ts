@@ -87,6 +87,7 @@ export function useCharactersPage({
   const buildOut = useBuildOutCharacter({ organizationId });
   const { data: records } = useQuery({
     ...convexQuery(api.character.listByCampaign, {
+      levelDetails: 'militiaOnly',
       campaignId,
       organizationId,
       includeInactive: true,

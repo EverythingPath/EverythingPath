@@ -1,4 +1,4 @@
-import { ConvexError, v, type Infer } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { supersedeCatalogImpactTracking } from './lib/catalogReleaseImpact';
 import { internalQuery, query, type MutationCtx } from './_generated/server';
 import {
@@ -7,11 +7,20 @@ import {
 } from 'convex/server';
 import type { Doc } from './_generated/dataModel';
 import type { ReadCtx } from './types';
+import {
+  compactStoredEvidence,
+  rowsForPreparation,
+  type StagedReleaseRow,
+} from './lib/catalogReleaseStorage';
 import { generalInternalMutation } from './lib/writeGate';
-import { retirementKeyPrefix } from './lib/catalogCandidateDefinition';
+import {
+  releaseRow,
+  retirementKeyPrefix,
+} from './lib/catalogCandidateDefinition';
 import {
   insertReleaseBatches,
   manifestHeader,
+  readBatchCommitment,
   readReleaseManifest,
 } from './lib/catalogReleaseManifest';
 import {
@@ -19,7 +28,6 @@ import {
   MAX_RELEASE_BATCH_ROWS,
   releaseFingerprint,
   releaseByteCount,
-  releaseRowIdentity,
   validateCatalogReleaseManifest,
   validateCatalogReleaseRows,
   verifyCatalogReleaseManifest,
@@ -31,6 +39,7 @@ import {
   type ReleaseRow,
 } from '../src/lib/catalog/release-schema';
 import { catalogRuntimeCompatibility } from '../src/lib/catalog/runtime-compatibility';
+import { reviewedCastingTablesSchema } from '../src/lib/character-sheet-casting-tables';
 import {
   registryChunkKeys,
   reconstructReleaseRegistry,
@@ -222,17 +231,6 @@ async function requirePermanentNoticeSuperset(
     );
 }
 
-async function getHoldsReport(ctx: ReadCtx, release: Doc<'catalogRelease'>) {
-  const holds = await ctx.db
-    .query('catalogReleaseRow')
-    .withIndex('by_releaseId_and_kind_and_key', (q) =>
-      q.eq('releaseId', release._id).eq('kind', 'report').eq('key', 'holds'),
-    )
-    .unique();
-  const payload: unknown = holds?.payload;
-  return isObject(payload) ? payload : {};
-}
-
 async function requireRetainedNoticeExceptions(
   report: Record<string, unknown>,
   page: LegalPage,
@@ -271,10 +269,12 @@ async function requireLegalGate(ctx: ReadCtx, release: Doc<'catalogRelease'>) {
   const published = new Set(inputs.permanentNoticeSuperset.map(noticeVersion));
   requirePublishedNotices(page, published);
   await requirePermanentNoticeSuperset(ctx, release, published);
-  await requireRetainedNoticeExceptions(
-    await getHoldsReport(ctx, release),
-    page,
-  );
+  const holds = await releaseRow(ctx, release._id, 'report', 'holds');
+  const payload: unknown = holds?.payload;
+  if (!holds || !isObject(payload))
+    throw new ConvexError('Missing Catalog Release holds report');
+  await requireRetainedNoticeExceptions(payload, page);
+  return holds._id;
 }
 
 export async function requireCurrentPreparation(
@@ -403,6 +403,7 @@ export const begin = generalInternalMutation({
       nextBatchIndex: 0,
       batchCount: manifest.batches.length,
       stagedRows: 0,
+      lastEvidenceKey: '',
       reportCategories: [],
       legalKeys: [],
     };
@@ -417,20 +418,10 @@ export const begin = generalInternalMutation({
   },
 });
 
-type StagedReleaseRow = Infer<typeof catalogReleaseRowValidator>;
-
 async function requireBatchCommitment(
-  manifest: CatalogReleaseManifest,
-  batchIndex: number,
+  descriptor: CatalogReleaseManifest['batches'][number] | undefined,
   rows: StagedReleaseRow[],
 ) {
-  if (
-    !Number.isSafeInteger(batchIndex) ||
-    batchIndex < 0 ||
-    batchIndex >= manifest.batches.length
-  )
-    throw new ConvexError('Invalid Catalog Release batch index');
-  const descriptor = manifest.batches[batchIndex];
   if (!descriptor) throw new ConvexError('Invalid Catalog Release batch index');
   const bytes = releaseByteCount(rows);
   if (rows.length > MAX_RELEASE_BATCH_ROWS || bytes > MAX_RELEASE_BATCH_BYTES)
@@ -451,16 +442,15 @@ async function requireUniqueReleaseRows(
   release: Doc<'catalogRelease'>,
   rows: StagedReleaseRow[],
 ) {
-  const keys = new Set<string>();
   for (const row of rows) {
     if (row.kind === 'definition')
       importedCatalogEntrySchema.parse(row.payload);
     if (row.kind === 'remap') appliedRemapSchema.parse(row.payload);
     if (row.kind === 'legal') validateLegalRow(row.key, row.payload);
     if (row.kind === 'report') validateReportRow(row.key, row.payload);
-    const key = releaseRowIdentity(row);
-    if (keys.has(key)) throw new ConvexError('Duplicate Catalog Release row');
-    keys.add(key);
+  }
+  const plan = rowsForPreparation(rows, release.lastEvidenceKey);
+  for (const row of plan.stored) {
     if (row.kind === 'definition' || row.kind === 'resource') {
       const otherKind = row.kind === 'definition' ? 'resource' : 'definition';
       const conflicting = await ctx.db
@@ -485,6 +475,7 @@ async function requireUniqueReleaseRows(
       .unique();
     if (existing) throw new ConvexError('Duplicate Catalog Release row');
   }
+  return plan;
 }
 
 /**
@@ -521,6 +512,15 @@ function countNotEstablishedRuleValues(
   return counted;
 }
 
+const castingTablesKey = 'builtin:casting-tables';
+
+/** Only index the rules a sheet consumes. The stored row retains its source metadata. */
+export async function castingTablesFingerprint(payload: unknown) {
+  if (!isObject(payload)) return undefined;
+  const tables = reviewedCastingTablesSchema.safeParse(payload.definitions);
+  return tables.success ? releaseFingerprint(tables.data) : undefined;
+}
+
 async function stageReleaseBatch(
   ctx: MutationCtx,
   release: Doc<'catalogRelease'>,
@@ -528,27 +528,38 @@ async function stageReleaseBatch(
   rows: StagedReleaseRow[],
 ) {
   const reportCategories = new Set(release.reportCategories);
+  let fingerprint: string | undefined;
   const legalKeys = new Set(release.legalKeys);
   const notEstablished = countNotEstablishedRuleValues(
     release.notEstablishedRuleValues,
     rows,
   );
-  for (const row of rows) {
+  const { stored, lastEvidenceKey } = await requireUniqueReleaseRows(
+    ctx,
+    release,
+    rows,
+  );
+  for (const row of stored)
     await ctx.db.insert('catalogReleaseRow', {
       releaseId: release._id,
       batchIndex,
       ...row,
     });
+  for (const row of rows) {
     if (row.kind === 'report' && !row.key.includes(':'))
       reportCategories.add(row.key);
     if (row.kind === 'legal') legalKeys.add(row.key);
+    if (row.kind === 'resource' && row.key === castingTablesKey)
+      fingerprint = await castingTablesFingerprint(row.payload);
   }
   const patch = {
     nextBatchIndex: release.nextBatchIndex + 1,
     stagedRows: release.stagedRows + rows.length,
+    lastEvidenceKey,
     reportCategories: [...reportCategories],
     legalKeys: [...legalKeys],
     ...(notEstablished && { notEstablishedRuleValues: notEstablished }),
+    ...(fingerprint && { castingTablesFingerprint: fingerprint }),
   };
   return patch;
 }
@@ -558,26 +569,41 @@ export const writeBatch = generalInternalMutation({
     releaseNumber: v.number(),
     batchIndex: v.number(),
     rows: v.array(catalogReleaseRowValidator),
+    // Older operators expect a full status, including all batch commitments.
+    progressOnly: v.optional(v.literal(true)),
   },
-  returns: statusValidator,
+  returns: v.union(statusValidator, v.object({ nextBatchIndex: v.number() })),
   handler: async (ctx, args) => {
     const release = await getCatalogRelease(ctx, args.releaseNumber);
     await requireCurrentPreparation(ctx, release);
-    const manifest = await readReleaseManifest(ctx, release);
-    validateCatalogReleaseRows(args.rows);
-    const rows = args.rows;
-    await requireBatchCommitment(manifest, args.batchIndex, rows);
-    if (args.batchIndex < release.nextBatchIndex)
-      return toReleaseStatus({ ...release, manifest });
+    const { rows, batchIndex } = args;
+    validateCatalogReleaseRows(rows);
+    if (
+      !Number.isSafeInteger(batchIndex) ||
+      batchIndex < 0 ||
+      batchIndex >= release.batchCount
+    )
+      throw new ConvexError('Invalid Catalog Release batch index');
+    const manifest = args.progressOnly
+      ? null
+      : await readReleaseManifest(ctx, release);
+    const descriptor = manifest
+      ? manifest.batches[batchIndex]
+      : await readBatchCommitment(ctx, release, batchIndex);
+    await requireBatchCommitment(descriptor, rows);
+    const answer = (stored: Doc<'catalogRelease'>) =>
+      manifest
+        ? toReleaseStatus({ ...stored, manifest })
+        : { nextBatchIndex: stored.nextBatchIndex };
+    if (batchIndex < release.nextBatchIndex) return answer(release);
     if (
       release.state !== 'preparing' ||
       args.batchIndex !== release.nextBatchIndex
     )
       throw new ConvexError('Write the next Catalog Release batch in order');
-    await requireUniqueReleaseRows(ctx, release, rows);
     const patch = await stageReleaseBatch(ctx, release, args.batchIndex, rows);
     await ctx.db.patch('catalogRelease', release._id, patch);
-    return toReleaseStatus({ ...release, ...patch, manifest });
+    return answer({ ...release, ...patch });
   },
 });
 
@@ -599,9 +625,16 @@ export const finalize = generalInternalMutation({
       throw new ConvexError(
         'Catalog Release reports or legal inputs are incomplete',
       );
-    await requireLegalGate(ctx, release);
-    await ctx.db.patch('catalogRelease', release._id, { state: 'prepared' });
-    return readReleaseStatus(ctx, { ...release, state: 'prepared' });
+    const manifest = await readReleaseManifest(ctx, release);
+    await verifyCatalogReleaseManifest(manifest);
+    const holdsId = await requireLegalGate(ctx, release);
+    if (release.lastEvidenceKey !== undefined)
+      await ctx.db.delete('catalogReleaseRow', holdsId);
+    await ctx.db.patch('catalogRelease', release._id, {
+      state: 'prepared',
+      lastEvidenceKey: undefined,
+    });
+    return toReleaseStatus({ ...release, state: 'prepared', manifest });
   },
 });
 
@@ -610,6 +643,60 @@ export const inspect = internalQuery({
   returns: statusValidator,
   handler: async (ctx, args) =>
     readReleaseStatus(ctx, await getCatalogRelease(ctx, args.releaseNumber)),
+});
+
+/** Explicit, resumable cleanup of releases prepared before evidence was kept offline. */
+export const compactEvidence = generalInternalMutation({
+  args: {
+    releaseNumber: v.number(),
+    artifactFingerprint: v.string(),
+    batchIndex: v.number(),
+    rows: v.array(catalogReleaseRowValidator),
+  },
+  returns: v.object({ removed: v.number(), reduced: v.number() }),
+  async handler(ctx, args) {
+    const release = await getCatalogRelease(ctx, args.releaseNumber);
+    if (
+      release.state !== 'prepared' ||
+      release.manifest.artifactFingerprint !== args.artifactFingerprint
+    )
+      throw new ConvexError('Expected the archived, prepared Catalog Release');
+    const { batchIndex, rows } = args;
+    if (
+      !Number.isSafeInteger(batchIndex) ||
+      batchIndex < 0 ||
+      batchIndex >= release.batchCount
+    )
+      throw new ConvexError('Invalid Catalog Release batch index');
+    await requireBatchCommitment(
+      await readBatchCommitment(ctx, release, batchIndex),
+      rows,
+    );
+    return compactStoredEvidence(ctx, release, args);
+  },
+});
+
+/** Optional for an already prepared release. Never changes the selection or resource. */
+export const indexCastingTables = generalInternalMutation({
+  args: { releaseNumber: v.number() },
+  returns: v.boolean(),
+  async handler(ctx, { releaseNumber }) {
+    const release = await getCatalogRelease(ctx, releaseNumber);
+    if (release.state !== 'prepared')
+      throw new ConvexError('Catalog Release is not prepared');
+    const row = await releaseRow(
+      ctx,
+      release._id,
+      'resource',
+      castingTablesKey,
+    );
+    const fingerprint = await castingTablesFingerprint(row?.payload);
+    if (fingerprint === release.castingTablesFingerprint) return false;
+    await ctx.db.patch('catalogRelease', release._id, {
+      castingTablesFingerprint: fingerprint,
+    });
+    return true;
+  },
 });
 
 /** The most batches one `compactManifests` transaction moves. */

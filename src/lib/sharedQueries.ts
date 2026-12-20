@@ -22,7 +22,12 @@ export function useCharacterLedgerQuery(
     convexQuery(
       db.character.listByCampaign,
       enabled && campaignId && orgId
-        ? { campaignId, organizationId: orgId, includeInactive }
+        ? {
+            campaignId,
+            organizationId: orgId,
+            includeInactive,
+            levelDetails: 'none',
+          }
         : 'skip',
     ),
   );

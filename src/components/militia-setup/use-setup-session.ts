@@ -92,6 +92,7 @@ export function useSetupSession({
   // record's kind, composed here rather than added to the options result.
   const { data: records } = useQuery({
     ...convexQuery(api.character.listByCampaign, {
+      levelDetails: 'none',
       campaignId,
       organizationId,
       includeInactive: true,

@@ -85,6 +85,11 @@ test('ledger creation prepares a minimal sheet and shared facts on the same Char
   ).find((character) => character._id === characterId);
   expect(record).toMatchObject({ ...stats, sheetMode: 'militiaOnly' });
   expect(record?.classLevels).toHaveLength(4);
+  const editable = await member.query(api.character.listByCampaign, {
+    ...listArgs,
+    levelDetails: 'militiaOnly',
+  });
+  expect(editable.find((row) => row._id === characterId)).toEqual(record);
   expect(record?.classLevels?.map((row) => row.name)).toEqual([
     'Unspecified Class Level',
     'Unspecified Class Level',

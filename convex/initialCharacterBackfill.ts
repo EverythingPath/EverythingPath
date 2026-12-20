@@ -1,3 +1,7 @@
+import {
+  materializeMilitiaState,
+  readMilitiaCharacter,
+} from './lib/militiaCharacterStorage';
 import { hasCompanionCalculationDependencies } from './lib/companionRelationshipGraph';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { internalMutation, internalQuery } from './_generated/server';
@@ -376,11 +380,19 @@ async function checkCandidateInput(
         .query('canonicalMilitiaState')
         .withIndex('by_militiaId', (q) => q.eq('militiaId', militia._id))
         .unique();
-      facts.push(
-        ...(source?.snapshot.characters.filter(
-          (fact) => fact.characterId === character._id,
-        ) ?? []),
-      );
+      if (source?.hasCharacterRows) {
+        const member = await readMilitiaCharacter(
+          ctx,
+          militia._id,
+          character._id,
+        );
+        if (member) facts.push(member.facts);
+      } else
+        facts.push(
+          ...(source?.snapshot.characters.filter(
+            (fact) => fact.characterId === character._id,
+          ) ?? []),
+        );
     }
     for (const mismatch of compareLegacyCharacterCandidate({
       character,
@@ -629,7 +641,8 @@ const checkSources: PhaseHandler = async (ctx, _receipt, state) => {
     .paginate(phasePagination(state));
   return phaseResult(
     page,
-    await inspectRows(page.page, async (row, messages) => {
+    await inspectRows(page.page, async (stored, messages) => {
+      const row = await materializeMilitiaState(ctx, stored);
       const parsed = militiaSnapshotSchema.safeParse(row.snapshot);
       if (!parsed.success)
         messages.push(

@@ -993,8 +993,9 @@ export const editDefinition = sheetCharacterMutation({
 export async function readCatalogAdvisories(
   ctx: ReadCtx,
   sheet: Pick<LoadedCharacterSheet, 'catalogEntries'>,
+  selected?: Boundary,
 ) {
-  const boundary = await readSelectedCatalogBoundary(ctx);
+  const boundary = selected ?? (await readSelectedCatalogBoundary(ctx));
   const result = [];
   for (const copy of sheet.catalogEntries) {
     if (!copy.copiedFrom || !copy.copiedFromFingerprint) continue;

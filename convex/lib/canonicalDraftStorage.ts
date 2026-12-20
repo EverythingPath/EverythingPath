@@ -59,11 +59,49 @@ export async function requireScope(ctx: ReadCtx, input: Scope) {
   return scope;
 }
 
+async function storedSummary(ctx: ReadCtx, scope: Scope) {
+  const row = await ctx.db
+    .query('canonicalWeekSummary')
+    .withIndex('by_militiaId', (q) => q.eq('militiaId', scope.militiaId))
+    .unique();
+  if (row && row.campaignId !== scope.campaignId)
+    throw new ConvexError('Invalid draft militia reference');
+  return row;
+}
+
+async function setupNotesFor(ctx: ReadCtx, scope: Scope) {
+  const receipt = await ctx.db
+    .query('canonicalCampaignInitialization')
+    .withIndex('by_militiaId', (q) => q.eq('militiaId', scope.militiaId))
+    .unique();
+  return receipt?.campaignId === scope.campaignId
+    ? receipt.setupNotes
+    : undefined;
+}
+
+// Only called after campaign access has been established. Older campaigns
+// pick up the summary when their next week opens.
+export async function readWeekSummary(
+  ctx: ReadCtx,
+  scope: Scope,
+  includeNotes = false,
+) {
+  const summary = await storedSummary(ctx, scope);
+  if (summary) return summary;
+  const row = await findOpen(ctx, scope.campaignId);
+  if (!row?.draft || row.militiaId !== scope.militiaId) return null;
+  return {
+    open: { draftId: row.draftId, week: row.draft.week },
+    setupNotes: includeNotes ? await setupNotesFor(ctx, scope) : undefined,
+  };
+}
+
 export async function openDraft(
   ctx: MutationCtx,
   input: Omit<z.infer<typeof openDraftArgsSchema>, 'draft'> & {
     draft: z.infer<typeof weeklyDraftSchema>;
   },
+  setupNotes?: string,
 ) {
   const { draft, ...scope } = openDraftArgsSchema.parse(input);
   await requireScope(ctx, scope);
@@ -102,6 +140,32 @@ export async function openDraft(
     initialDraft: draft,
     revision: draft.revision,
   });
+  await publishWeek(ctx, scope, {
+    draftId: draft.draftId,
+    week: draft.week,
+    setupNotes,
+  });
+}
+
+async function publishWeek(
+  ctx: MutationCtx,
+  scope: Scope,
+  {
+    draftId,
+    week,
+    setupNotes,
+  }: { draftId: string; week: number; setupNotes?: string },
+) {
+  const summary = await storedSummary(ctx, scope);
+  const next = { draftId, week };
+  if (summary)
+    await ctx.db.patch('canonicalWeekSummary', summary._id, { open: next });
+  else
+    await ctx.db.insert('canonicalWeekSummary', {
+      ...scope,
+      open: next,
+      setupNotes: setupNotes ?? (await setupNotesFor(ctx, scope)),
+    });
 }
 
 async function findOpen(ctx: ReadCtx, campaignId: Scope['campaignId']) {
@@ -352,6 +416,9 @@ async function closeRecordedDraft(
     draft: null,
     initialDraft: undefined,
   });
+  const summary = await storedSummary(ctx, scope);
+  if (summary)
+    await ctx.db.patch('canonicalWeekSummary', summary._id, { open: null });
 }
 
 async function validateHistoricalSource(

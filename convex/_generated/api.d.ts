@@ -60,6 +60,7 @@ import type * as lib_catalogReleaseImpact from "../lib/catalogReleaseImpact.js";
 import type * as lib_catalogReleaseManifest from "../lib/catalogReleaseManifest.js";
 import type * as lib_catalogReleaseRanges from "../lib/catalogReleaseRanges.js";
 import type * as lib_catalogReleaseSelection from "../lib/catalogReleaseSelection.js";
+import type * as lib_catalogReleaseStorage from "../lib/catalogReleaseStorage.js";
 import type * as lib_characterAccess from "../lib/characterAccess.js";
 import type * as lib_characterMilitiaOnlySheet from "../lib/characterMilitiaOnlySheet.js";
 import type * as lib_characterMoveGroup from "../lib/characterMoveGroup.js";
@@ -78,6 +79,7 @@ import type * as lib_initialCharacterBackfill from "../lib/initialCharacterBackf
 import type * as lib_initialMigrationPublication from "../lib/initialMigrationPublication.js";
 import type * as lib_lifecycleDriver from "../lib/lifecycleDriver.js";
 import type * as lib_militiaCharacterFacts from "../lib/militiaCharacterFacts.js";
+import type * as lib_militiaCharacterStorage from "../lib/militiaCharacterStorage.js";
 import type * as lib_organizationDeletion from "../lib/organizationDeletion.js";
 import type * as lib_organizationDeparture from "../lib/organizationDeparture.js";
 import type * as lib_preparedCharacterSheet from "../lib/preparedCharacterSheet.js";
@@ -172,6 +174,7 @@ declare const fullApi: ApiFromModules<{
   "lib/catalogReleaseManifest": typeof lib_catalogReleaseManifest;
   "lib/catalogReleaseRanges": typeof lib_catalogReleaseRanges;
   "lib/catalogReleaseSelection": typeof lib_catalogReleaseSelection;
+  "lib/catalogReleaseStorage": typeof lib_catalogReleaseStorage;
   "lib/characterAccess": typeof lib_characterAccess;
   "lib/characterMilitiaOnlySheet": typeof lib_characterMilitiaOnlySheet;
   "lib/characterMoveGroup": typeof lib_characterMoveGroup;
@@ -190,6 +193,7 @@ declare const fullApi: ApiFromModules<{
   "lib/initialMigrationPublication": typeof lib_initialMigrationPublication;
   "lib/lifecycleDriver": typeof lib_lifecycleDriver;
   "lib/militiaCharacterFacts": typeof lib_militiaCharacterFacts;
+  "lib/militiaCharacterStorage": typeof lib_militiaCharacterStorage;
   "lib/organizationDeletion": typeof lib_organizationDeletion;
   "lib/organizationDeparture": typeof lib_organizationDeparture;
   "lib/preparedCharacterSheet": typeof lib_preparedCharacterSheet;

@@ -1350,6 +1350,10 @@ export default defineSchema({
     state: v.union(v.literal('preparing'), v.literal('prepared')),
     baseReleaseNumber: v.union(v.number(), v.null()),
     manifest: catalogReleaseStoredManifestValidator,
+    // Derived from the immutable resource. Older releases read the row.
+    castingTablesFingerprint: v.optional(v.string()),
+    // During preparation only. A missing cursor also identifies pre-deploy uploads.
+    lastEvidenceKey: v.optional(v.string()),
     nextBatchIndex: v.number(),
     batchCount: v.number(),
     stagedRows: v.number(),
@@ -1384,6 +1388,22 @@ export default defineSchema({
       ),
     ),
   ).index('by_releaseId_and_kind_and_key', ['releaseId', 'kind', 'key']),
+  // Optional compressed copies of immutable definition rows for one picker
+  // window. No campaign or Character data belongs here.
+  catalogChoicePack: defineTable({
+    releaseId: v.id('catalogRelease'),
+    kind: v.string(),
+    after: v.union(v.number(), v.null()),
+    through: v.number(),
+    compressed: v.bytes(),
+    checksum: v.string(),
+    byteLength: v.number(),
+  }).index('by_releaseId_and_kind_and_after_and_through', [
+    'releaseId',
+    'kind',
+    'after',
+    'through',
+  ]),
   catalogCampaignFacts: defineTable({
     runId: v.id('catalogImpactRun'),
     campaignId: v.id('campaign'),
@@ -1595,7 +1615,37 @@ export default defineSchema({
     campaignId: v.id('campaign'),
     militiaId: v.id('militia'),
     revision: v.number(),
+    // When set, characters and roster.people live in canonicalMilitiaCharacter.
+    hasCharacterRows: v.optional(v.literal(true)),
     snapshot: zodOutputToConvex(militiaSnapshotSchema),
+  }).index('by_militiaId', ['militiaId']),
+  canonicalMilitiaCharacter: defineTable({
+    militiaId: v.id('militia'),
+    facts: zodOutputToConvex(militiaSnapshotSchema.shape.characters.element),
+    revision: v.number(),
+    roster: v.optional(
+      v.object({
+        position: v.number(),
+        kind: v.union(v.literal('pc'), v.literal('npc')),
+        hitDice: v.union(v.number(), v.null()),
+      }),
+    ),
+  })
+    .index('by_militiaId', ['militiaId'])
+    .index('by_militiaId_and_characterId', ['militiaId', 'facts.characterId'])
+    .index('by_militiaId_and_roster_position', [
+      'militiaId',
+      'roster.position',
+    ]),
+  // The workspace and navigation observe week changes independently of draft edits.
+  canonicalWeekSummary: defineTable({
+    campaignId: v.id('campaign'),
+    militiaId: v.id('militia'),
+    open: v.union(
+      v.null(),
+      v.object({ draftId: v.string(), week: v.number() }),
+    ),
+    setupNotes: v.optional(v.string()),
   }).index('by_militiaId', ['militiaId']),
   canonicalCampaignInitialization: defineTable({
     campaignId: v.id('campaign'),

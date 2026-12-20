@@ -7,6 +7,7 @@ import { catalogEntryValidator } from '../schema';
 import {
   releaseByteCount,
   isObject,
+  retirementKeyPrefix,
 } from '../../src/lib/catalog/release-schema';
 import {
   importedCatalogEntrySchema,
@@ -24,7 +25,7 @@ import { catalogReleaseLimits } from '../../src/lib/catalog/release-limits';
 import type { ReleaseRanges } from './catalogReleaseRanges';
 const maxDefinitionRows = catalogReleaseLimits.definitionRows;
 const maxCandidateReadBytes = catalogReleaseLimits.candidateReadBytes;
-export const retirementKeyPrefix = 'retirement:';
+export { retirementKeyPrefix };
 export const retirementKeyEnd = 'retirement;';
 export function readRetiredDefinition(
   ctx: ReadCtx,
