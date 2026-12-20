@@ -320,9 +320,12 @@ test('[setup.authority] outsiders cannot initialize; ordinary campaign members c
   ).resolves.toMatchObject({ campaignId });
 });
 
-test.each([false, true])(
-  '[setup.confirmation] an ordinary player initializes, edits and confirms a first-use mid-campaign week once (legacy summary missing %s)',
-  async (legacy) => {
+test.each([
+  { tag: '[setup.confirmation]', legacy: false },
+  { tag: '[setup.confirmation-without-summary]', legacy: true },
+])(
+  '$tag an ordinary player initializes, edits and confirms a first-use mid-campaign week once',
+  async ({ legacy }) => {
     vi.useFakeTimers();
     const { t, gm, campaignId } = await setup();
     const member = t.withIdentity({
