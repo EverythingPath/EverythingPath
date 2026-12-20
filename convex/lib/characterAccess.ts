@@ -1,6 +1,7 @@
+import { readMilitiaCharacter } from './militiaCharacterStorage';
 import { catalogDefinitionBelongsToCharacter } from './catalogCopies';
 import { characterNotFound } from '../../src/lib/character-not-found';
-import { readSelectedCanonicalMilitiaState } from './selectedCanonicalMilitiaState';
+import { readStoredCampaignMilitiaState } from './selectedCanonicalMilitiaState';
 import {
   projectSelectedCatalogDefinition,
   readSelectedCatalogBoundary,
@@ -70,11 +71,21 @@ function listedClasses(
   };
 }
 
+type LevelDetails = 'none' | 'militiaOnly';
+
 async function readListedClassLevels(
   ctx: ReadCtx,
   character: Doc<'character'>,
-  className: ReturnType<typeof listedClasses>,
+  {
+    className,
+    levelDetails,
+  }: {
+    className: ReturnType<typeof listedClasses>;
+    levelDetails?: LevelDetails;
+  },
 ) {
+  // The record editor needs the ids only when it can remove levels.
+  if (levelDetails && levelDetails !== character.sheetMode) return undefined;
   const rows = await ctx.db
     .query('characterSheetEntry')
     .withIndex('by_characterId_and_kind_and_active', (q) =>
@@ -104,14 +115,18 @@ async function readListedClassLevels(
 
 export async function listAccessibleCharacters(
   ctx: ReadCtx,
-  args: Partial<CampaignScope> & { includeInactive?: boolean },
+  args: Partial<CampaignScope> & {
+    includeInactive?: boolean;
+    levelDetails?: LevelDetails;
+  },
 ) {
   const { campaignId, organizationId } = args;
-  if (!campaignId || !organizationId) return [];
+  const empty = { characters: [], source: null };
+  if (!campaignId || !organizationId) return empty;
   const access = await hasAccessToOrg(ctx, organizationId);
-  if (!access) return [];
+  if (!access) return empty;
   const campaign = await ctx.db.get('campaign', campaignId);
-  if (campaign?.organizationId !== organizationId) return [];
+  if (campaign?.organizationId !== organizationId) return empty;
 
   const characters = await ctx.db
     .query('character')
@@ -131,13 +146,9 @@ export async function listAccessibleCharacters(
       .length > maxPreparedCharacters
   )
     throw new ConvexError('This campaign exceeds the prepared Character limit');
-  const militia = await ctx.db
-    .query('militia')
-    .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
-    .unique();
-  const source = militia
-    ? await readSelectedCanonicalMilitiaState(ctx, militia._id)
-    : null;
+  // The Character records are already in hand. Resolve each visible sheet
+  // once and use the stored snapshot only for roster membership and fallback.
+  const source = await readStoredCampaignMilitiaState(ctx, campaignId);
   const publishedFacts = new Map(
     source?.snapshot.characters.map((facts) => [facts.characterId, facts]) ??
       [],
@@ -145,11 +156,12 @@ export async function listAccessibleCharacters(
   // Prepared sheets read the selected release; facts outside the militia
   // projection follow that same boundary.
   const boundary =
-    sheetsAvailable && visible.some((character) => character.sheetMode)
+    sheetsAvailable &&
+    (source || visible.some((character) => character.sheetMode))
       ? await readSelectedCatalogBoundary(ctx)
       : undefined;
   const className = boundary && listedClasses(ctx, boundary);
-  return await Promise.all(
+  const listed = await Promise.all(
     visible.map(
       async (
         character,
@@ -173,9 +185,12 @@ export async function listAccessibleCharacters(
           };
         }
         const selected =
-          publishedFacts.get(character._id) ??
           (await readSelectedCharacterFacts(ctx, character._id, boundary))
-            ?.facts;
+            ?.facts ??
+          (source?.hasCharacterRows
+            ? (await readMilitiaCharacter(ctx, source.militiaId, character._id))
+                ?.facts
+            : publishedFacts.get(character._id));
         const facts = selected
           ? Object.fromEntries(
               Object.entries(selected).filter(
@@ -188,11 +203,15 @@ export async function listAccessibleCharacters(
           ...facts,
           isActive: character.isActive,
           ownershipAvailable: sheetsAvailable,
-          classLevels: await readListedClassLevels(ctx, character, className),
+          classLevels: await readListedClassLevels(ctx, character, {
+            className,
+            levelDetails: args.levelDetails,
+          }),
         };
       },
     ),
   );
+  return { characters: listed, source };
 }
 
 export type CharacterScope = Partial<CampaignScope> & {

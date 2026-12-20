@@ -1,5 +1,6 @@
 import {
   candidateDefinition,
+  rangedCandidateDefinition,
   releaseRow,
   readRetiredDefinition,
   retirementKeyPrefix,
@@ -11,6 +12,10 @@ import {
   limitReachOf,
   type CandidateReadBudget,
 } from './lib/catalogCandidateDefinition';
+import {
+  releaseDefinitionPage,
+  type ReleaseRanges,
+} from './lib/catalogReleaseRanges';
 import { catalogReleaseLimits } from '../src/lib/catalog/release-limits';
 import { applyCompanionToSheet } from './lib/characterSheetCompanion';
 import { ConvexError, getDocumentSize, v, type Infer } from 'convex/values';
@@ -26,9 +31,14 @@ import schema, {
   catalogImpactEvaluationValidator as evaluationValidator,
 } from './schema';
 import { generalInternalMutation } from './lib/writeGate';
-import { requireCurrentPreparation } from './catalogRelease';
+import {
+  castingTablesFingerprint,
+  requireCurrentPreparation,
+} from './catalogRelease';
 import { markCatalogImpactDirty } from './lib/catalogReleaseImpact';
 import {
+  bundledCastingTablesFingerprint,
+  readSelectedCatalogBoundary,
   readSelectedCharacterFacts,
   readSelectedCampaignFactsGeneration,
   projectSelectedCatalogDefinition,
@@ -67,10 +77,7 @@ import {
   projectCampaignCopies,
   findPreferredCampaignCopy,
 } from './lib/catalogCopies';
-import {
-  reviewedCastingTablesSchema,
-  defaultCastingTables,
-} from '../src/lib/character-sheet-casting-tables';
+import { reviewedCastingTablesSchema } from '../src/lib/character-sheet-casting-tables';
 
 const maxSheetRows = catalogReleaseLimits.sheetRows;
 const maxRelationships = catalogReleaseLimits.relationships;
@@ -255,24 +262,21 @@ async function readCastingResources(
   recordCandidateRead(budget, next);
   recordCandidateRead(budget, old);
   const casting: unknown = next[0]?.payload;
-  const previous: unknown = old[0]?.payload;
-  const changed: string[] = [];
-  if (
-    (await releaseFingerprint(casting ?? null)) !==
-      (await releaseFingerprint(previous ?? null)) &&
-    // A first release's default tables change no sheet.
-    !(
-      !base &&
-      isObject(casting) &&
-      (await releaseFingerprint(casting.definitions)) ===
-        (await releaseFingerprint(defaultCastingTables))
-    )
-  )
-    changed.push(`resource:${castingTablesKey}`);
   if (casting === undefined && old.length)
     throw new ConvexError('Candidate casting resource removal is unsupported');
   if (casting !== undefined && !isObject(casting))
     throw new ConvexError('Candidate casting resource is invalid');
+  const castingTables = isObject(casting)
+    ? reviewedCastingTablesSchema.parse(casting.definitions)
+    : undefined;
+  const changed: string[] = [];
+  if (castingTables) {
+    const previous = base
+      ? await castingTablesFingerprint(old[0]?.payload)
+      : await bundledCastingTablesFingerprint();
+    if ((await releaseFingerprint(castingTables)) !== previous)
+      changed.push(`resource:${castingTablesKey}`);
+  }
   return {
     rows: next,
     oldRows: old,
@@ -281,9 +285,7 @@ async function readCastingResources(
       (base?.manifest.compatibility.calculation ??
         catalogRuntimeCompatibility.calculation) !==
       release.manifest.compatibility.calculation,
-    castingTables: isObject(casting)
-      ? reviewedCastingTablesSchema.parse(casting.definitions)
-      : undefined,
+    castingTables,
   };
 }
 
@@ -577,6 +579,7 @@ async function readImpactDefinitions(
       candidate: Doc<'catalogEntry'>;
     } | null>
   >();
+  let selection: ReturnType<typeof readSelectedCatalogBoundary> | undefined;
   const readBodies = (id: string) => {
     const known = bodies.get(id);
     if (known) return known;
@@ -596,7 +599,12 @@ async function readImpactDefinitions(
           'Catalog dependency does not belong to this Character',
         );
       const candidate = await candidateDefinition(ctx, release, active, budget);
-      const selected = await projectSelectedCatalogDefinition(ctx, active);
+      selection ??= readSelectedCatalogBoundary(ctx);
+      const selected = await projectSelectedCatalogDefinition(
+        ctx,
+        active,
+        await selection,
+      );
       recordCandidateRead(budget, selected);
       recordCandidateRead(budget, candidate);
       return { active, selected, candidate };
@@ -1277,10 +1285,11 @@ function isSpellPayload(payload: unknown) {
 async function discoverDefinition(
   ctx: MutationCtx,
   run: Doc<'catalogImpactRun'>,
-  release: Doc<'catalogRelease'>,
+  ranges: ReleaseRanges,
   base: Doc<'catalogRelease'> | null,
   row: Doc<'catalogReleaseRow'>,
 ) {
+  const { release } = ranges;
   const existing = await ctx.db
     .query('catalogImpactChange')
     .withIndex('by_runId_and_key', (q) =>
@@ -1288,31 +1297,16 @@ async function discoverDefinition(
     )
     .unique();
   if (existing) return 0;
-  const next = await releaseRow(ctx, release._id, 'definition', row.key);
-  const old = base
-    ? await releaseRow(ctx, base._id, 'definition', row.key)
-    : null;
+  const next = await ranges.definitionRow(row.key);
+  const old =
+    row.releaseId === base?._id
+      ? row
+      : base
+        ? await releaseRow(ctx, base._id, 'definition', row.key)
+        : null;
   let hasChanged =
     (await releaseFingerprint(next?.payload ?? null)) !==
     (await releaseFingerprint(old?.payload ?? null));
-  if (!base && next) {
-    const active = await findStableDefinition(
-      ctx,
-      row.key,
-      isSpellPayload(next.payload),
-    );
-    if (active) {
-      try {
-        hasChanged =
-          (await releaseFingerprint(active)) !==
-          (await releaseFingerprint(
-            await candidateDefinition(ctx, release, active),
-          ));
-      } catch {
-        hasChanged = true;
-      }
-    }
-  }
   let missingIdentityCount = 0;
   if (run.discoveryStage === 'next' && next) {
     const stable = await findStableDefinition(
@@ -1321,7 +1315,13 @@ async function discoverDefinition(
       isSpellPayload(next.payload),
     );
     if (!stable) missingIdentityCount++;
-    else await candidateDefinition(ctx, release, stable);
+    else {
+      const candidate = await rangedCandidateDefinition(ranges, stable);
+      if (!base)
+        hasChanged =
+          (await releaseFingerprint(stable)) !==
+          (await releaseFingerprint(candidate));
+    }
   }
   const retirement = !next
     ? await readRetiredDefinition(ctx, release._id, row.key)
@@ -1410,13 +1410,14 @@ async function discoverDefinitions(
       q.eq('releaseId', selected._id).eq('kind', 'definition'),
     )
     .paginate(boundedPage(definitionBatchRows, run.cursor, maxBatchReadBytes));
+  const ranges = releaseDefinitionPage(ctx, release, page.page);
   let missingIdentityCount = run.missingIdentityCount ?? 0;
   for (const row of page.page) {
     try {
       missingIdentityCount += await discoverDefinition(
         ctx,
         run,
-        release,
+        ranges,
         base,
         row,
       );
@@ -1461,6 +1462,7 @@ async function discoverIdentities(
       q.eq('releaseId', release._id).eq('kind', 'definition'),
     )
     .paginate(boundedPage(definitionBatchRows, run.cursor, maxBatchReadBytes));
+  const ranges = releaseDefinitionPage(ctx, release, page.page);
   let missingIdentityCount = run.missingIdentityCount ?? 0;
   for (const row of page.page) {
     try {
@@ -1470,7 +1472,7 @@ async function discoverIdentities(
         isSpellPayload(row.payload),
       );
       if (!stable) missingIdentityCount++;
-      else await candidateDefinition(ctx, release, stable);
+      else await rangedCandidateDefinition(ranges, stable);
     } catch (error) {
       // A retry repeats this page, so its partial count isn't kept.
       await ctx.db.patch('catalogImpactRun', run._id, {

@@ -320,57 +320,99 @@ test('[setup.authority] outsiders cannot initialize; ordinary campaign members c
   ).resolves.toMatchObject({ campaignId });
 });
 
-test('[setup.confirmation] an ordinary player initializes, edits and confirms a first-use mid-campaign week once', async () => {
-  vi.useFakeTimers();
-  const { t, gm, campaignId } = await setup();
-  const member = t.withIdentity({
-    tokenIdentifier: `https://${deploymentFixture.clerkHost}|user_player`,
-  });
-  const input = newMilitiaSetup('Loyalty');
-  input.state.week = 12;
-  input.state.context.startDay = 77;
-  const key = await member.mutation(api.canonicalSetup.initialize, {
-    campaignId,
-    initializationId: 'mid-first-use',
-    setup: input,
-  });
-  await member.mutation(api.canonicalDraftPersistence.edit, {
-    campaignId,
-    militiaId: key.militiaId,
-    operation: {
-      draftId: key.draftId,
-      operationId: 'no-event',
-      baseRevision: 0,
-      edit: {
-        kind: 'event_chance',
-        roll: {
-          diceTotal: 100,
-          diceCount: 1,
-          sides: 100,
-          provenance: { kind: 'table' },
-          modifiers: [],
+test.each([
+  { tag: '[setup.confirmation]', legacy: false },
+  { tag: '[setup.confirmation-without-summary]', legacy: true },
+])(
+  '$tag an ordinary player initializes, edits and confirms a first-use mid-campaign week once',
+  async ({ legacy }) => {
+    vi.useFakeTimers();
+    const { t, gm, campaignId } = await setup();
+    const member = t.withIdentity({
+      tokenIdentifier: `https://${deploymentFixture.clerkHost}|user_player`,
+    });
+    const input = newMilitiaSetup('Loyalty');
+    input.notes = 'Town watch';
+    input.state.week = 12;
+    input.state.context.startDay = 77;
+    const key = await member.mutation(api.canonicalSetup.initialize, {
+      campaignId,
+      initializationId: 'mid-first-use',
+      setup: input,
+    });
+    if (legacy)
+      await t.run(async (ctx) => {
+        const summary = await ctx.db.query('canonicalWeekSummary').unique();
+        if (!summary) throw new Error('Missing week summary');
+        await ctx.db.delete('canonicalWeekSummary', summary._id);
+      });
+    const navigation = () =>
+      member.query(api.campaign.listNavigationContexts, {
+        organizationId: 'org_members',
+      });
+    expect(await navigation()).toContainEqual({
+      campaignId,
+      hasMilitia: true,
+      week: 12,
+    });
+    expect(
+      await member.query(api.canonicalDraftPersistence.workspace, {
+        campaignId,
+      }),
+    ).toMatchObject({ week: 12, setupNotes: 'Town watch', key });
+    await member.mutation(api.canonicalDraftPersistence.edit, {
+      campaignId,
+      militiaId: key.militiaId,
+      operation: {
+        draftId: key.draftId,
+        operationId: 'no-event',
+        baseRevision: 0,
+        edit: {
+          kind: 'event_chance',
+          roll: {
+            diceTotal: 100,
+            diceCount: 1,
+            sides: 100,
+            provenance: { kind: 'table' },
+            modifiers: [],
+          },
         },
       },
-    },
-  });
-  const preview = await gm.query(api.canonicalDraftPersistence.preview, key);
-  expect(preview.status).toBe('ready');
-  const receipt = await member.mutation(api.canonicalDraftPersistence.confirm, {
-    ...key,
-    operation: { operationId: 'confirm', reviewed: preview.reviewed },
-  });
-  expect(receipt.successor).toMatchObject({
-    week: 13,
-    revision: 0,
-    context: { firstMilitiaWeek: false, startDay: 84 },
-  });
-  const source = await member.query(api.canonicalDraftPersistence.workspace, {
-    campaignId,
-  });
-  expect(source?.snapshot.treasuryCopper).toBe(1000);
-  expect(source?.key.draftId).toBe(receipt.successor.draftId);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-});
+    });
+    const preview = await gm.query(api.canonicalDraftPersistence.preview, key);
+    expect(preview.status).toBe('ready');
+    const receipt = await member.mutation(
+      api.canonicalDraftPersistence.confirm,
+      {
+        ...key,
+        operation: { operationId: 'confirm', reviewed: preview.reviewed },
+      },
+    );
+    expect(receipt.successor).toMatchObject({
+      week: 13,
+      revision: 0,
+      context: { firstMilitiaWeek: false, startDay: 84 },
+    });
+    const source = await member.query(api.canonicalDraftPersistence.workspace, {
+      campaignId,
+    });
+    expect(source?.snapshot.treasuryCopper).toBe(1000);
+    expect(source?.key.draftId).toBe(receipt.successor.draftId);
+    expect(source?.setupNotes).toBe('Town watch');
+    expect(await navigation()).toContainEqual({
+      campaignId,
+      hasMilitia: true,
+      week: 13,
+    });
+    expect(
+      await t.run((ctx) => ctx.db.query('canonicalWeekSummary').unique()),
+    ).toMatchObject({
+      setupNotes: 'Town watch',
+      open: { week: 13, draftId: receipt.successor.draftId },
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  },
+);
 
 test('[setup.references] foreign character references fail atomically and never allocate a draft', async () => {
   const { gm, campaignId } = await setup();

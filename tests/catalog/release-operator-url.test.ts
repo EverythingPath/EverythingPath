@@ -3,7 +3,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildCatalogRelease } from '../../scripts/catalog/release-batches';
+import { runCatalogReleaseCommand } from '../../scripts/catalog/release-command';
 import { runCatalogReleaseOperator } from '../../scripts/catalog/release-operator';
+import {
+  MAX_RELEASE_BATCH_ROWS,
+  releaseFingerprint,
+  validateCatalogReleaseArtifact,
+  type ReleaseRow,
+} from '../../src/lib/catalog/release-schema';
 
 // The operator names its target explicitly and the URL must be that
 // deployment's: https://<name>(.<region>)?.convex.cloud, nothing else (#753,
@@ -187,3 +195,199 @@ it.each(targetKinds)(
     expect(requested).toEqual([]);
   },
 );
+
+it('indexes a prepared release and packs each window under the requested write epoch without selecting it', async () => {
+  const args = [
+    'optimize',
+    '--number',
+    '19',
+    '--write-epoch',
+    '4',
+    '--target-kind',
+  ];
+  await expect(
+    runCatalogReleaseOperator({ args: [...args, 'production'] }),
+  ).rejects.toThrow('requires --production');
+  expect(requested).toEqual([]);
+  const name = 'quiet-otter-123';
+  await writeFile(keyFile, `dev:${name}|synthetic-admin-key`);
+  const parts = [
+    { kind: 'feat', after: null, through: 20 },
+    { kind: 'feat', after: 20, through: 35 },
+    { kind: 'class', after: null, through: 19 },
+  ];
+  const responses = [true, parts, 'packed', 'existing', 'skipped'];
+  const calls: unknown[] = [];
+  vi.stubGlobal('fetch', (_url: string, options: RequestInit) => {
+    if (typeof options.body !== 'string') throw new Error('Expected JSON');
+    calls.push(JSON.parse(options.body));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({ status: 'success', value: responses.shift() }),
+      ),
+    );
+  });
+  const result = await runCatalogReleaseOperator({
+    args: [
+      ...args,
+      'development',
+      '--deployment-name',
+      name,
+      '--deployment-url',
+      `https://${name}.convex.cloud`,
+      '--admin-key-file',
+      keyFile,
+    ],
+  });
+  expect(result).toEqual({
+    releaseNumber: 19,
+    indexed: true,
+    packed: 1,
+    existing: 1,
+    skipped: 1,
+  });
+  const target = { releaseNumber: 19, writeEpoch: 4 };
+  expect(calls).toMatchObject([
+    { path: 'catalogRelease:indexCastingTables', args: target },
+    { path: 'catalogChoices:packPlan', args: {} },
+    ...parts.map((part) => ({
+      path: 'catalogChoices:packReleasePart',
+      args: { ...target, part },
+    })),
+  ]);
+});
+
+function evidenceArtifact(count: number) {
+  return buildCatalogRelease({
+    releaseNumber: 19,
+    compatibility: { schema: 'schema', calculation: 'calculation' },
+    inputs: {
+      upstream: [],
+      remaps: [],
+      curation: [],
+      localData: [],
+      parsers: [],
+      sanitizers: [],
+      ruleResources: [],
+      legal: [],
+      attribution: [],
+    },
+    rows: Array.from(
+      { length: count },
+      (_, index): ReleaseRow => ({
+        kind: 'report',
+        key: `curation:unused:${index}`,
+        payload: { review: 'private' },
+      }),
+    ),
+  });
+}
+
+it('rejects misordered evidence before contacting a deployment or binding a release number', async () => {
+  const { manifest, batches } = await evidenceArtifact(
+    MAX_RELEASE_BATCH_ROWS + 1,
+  );
+  // Reverse entire batches and renew both commitments so only their order is wrong.
+  const { artifactFingerprint: _original, ...body } = manifest;
+  body.batches.reverse();
+  body.outputFingerprint = await releaseFingerprint(body.batches);
+  const artifact = await validateCatalogReleaseArtifact({
+    manifest: { ...body, artifactFingerprint: await releaseFingerprint(body) },
+    batches: batches.reverse(),
+  });
+  const path = join(directory, 'release.json');
+  await writeFile(path, JSON.stringify(artifact));
+  await expect(
+    runCatalogReleaseOperator({
+      args: [
+        'prepare',
+        '--artifact',
+        path,
+        '--target-kind',
+        'local',
+        '--deployment-name',
+        'ep-e2e-11111111-1111-1111-1111-111111111111',
+        '--deployment-url',
+        'http://127.0.0.1:3210',
+        '--admin-key-file',
+        keyFile,
+      ],
+    }),
+  ).rejects.toThrow('out-of-order Catalog Release evidence');
+  expect(requested).toEqual([]);
+
+  const begin = vi.fn(async (): Promise<never> => {
+    throw new Error('Unexpected request');
+  });
+  await expect(
+    runCatalogReleaseCommand({
+      command: { kind: 'prepare', artifact },
+      adapter: { begin, writeBatch: begin, finalize: begin, inspect: begin },
+    }),
+  ).rejects.toThrow('out-of-order Catalog Release evidence');
+  expect(begin).not.toHaveBeenCalled();
+});
+
+it('checks the entire private archive before compacting evidence from a named release', async () => {
+  const artifact = await evidenceArtifact(1);
+  const path = join(directory, 'release.json');
+  const name = 'quiet-otter-123';
+  await writeFile(keyFile, `prod:${name}|synthetic-admin-key`);
+  const args = [
+    'compact-evidence',
+    '--artifact',
+    path,
+    '--number',
+    '19',
+    '--target-kind',
+    'production',
+    '--deployment-name',
+    name,
+    '--deployment-url',
+    `https://${name}.convex.cloud`,
+    '--admin-key-file',
+    keyFile,
+    '--write-epoch',
+    '4',
+  ];
+  await expect(runCatalogReleaseOperator({ args })).rejects.toThrow(
+    'requires --production',
+  );
+  args.push('--production');
+  await writeFile(path, JSON.stringify({ ...artifact, batches: [] }));
+  await expect(runCatalogReleaseOperator({ args })).rejects.toThrow(
+    'batch inventory mismatch',
+  );
+  expect(requested).toEqual([]);
+  await writeFile(path, JSON.stringify(artifact));
+  const calls: unknown[] = [];
+  vi.stubGlobal('fetch', (_url: string, options: RequestInit) => {
+    if (typeof options.body !== 'string') throw new Error('Expected JSON');
+    calls.push(JSON.parse(options.body));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          status: 'success',
+          value: { removed: 1, reduced: 0 },
+        }),
+      ),
+    );
+  });
+  expect(await runCatalogReleaseOperator({ args })).toEqual({
+    releaseNumber: 19,
+    removed: 1,
+    reduced: 0,
+  });
+  expect(calls).toMatchObject([
+    {
+      path: 'catalogRelease:compactEvidence',
+      args: {
+        releaseNumber: 19,
+        artifactFingerprint: artifact.manifest.artifactFingerprint,
+        batchIndex: 0,
+        rows: artifact.batches[0],
+        writeEpoch: 4,
+      },
+    },
+  ]);
+});

@@ -4,14 +4,21 @@ import type { ReadCtx } from '../types';
 import { readCompatibleActiveRelease } from './catalogReleaseCompatibility';
 import {
   candidateDefinition,
+  releaseRow,
   readRetiredDefinition,
   retirementKeyPrefix,
   retirementKeyEnd,
   rangedCandidateDefinition,
 } from './catalogCandidateDefinition';
 import type { ReleaseRanges } from './catalogReleaseRanges';
-import { reviewedCastingTablesSchema } from '../../src/lib/character-sheet-casting-tables';
-import { isObject } from '../../src/lib/catalog/release-schema';
+import {
+  defaultCastingTables,
+  reviewedCastingTablesSchema,
+} from '../../src/lib/character-sheet-casting-tables';
+import {
+  isObject,
+  releaseFingerprint,
+} from '../../src/lib/catalog/release-schema';
 import {
   isRetiredTargetGrant,
   type ResolvedSheetEntry,
@@ -191,6 +198,12 @@ export async function projectSelectedCatalogChoices(
   );
 }
 
+// The bundle is fixed for this module's lifetime, even across linked sheets.
+let bundledFingerprint: Promise<string> | undefined;
+export function bundledCastingTablesFingerprint() {
+  return (bundledFingerprint ??= releaseFingerprint(defaultCastingTables));
+}
+
 export async function readSelectedCatalogResources(
   ctx: ReadCtx,
   readBudget?: { accountRead(value: unknown): void },
@@ -198,16 +211,17 @@ export async function readSelectedCatalogResources(
 ) {
   const { release } =
     boundary ?? (await readSelectedCatalogBoundary(ctx, readBudget));
+  // The release is immutable, but a deploy can change the bundled tables
+  // while a previous calculation is still selected. Compare content, never
+  // the release number or a flag set by the build that prepared it.
+  if (
+    release?.castingTablesFingerprint &&
+    release.castingTablesFingerprint ===
+      (await bundledCastingTablesFingerprint())
+  )
+    return { castingTables: defaultCastingTables };
   const row = release
-    ? await ctx.db
-        .query('catalogReleaseRow')
-        .withIndex('by_releaseId_and_kind_and_key', (q) =>
-          q
-            .eq('releaseId', release._id)
-            .eq('kind', 'resource')
-            .eq('key', 'builtin:casting-tables'),
-        )
-        .unique()
+    ? await releaseRow(ctx, release._id, 'resource', 'builtin:casting-tables')
     : null;
   readBudget?.accountRead(row);
   const payload: unknown = row?.payload;
@@ -224,13 +238,29 @@ export async function readSelectedCharacterFacts(
   characterId: Id<'character'>,
   boundary?: Awaited<ReturnType<typeof readSelectedCatalogBoundary>>,
 ) {
-  const { control } = boundary ?? (await readSelectedCatalogBoundary(ctx));
+  const selection = await readCharacterFactSelection(
+    ctx,
+    characterId,
+    boundary ?? (await readSelectedCatalogBoundary(ctx)),
+  );
+  return selection.selected;
+}
+
+/** A writer needs both the effective facts and the live row it will replace. */
+export async function readCharacterFactSelection(
+  ctx: ReadCtx,
+  characterId: Id<'character'>,
+  { control }: Pick<SelectedBoundary, 'control'>,
+) {
   const live = await ctx.db
     .query('catalogCharacterFacts')
     .withIndex('by_characterId', (q) => q.eq('characterId', characterId))
     .unique();
   if (live?.releaseNumber === (control?.releaseNumber ?? null))
-    return { facts: live.facts, generation: live.generation };
+    return {
+      live,
+      selected: { facts: live.facts, generation: live.generation },
+    };
   const impactRunId = control?.impactRunId;
   const work = impactRunId
     ? await ctx.db
@@ -241,13 +271,19 @@ export async function readSelectedCharacterFacts(
         .unique()
     : null;
   if ((work?.state === 'ready' || work?.state === 'unaffected') && work.facts)
-    return { facts: work.facts, generation: work.factGeneration ?? 0 };
+    return {
+      live,
+      selected: { facts: work.facts, generation: work.factGeneration ?? 0 },
+    };
   if (live && (!work || work.state === 'unaffected'))
     return {
-      facts: live.facts,
-      generation: work?.factGeneration ?? live.generation,
+      live,
+      selected: {
+        facts: live.facts,
+        generation: work?.factGeneration ?? live.generation,
+      },
     };
-  return null;
+  return { live, selected: null };
 }
 
 type ReadBudget = {

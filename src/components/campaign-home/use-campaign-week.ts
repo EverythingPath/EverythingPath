@@ -24,10 +24,18 @@ export function campaignWeek(
 }
 
 /** "Week N" or "Not set up" for one authorized campaign row. */
-export function useCampaignWeek(campaignId: Id<'campaign'>): CampaignWeek {
-  return campaignWeek(
-    useQuery(
-      convexQuery(api.canonicalDraftPersistence.workspace, { campaignId }),
-    ),
+export function useCampaignWeek(
+  campaignId: Id<'campaign'>,
+  organizationId: string,
+): CampaignWeek {
+  const contexts = useQuery(
+    convexQuery(api.campaign.listNavigationContexts, { organizationId }),
   );
+  const context = contexts.data?.find((row) => row.campaignId === campaignId);
+  if (contexts.data && !context) return { kind: 'failed' };
+  return campaignWeek({
+    error: contexts.error,
+    data:
+      context && (context.week === undefined ? null : { week: context.week }),
+  });
 }

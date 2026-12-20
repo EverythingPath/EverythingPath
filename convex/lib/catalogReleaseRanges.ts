@@ -113,6 +113,32 @@ export async function readRetirementRangeRows(
   };
 }
 
+/** Discovery holds only one page. Other keys still need an indexed lookup. */
+export function releaseDefinitionPage(
+  ctx: ReadCtx,
+  release: Doc<'catalogRelease'>,
+  page: readonly Doc<'catalogReleaseRow'>[],
+) {
+  return createReleaseRanges({
+    ctx,
+    release,
+    globals: [],
+    rangeRows: {
+      releaseId: release._id,
+      definitions: {
+        // The second pass pages the base. Its bodies never serve the candidate.
+        rows: new Map(
+          page
+            .filter((row) => row.releaseId === release._id)
+            .map((row) => [row.key, row]),
+        ),
+        isComplete: false,
+      },
+      retirements: { rows: new Map(), isComplete: false },
+    },
+  });
+}
+
 /**
  * The reader over a release's ranged rows and the global definitions (scope
  * `global`) a read holds. A row the range was cut before, or a global

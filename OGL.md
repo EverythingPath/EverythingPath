@@ -5263,6 +5263,16 @@ Pathfinder Roleplaying Game Bestiary 5. © 2015, Paizo Inc.; AUthors: Dennis Bak
 Pathfinder Campaign Setting: Technology Guide. © 2014, Paizo Inc.; Authors: James Jacobs and Russ Taylor.
 ```
 
+### Pathfinder Player Companion: Disciple's Doctrine
+
+```
+Open Game License v 1.0a © 2000, Wizards of the Coast, Inc.
+System Reference Document © 2000, Wizards of the Coast, Inc.; Authors: Jonathan Tweet, Monte Cook, and Skip Williams, based on material by E. Gary Gygax and Dave Arneson.
+Demon Lord, Pazuzu from the Tome of Horrors Complete © 2011, Necromancer Games, Inc., published and distributed by Frog God Games; Author: Scott Greene, based on material by Gary Gygax.
+Genie, Marid from the Tome of Horrors Complete © 2011, Necromancer Games, Inc., published and distributed by Frog God Games; Author: Scott Greene, based on original material by Gary Gygax.
+Pathfinder Player Companion: Disciple’s Doctrine © 2018, Paizo Inc.; Authors: Saif Ansari, Mara Lynn Butler, Jeffrey Hersh, Andrew Hoskins, Lyz Liddell, Luis Loza, and Linda Zayas-Palmer.
+```
+
 ### Keepnet
 
 ```

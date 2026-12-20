@@ -4,6 +4,7 @@ import {
   projectCampaignCopies,
   type CatalogLoadReference,
 } from './catalogCopies';
+import { readSelectedCatalogBoundary } from './catalogReleaseBoundary';
 import { markCatalogImpactDirty } from './catalogReleaseImpact';
 import {
   listSheetReferences,
@@ -56,6 +57,7 @@ import {
 import {
   updateCanonicalCharacter,
   updateCanonicalCharacterFacts,
+  tryEditCharacterText,
 } from './canonicalCharacters';
 import {
   cleanupCharacterSpellIndex,
@@ -334,6 +336,79 @@ function stampReleaseReferences(
 }
 
 type CharacterAccess = Awaited<ReturnType<typeof requireCharacterAccess>>;
+async function checkSheetAvailability(
+  ctx: ReadCtx,
+  { character, campaign }: Pick<CharacterAccess, 'character' | 'campaign'>,
+  isWritable: boolean,
+) {
+  const isAvailable = await isCharacterSheetAvailable(
+    ctx,
+    characterSheetSubject(character, campaign),
+  );
+  if (isWritable && !isAvailable)
+    throw new ConvexError(
+      campaign
+        ? campaignSheetsUnavailable
+        : "Editing isn't available for this character sheet yet.",
+    );
+  return isAvailable;
+}
+
+async function requireWritableRecord(
+  ctx: MutationCtx,
+  access: CharacterAccess,
+) {
+  await checkSheetAvailability(ctx, access, true);
+  const { character } = access;
+  if (!character.sheetMode) throw new ConvexError('Character has no sheet');
+}
+
+/** Name and description are absent from both rules inputs and militia facts. */
+export async function editSheetText(
+  ctx: MutationCtx,
+  access: CharacterAccess,
+  {
+    name,
+    description,
+    operationId,
+  }: { name: string; description: string; operationId: string },
+) {
+  await requireWritableRecord(ctx, access);
+  const { character, user } = access;
+  return tryEditCharacterText(ctx, character, {
+    name,
+    description,
+    revision: sheetRevisionFields(character, user.tokenIdentifier, operationId),
+  });
+}
+
+/** Daily counters are independent of calculations and live on the base entry. */
+export async function loadWritablePlayBase(
+  ctx: MutationCtx,
+  args: CharacterScope,
+) {
+  const access = await requireCharacterAccess(ctx, args);
+  await requireWritableRecord(ctx, access);
+  await readSelectedCatalogBoundary(ctx);
+  const { character } = access;
+  const base = await ctx.db
+    .query('characterSheetEntry')
+    .withIndex('by_characterId_and_kind_and_active', (q) =>
+      q.eq('characterId', character._id).eq('kind', 'base'),
+    )
+    .unique();
+  if (base?.kind !== 'base')
+    throw new ConvexError('Base scores are unavailable');
+  const scores = await ctx.db.get('catalogEntry', base.catalogEntryId);
+  if (
+    scores?.characterId !== character._id ||
+    scores.scope !== 'character' ||
+    scores.detail.kind !== 'base'
+  )
+    throw new ConvexError('Base scores do not belong to this Character');
+  return base;
+}
+
 export async function loadCharacterSheetFromAccess(
   ctx: ReadCtx,
   {
@@ -359,16 +434,11 @@ export async function loadCharacterSheetFromAccess(
     readBudget?: ReturnType<typeof createReadBudget>;
   } = {},
 ) {
-  const isAvailable = await isCharacterSheetAvailable(
+  const isAvailable = await checkSheetAvailability(
     ctx,
-    characterSheetSubject(character, campaign),
+    { character, campaign },
+    isWritable,
   );
-  if (isWritable && !isAvailable)
-    throw new ConvexError(
-      campaign
-        ? campaignSheetsUnavailable
-        : "Editing isn't available for this character sheet yet.",
-    );
   if (!character.sheetMode) return null;
   // An index probe can read an unrelated document. Only use it to skip
   // empty ranges on ordinary reads. Writes, backfills and callers supplying
@@ -624,12 +694,11 @@ export async function pruneWarningAcceptancesAndRecordChange(
     (accepted) => !removedAcceptanceIds.has(accepted._id),
   );
   const permanentCalculated = permanent;
-  await recordChangeAndFacts(ctx, {
-    sheet,
-    operationId,
-    changedSince,
-    prepared: { permanentCalculated },
-  });
+  await recordChangeAndFacts(
+    ctx,
+    { sheet, operationId, changedSince },
+    { permanentCalculated, control },
+  );
   const previous = sheet.calculated;
   sheet.calculated = calculated;
   sheet.permanentCalculated = permanentCalculated;
@@ -658,30 +727,35 @@ type RecordedChange = {
   changedSince?: number;
 };
 
-/**
- * Records the change and updates the Character's facts; with
- * `changedSince`, only the facts that differ, the change being recorded at
- * the end if anything was written (`recordChangeIfWritten`).
- */
 async function recordChangeAndFacts(
   ctx: MutationCtx,
+  { sheet, operationId, changedSince }: RecordedChange,
   {
-    sheet,
-    operationId,
-    changedSince,
-    prepared,
-  }: RecordedChange & {
-    prepared: Parameters<typeof updateCanonicalCharacterFacts>[2];
+    permanentCalculated,
+    control,
+  }: {
+    permanentCalculated: LoadedCharacterSheet['permanentCalculated'];
+    control: Doc<'catalogReleaseControl'> | null;
   },
 ) {
-  if (changedSince === undefined) {
-    await recordSheetChange(ctx, sheet, operationId);
-    await updateCanonicalCharacter(ctx, sheet.character._id, prepared);
+  const preparedSheet = { permanentCalculated };
+  const selection = { control };
+  if (changedSince !== undefined) {
+    // A deferred campaign edit may follow an earlier refresh in this transaction.
+    const character = await ctx.db.get('character', sheet.character._id);
+    if (!character) throw new ConvexError(characterNotFound);
+    await updateCanonicalCharacterFacts(ctx, character, {
+      preparedSheet,
+      selection,
+    });
     return;
   }
-  const character = await ctx.db.get('character', sheet.character._id);
-  if (!character) throw new ConvexError(characterNotFound);
-  await updateCanonicalCharacterFacts(ctx, character, prepared);
+  await markCatalogImpactDirty(ctx, sheet.character._id, selection);
+  await updateCanonicalCharacterFacts(ctx, sheet.character, {
+    preparedSheet,
+    selection,
+    revision: sheetRevisionFields(sheet.character, sheet.actor, operationId),
+  });
 }
 
 /**
@@ -705,21 +779,25 @@ async function recordChangeIfWritten(
     changedSince
   )
     return;
-  await recordSheetChange(ctx, sheet, operationId);
+  await ctx.db.patch(
+    'character',
+    sheet.character._id,
+    sheetRevisionFields(sheet.character, sheet.actor, operationId),
+  );
   for (const characterId of [sheet.character._id, ...companionIds])
     await markCatalogImpactDirty(ctx, characterId);
 }
 
-async function recordSheetChange(
-  ctx: MutationCtx,
-  sheet: LoadedCharacterSheet,
+function sheetRevisionFields(
+  character: Doc<'character'>,
+  actor: string,
   operationId: string,
 ) {
-  await ctx.db.patch('character', sheet.character._id, {
-    sheetRevision: (sheet.character.sheetRevision ?? 0) + 1,
+  return {
+    sheetRevision: (character.sheetRevision ?? 0) + 1,
     sheetLastOperationId: operationId,
-    sheetUpdatedBy: sheet.actor,
-  });
+    sheetUpdatedBy: actor,
+  };
 }
 
 export async function updateCharacterArchive(

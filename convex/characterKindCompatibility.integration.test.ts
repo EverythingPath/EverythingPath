@@ -5,6 +5,10 @@ import type { Infer } from 'convex/values';
 import { api } from './_generated/api';
 import schema, { type characterKindValidator } from './schema';
 import type { Id } from './_generated/dataModel';
+import {
+  materializeMilitiaState,
+  saveMilitiaSnapshot,
+} from './lib/militiaCharacterStorage';
 import { seedAcceptedCampaign } from './lib/acceptedCampaignFixture';
 import type { CharacterKind } from '../src/lib/character-kind';
 import { acceptedCampaignSetup } from '../tests/rules/accepted-campaign';
@@ -76,13 +80,14 @@ async function seedRoster(
     { characterId: absent, kind: kinds.absent, hitDice: 3 },
   ];
   await t.run(async (ctx) => {
-    const state = (await ctx.db
+    const stored = (await ctx.db
       .query('canonicalMilitiaState')
       .withIndex('by_militiaId', (q) => q.eq('militiaId', scope.militiaId))
       .unique())!;
     // Creating each record already added its facts to the source.
+    const state = await materializeMilitiaState(ctx, stored);
     const { roster } = state.snapshot;
-    await ctx.db.patch('canonicalMilitiaState', state._id, {
+    await saveMilitiaSnapshot(ctx, state, {
       revision: state.revision + 1,
       snapshot: {
         ...state.snapshot,

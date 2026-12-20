@@ -1,4 +1,4 @@
-import { readSelectedCanonicalMilitiaState } from './lib/selectedCanonicalMilitiaState';
+import { rosterCharacterIds } from './lib/militiaCharacterStorage';
 import { ConvexError, v, type Infer } from 'convex/values';
 import {
   paginationOptsValidator,
@@ -7,7 +7,10 @@ import {
 import type { Doc } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { sheetCharacterMutation as mutation } from './lib/campaignRuntime';
-import { updateCanonicalCharacter } from './lib/canonicalCharacters';
+import {
+  updateCanonicalCharacter,
+  tryEditCharacterText,
+} from './lib/canonicalCharacters';
 import schema, {
   campaignValidator,
   catalogImpactFactsValidator,
@@ -242,8 +245,16 @@ export const listOwned = query({
   },
 });
 
+// Older callers expect details for every sheet.
+const levelDetails = v.optional(
+  v.union(v.literal('none'), v.literal('militiaOnly')),
+);
 export const listCampaignCharacters = query({
-  args: { campaignId: v.id('campaign'), organizationId: v.string() },
+  args: {
+    campaignId: v.id('campaign'),
+    organizationId: v.string(),
+    levelDetails,
+  },
   returns: v.array(
     v.object({
       character: militiaCharacterValidator,
@@ -256,27 +267,16 @@ export const listCampaignCharacters = query({
     }),
   ),
   async handler(ctx, args) {
-    const characters = await listAccessibleCharacters(ctx, {
+    const { characters, source } = await listAccessibleCharacters(ctx, {
       ...args,
       includeInactive: true,
     });
     if (characters.length === 0) return [];
+    const roster = await rosterCharacterIds(ctx, source);
     const owners = await readCampaignCharacterOwners(
       ctx,
       characters,
       args.organizationId,
-    );
-    const militia = await ctx.db
-      .query('militia')
-      .withIndex('by_campaign', (q) => q.eq('campaignId', args.campaignId))
-      .unique();
-    const source = militia
-      ? await readSelectedCanonicalMilitiaState(ctx, militia._id)
-      : null;
-    const roster = new Set(
-      source?.campaignId === args.campaignId
-        ? source.snapshot.roster.people.map((person) => person.characterId)
-        : [],
     );
     return characters.map((character) => {
       const owner = character.ownerId ? owners.get(character.ownerId) : null;
@@ -296,6 +296,7 @@ export const listByCampaign = query({
     campaignId: v.optional(v.id('campaign')),
     organizationId: v.optional(campaignValidator.fields.organizationId),
     includeInactive: v.optional(v.boolean()),
+    levelDetails,
   },
   returns: v.array(
     militiaCharacterValidator.extend({
@@ -303,7 +304,7 @@ export const listByCampaign = query({
     }),
   ),
   async handler(ctx, args) {
-    const characters = await listAccessibleCharacters(ctx, args);
+    const { characters } = await listAccessibleCharacters(ctx, args);
     const owners = await readCharacterOwners(ctx, characters);
     return characters.map((character) => ({
       ...character,
@@ -422,6 +423,19 @@ export const updateCharacter = mutation({
       characterId: args.characterId,
       organizationId: args.organizationId,
     });
+
+    if (
+      character.sheetMode &&
+      ctx.characterAuthority === 'sheet' &&
+      Object.keys(args.patch).every(
+        (key) => key === 'name' || key === 'description',
+      ) &&
+      (await tryEditCharacterText(ctx, character, {
+        name: args.patch.name ?? character.name,
+        description: args.patch.description ?? character.description,
+      }))
+    )
+      return null;
 
     // A submitted kind is stored as PC or NPC; an unrelated edit leaves the
     // stored kind alone. Either way the roster mirror follows in this write.

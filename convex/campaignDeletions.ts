@@ -407,6 +407,8 @@ const purgeStages = [
   { table: 'canonicalMilitiaState', index: 'by_militiaId' },
   { table: 'catalogEntry', index: 'by_campaignId_and_scope' },
   { table: 'campaignSpellMembership', index: 'by_campaignId' },
+  { table: 'canonicalMilitiaCharacter', index: 'by_militiaId' },
+  { table: 'canonicalWeekSummary', index: 'by_militiaId' },
   { table: 'militia', index: 'by_campaign' },
 ] as const;
 

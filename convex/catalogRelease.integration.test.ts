@@ -448,8 +448,7 @@ test('release staging refuses an entry or a retained definition with more rule v
         externalKey: atLimit.key,
         kind: 'definition',
         state: 'retired',
-        lastUsableDefinition: withRuleValues(maxRuleValuesPerEntry + 1)
-          .payload,
+        lastUsableDefinition: withRuleValues(maxRuleValuesPerEntry + 1).payload,
       },
     },
   ]);
@@ -566,7 +565,7 @@ const readRows = async (
     })
   ).page.map(({ key, payload }) => ({ key, payload }));
 
-test('#716 definitions keep their provenance and everythingpath/ keys and remaps through a batch', async () => {
+test('#716 definitions keep their provenance and everythingpath/ keys while validated remaps stay in the artifact', async () => {
   const t = convexTest(schema, modules);
   const foundry = definitionPayload('Future feat');
   const candidate = await stageRows(t, [
@@ -594,9 +593,12 @@ test('#716 definitions keep their provenance and everythingpath/ keys and remaps
       { key: foundry.externalKey, payload: foundry },
     ]),
   );
-  expect(await readRows(t, 'remap')).toEqual([
-    { key: loreWardenRemap.from, payload: loreWardenRemap },
-  ]);
+  expect(await readRows(t, 'remap')).toEqual([]);
+  expect(candidate.batches.flat()).toContainEqual({
+    kind: 'remap',
+    key: loreWardenRemap.from,
+    payload: loreWardenRemap,
+  });
 });
 
 test.each([
@@ -683,7 +685,7 @@ test.each(['outstandingNotices', 'retainedRequiredNotices'])(
   },
 );
 
-test('finalization accepts and stores a holds certificate with a revocation ledger (#411)', async () => {
+test('finalization accepts a holds certificate and leaves the revocation ledger in the artifact (#411)', async () => {
   const t = convexTest(schema, modules);
   const initial = await artifact();
   const ledger = {
@@ -718,7 +720,10 @@ test('finalization accepts and stores a holds certificate with a revocation ledg
       )
       .unique();
   });
-  expect(stored?.payload).toMatchObject(ledger);
+  expect(stored).toBeNull();
+  expect(
+    candidate.batches.flat().find((row) => row.key === 'holds')?.payload,
+  ).toMatchObject(ledger);
 });
 
 function adapter(t: ReturnType<typeof convexTest>) {
@@ -965,13 +970,7 @@ test('real operator commands isolate halfway batch failures and retries from act
       maximumBytesRead: 512000,
     },
   });
-  expect(report.page.map((row) => row.key).sort()).toEqual([
-    'content',
-    'curation',
-    'holds',
-    'resources',
-    'retirement',
-  ]);
+  expect(report.page).toEqual([]);
   expect(
     edited?.catalogEntries.some((row) =>
       row.ruleIdentity.startsWith('candidate:'),

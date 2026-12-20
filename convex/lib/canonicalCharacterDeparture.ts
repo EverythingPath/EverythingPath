@@ -1,3 +1,4 @@
+import { saveMilitiaSnapshot } from './militiaCharacterStorage';
 import { readSelectedCanonicalMilitiaState } from './selectedCanonicalMilitiaState';
 import { draftReviewRequirement } from '../../src/lib/weekly-draft-review';
 import { compareValues } from 'convex/values';
@@ -252,7 +253,7 @@ export async function removeCharacterDepartureAssignments(
   if (compareValues(before, snapshot) === 0) return;
   const storedRevision = source.storedRevision + 1;
   const effectiveRevision = source.revision + 1;
-  await ctx.db.patch('canonicalMilitiaState', source._id, {
+  await saveMilitiaSnapshot(ctx, source, {
     snapshot,
     revision: storedRevision,
   });

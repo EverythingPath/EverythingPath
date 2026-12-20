@@ -100,6 +100,7 @@ export function useCampaignCharacters({
   organizationId,
 }: CampaignScope) {
   const data = useQuery(api.character.listCampaignCharacters, {
+    levelDetails: 'none',
     campaignId,
     organizationId,
   });

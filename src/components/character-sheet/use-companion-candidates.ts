@@ -14,6 +14,7 @@ export function useCompanionCandidates(
     isNeeded && snapshot?.campaign
       ? {
           campaignId: snapshot.campaign.campaignId,
+          levelDetails: 'none',
           organizationId: snapshot.campaign.organizationId,
         }
       : 'skip',

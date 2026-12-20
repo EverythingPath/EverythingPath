@@ -412,6 +412,7 @@ test('campaign list keeps archived Characters, owner and roster information and 
     href: '/characters/hero?from=%2Fcampaigns%2Falpha%2Fcharacters&organizationId=other',
   });
   expect(state.calls).toHaveBeenCalledWith('campaign', {
+    levelDetails: 'none',
     campaignId: 'alpha',
     organizationId: 'other',
   });

@@ -17,9 +17,9 @@ import {
 import { preloadCalledConvexModules } from '../tests/convex-modules';
 import { runCatalogReleaseImpactCommand } from '../scripts/catalog/release-impact-command';
 import castingTables from '../scripts/catalog/reviewed-casting-tables.json';
+import { defaultCastingTables } from '../src/lib/character-sheet-casting-tables';
 import { catalogReleaseLimits } from '../src/lib/catalog/release-limits';
 import { catalogRuntimeCompatibility } from '../src/lib/catalog/runtime-compatibility';
-import { defaultCastingTables } from '../src/lib/character-sheet-casting-tables';
 import type {
   ReleaseJson,
   ReleaseRow,
@@ -313,11 +313,49 @@ describe('the casting tables still count', () => {
   test('a first release of the default casting tables changes no wizard', async () => {
     const fixture = await releaseFixture(modules);
     await makeWizard(fixture);
-    await prepare(fixture.t, [castingRow(defaultCastingTables)]);
+    await prepare(fixture.t, [castingRow(castingTables)]);
     const runId = await discover(fixture.t);
     expect(
       (await evaluate(fixture.t, runId, fixture.scope.characterId)).result,
     ).toEqual({ kind: 'unaffected' });
+  });
+
+  test('a successor that only adds casting table source metadata changes no wizard', async () => {
+    const fixture = await releaseFixture(modules);
+    const { t } = fixture;
+    await makeWizard(fixture);
+    const base = await prepare(t, [castingRow(defaultCastingTables)]);
+    await activate(t, 1);
+    await prepare(t, [castingRow(castingTables)], 2, {
+      releaseNumber: 1,
+      artifactFingerprint: base.manifest.artifactFingerprint,
+    });
+    const runId = await discover(t, 2);
+    expect(
+      (await evaluate(t, runId, fixture.scope.characterId)).result,
+    ).toEqual({ kind: 'unaffected' });
+  });
+
+  test('invalid casting rules stay unindexed and fail discovery', async () => {
+    const { t } = await releaseFixture(modules);
+    await prepare(t, [castingRow({ version: 1, tables: {} })]);
+    const release = await t.run((ctx) =>
+      ctx.db.query('catalogRelease').unique(),
+    );
+    expect(release?.castingTablesFingerprint).toBeUndefined();
+    expect(
+      await t.mutation(internal.catalogRelease.indexCastingTables, {
+        releaseNumber: 1,
+      }),
+    ).toBe(false);
+    const runId = await discover(t);
+    expect(
+      await t.query(internal.catalogReleaseImpact.status, { runId }),
+    ).toMatchObject({
+      discoveryError: expect.stringContaining(
+        'Prepared release resources failed',
+      ),
+    });
   });
 
   test('a successor release without its base’s casting tables fails discovery with the removal refusal', async () => {

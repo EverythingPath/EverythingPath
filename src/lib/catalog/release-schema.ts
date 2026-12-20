@@ -126,6 +126,37 @@ export function releaseRowIdentity(
 ): string {
   return `${row.kind === 'definition' || row.kind === 'resource' ? 'catalog' : row.kind}:${row.key}`;
 }
+export const retirementKeyPrefix = 'retirement:';
+
+/** Only evidence omitted during preparation needs an ordering check in place of a database lookup. */
+export function isArchiveOnlyEvidence(row: Pick<ReleaseRow, 'kind' | 'key'>) {
+  return (
+    row.kind === 'remap' ||
+    (row.kind === 'report' &&
+      row.key !== 'holds' &&
+      row.key !== 'content:scope' &&
+      !row.key.startsWith(retirementKeyPrefix))
+  );
+}
+
+/** Within a batch validateCatalogReleaseRows already checks uniqueness. */
+export function lastEvidenceKeyForBatch(
+  rows: Pick<ReleaseRow, 'kind' | 'key'>[],
+  previous: string,
+) {
+  let last = previous;
+  for (const row of rows) {
+    if (!isArchiveOnlyEvidence(row)) continue;
+    const key = releaseRowIdentity(row);
+    if (key <= previous)
+      throw new ConvexError(
+        'Duplicate or out-of-order Catalog Release evidence across batches',
+      );
+    if (key > last) last = key;
+  }
+  return last;
+}
+
 export function isReleaseRowKind(value: unknown): value is ReleaseRow['kind'] {
   return releaseRowKinds.some((kind) => kind === value);
 }
@@ -285,4 +316,13 @@ export async function validateCatalogReleaseArtifact(
     batches.push(rows);
   }
   return { manifest, batches };
+}
+
+/** Check upload order before begin binds a number. Older archives remain readable for compaction. */
+export async function validateCatalogReleasePreparation(value: unknown) {
+  const artifact = await validateCatalogReleaseArtifact(value);
+  let lastEvidenceKey = '';
+  for (const rows of artifact.batches)
+    lastEvidenceKey = lastEvidenceKeyForBatch(rows, lastEvidenceKey);
+  return artifact;
 }

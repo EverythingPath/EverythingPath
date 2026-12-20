@@ -59,6 +59,7 @@ test('character ledger queries keep organization scope and inactive selection', 
       campaignId,
       organizationId: 'org',
       includeInactive: true,
+      levelDetails: 'none',
     },
   ]);
 });

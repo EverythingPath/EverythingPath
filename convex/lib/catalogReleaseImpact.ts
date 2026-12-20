@@ -1,17 +1,24 @@
 import type { MutationCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 
-async function activeImpactRun(ctx: MutationCtx) {
+type Selection = { control: Doc<'catalogReleaseControl'> | null };
+
+async function activeImpactRun(ctx: MutationCtx, selection?: Selection) {
   const controls = await ctx.db
     .query('catalogImpactControl')
     .withIndex('by_key', (q) => q.eq('key', 'global'))
     .take(2);
   if (controls.length > 1) return;
   const control = controls[0];
+  // A sealed candidate loses its registration, but edits must still dirty it.
+  // Release numbers increase strictly. With a known selection, only a newer
+  // release can be that candidate. An idle edit reads an empty range.
   const latest = !control
     ? await ctx.db
         .query('catalogRelease')
-        .withIndex('by_releaseNumber')
+        .withIndex('by_releaseNumber', (q) =>
+          q.gt('releaseNumber', selection?.control?.releaseNumber ?? 0),
+        )
         .order('desc')
         .first()
     : null;
@@ -31,10 +38,12 @@ async function activeImpactRun(ctx: MutationCtx) {
     (run.lifecycle && run.lifecycle !== 'active' && run.lifecycle !== 'ready')
   )
     return;
-  const activeReleases = await ctx.db
-    .query('catalogReleaseControl')
-    .withIndex('by_key', (q) => q.eq('key', 'global'))
-    .take(2);
+  const activeReleases = selection
+    ? [selection.control]
+    : await ctx.db
+        .query('catalogReleaseControl')
+        .withIndex('by_key', (q) => q.eq('key', 'global'))
+        .take(2);
   if (
     activeReleases.length > 1 ||
     activeReleases[0]?.impactRunId === run._id ||
@@ -49,8 +58,9 @@ async function activeImpactRun(ctx: MutationCtx) {
 export async function markCatalogImpactDirty(
   ctx: MutationCtx,
   characterId: Id<'character'>,
+  selection?: Selection,
 ) {
-  const run = await activeImpactRun(ctx);
+  const run = await activeImpactRun(ctx, selection);
   if (!run) return;
   const works = await ctx.db
     .query('catalogImpactWork')

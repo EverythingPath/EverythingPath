@@ -7,7 +7,7 @@ import { HistoryHost } from '~/components/historical-week/history-host';
 
 function LiveCampaignHistory() {
   const { campaign } = useCampaign();
-  const campaignWeek = useCampaignWeek(campaign._id);
+  const campaignWeek = useCampaignWeek(campaign._id, campaign.organizationId);
   return <HistoryHost campaignId={campaign._id} campaignWeek={campaignWeek} />;
 }
 

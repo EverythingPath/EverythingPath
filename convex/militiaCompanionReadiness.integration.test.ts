@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { readMilitiaCharacter } from './lib/militiaCharacterStorage';
 import { seedAcceptedCampaign } from './lib/acceptedCampaignFixture';
 import { maxCompanionFactRefreshes } from './lib/companionRelationships';
 import { initializationEdits } from '../tests/rules/initialization-edits';
@@ -476,14 +477,9 @@ test('a roster correction adds an unresolved Companion with the live projectionâ
   expect(await eidolonFacts(member, scope, eidolonId)).toEqual(live?.facts);
   // The stored ledger keeps the same facts the projection reads.
   const stored = await t.run((ctx) =>
-    ctx.db
-      .query('canonicalMilitiaState')
-      .withIndex('by_militiaId', (q) => q.eq('militiaId', scope.militiaId))
-      .unique(),
+    readMilitiaCharacter(ctx, scope.militiaId, eidolonId),
   );
-  expect(
-    stored?.snapshot.characters.find((row) => row.characterId === eidolonId),
-  ).toEqual(live?.facts);
+  expect(stored?.facts).toEqual(live?.facts);
 });
 
 test('a local definition edit refreshes the downstream eidolonâ€™s facts in the same mutation', async () => {

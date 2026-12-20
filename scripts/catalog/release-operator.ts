@@ -3,6 +3,7 @@ import { assertLocalInstance } from '../local-convex/instance';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { z } from 'zod';
 import { positiveNumber, readJson, required } from './release-arguments.ts';
 import {
   runCatalogReleaseCommand,
@@ -43,10 +44,11 @@ import {
   MAX_RELEASE_BATCH_BYTES,
   validateCatalogReleaseArtifact,
   validateCatalogReleaseManifest,
+  validateCatalogReleasePreparation,
 } from '../../src/lib/catalog/release-schema.ts';
 
 export const catalogReleaseUsage =
-  'Usage: pnpm catalog:release prepare --artifact PATH --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N]\n       pnpm catalog:release inspect --number N --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--kind KIND --cursor CURSOR --limit N]\n       pnpm catalog:release allocate --number N --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N] [--production]\n       pnpm catalog:release reconcile --number N --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N] [--max-steps N] [--retry-failed]\n       pnpm catalog:release activate --number N --run-id ID --operation-id ID --schema ID --calculation ID (--fixture-only | --production) --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N]\n       pnpm catalog:release active --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH\nPreparation and reconciliation are private. Activation selects only prepared evidence. Remote commands never push code.\n';
+  'Usage: pnpm catalog:release prepare --artifact PATH --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N]\n       pnpm catalog:release inspect --number N --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--kind KIND --cursor CURSOR --limit N]\n       pnpm catalog:release allocate --number N --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N] [--production]\n       pnpm catalog:release compact-evidence --number N --artifact PATH --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N] [--production]\n       pnpm catalog:release optimize --number N --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N] [--production]\n       pnpm catalog:release reconcile --number N --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N] [--max-steps N] [--retry-failed]\n       pnpm catalog:release activate --number N --run-id ID --operation-id ID --schema ID --calculation ID (--fixture-only | --production) --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH [--write-epoch N]\n       pnpm catalog:release active --deployment-name NAME --deployment-url URL --target-kind KIND --admin-key-file PATH\nPreparation and reconciliation are private. Activation selects only prepared evidence. Remote commands never push code.\n';
 
 function parseStatus(value: unknown): CatalogReleaseStatus {
   if (
@@ -204,8 +206,15 @@ export async function createRemoteAdapter(values: {
     ),
     begin: async (args) =>
       parseStatus(await invokeReleaseEndpoint('begin', args)),
-    writeBatch: async (args) =>
-      parseStatus(await invokeReleaseEndpoint('writeBatch', args)),
+    writeBatch: async (args) => {
+      const result = await invokeReleaseEndpoint('writeBatch', {
+        ...args,
+        progressOnly: true,
+      });
+      if (!isObject(result) || typeof result.nextBatchIndex !== 'number')
+        throw new Error('Invalid remote release batch progress.');
+      return { nextBatchIndex: result.nextBatchIndex };
+    },
     finalize: async (args) =>
       parseStatus(await invokeReleaseEndpoint('finalize', args)),
     inspect: async (args) =>
@@ -305,21 +314,86 @@ async function allocateIdentities(
       'Catalog identity allocation is limited to fixture deployments unless --production is passed.',
     );
   const releaseNumber = positiveNumber(values.number);
-  const selectedAdapter =
-    adapter ??
-    (
-      await createRemoteAdapter({
-        deploymentName: required(values['deployment-name'], 'deployment-name'),
-        deploymentUrl: required(values['deployment-url'], 'deployment-url'),
-        adminKeyFile: required(values['admin-key-file'], 'admin-key-file'),
-        targetKind: required(values['target-kind'], 'target-kind'),
-      })
-    ).allocation;
+  const selectedAdapter = adapter ?? (await remoteAdapter(values)).allocation;
   return runCatalogIdentityAllocationCommand({
     releaseNumber,
     writeEpoch,
     adapter: selectedAdapter,
   });
+}
+
+const choiceWindows = z.array(
+  z.object({
+    kind: z.string(),
+    after: z.number().nullable(),
+    through: z.number(),
+  }),
+);
+
+// Optional work on a prepared release. A retry reuses completed windows.
+async function optimizeRelease(values: OperatorValues, writeEpoch: number) {
+  if (values['target-kind'] === 'production' && values.production !== true)
+    throw new Error(
+      'Catalog optimization on production requires --production.',
+    );
+  const releaseNumber = positiveNumber(values.number);
+  const { invoke } = await remoteAdapter(values);
+  const args = { releaseNumber, writeEpoch };
+  const indexed = await invoke('catalogRelease', 'indexCastingTables', args);
+  if (typeof indexed !== 'boolean')
+    throw new Error('Invalid casting table index result.');
+  const parts = choiceWindows.parse(
+    await invoke('catalogChoices', 'packPlan', {}),
+  );
+  const counts = { packed: 0, existing: 0, skipped: 0 };
+  for (const part of parts) {
+    const result = await invoke('catalogChoices', 'packReleasePart', {
+      ...args,
+      part,
+    });
+    if (result !== 'packed' && result !== 'existing' && result !== 'skipped')
+      throw new Error('Invalid choice window result.');
+    counts[result]++;
+  }
+  return { releaseNumber, indexed, ...counts };
+}
+
+const compactedBatch = z.object({
+  removed: z.number().int().nonnegative(),
+  reduced: z.number().int().nonnegative(),
+});
+
+/** Validate the whole private copy before requesting any deletion. Never part of optimize. */
+async function compactEvidence(values: OperatorValues, writeEpoch: number) {
+  if (values['target-kind'] === 'production' && values.production !== true)
+    throw new Error('Evidence compaction on production requires --production.');
+  const releaseNumber = positiveNumber(values.number);
+  const artifact = await validateCatalogReleaseArtifact(
+    await readJson(
+      await realpath(resolve(required(values.artifact, 'artifact'))),
+    ),
+  );
+  if (artifact.manifest.releaseNumber !== releaseNumber)
+    throw new Error('Archive does not match the requested release number.');
+  const { artifactFingerprint } = artifact.manifest;
+  const { invoke } = await remoteAdapter(values);
+  const result = { releaseNumber, removed: 0, reduced: 0 };
+  for (const [batchIndex, rows] of artifact.batches.entries()) {
+    if (!rows.some((row) => row.kind === 'report' || row.kind === 'remap'))
+      continue;
+    const batch = compactedBatch.parse(
+      await invoke('catalogRelease', 'compactEvidence', {
+        releaseNumber,
+        artifactFingerprint,
+        batchIndex,
+        rows,
+        writeEpoch,
+      }),
+    );
+    result.removed += batch.removed;
+    result.reduced += batch.reduced;
+  }
+  return result;
 }
 
 function refuseMisplacedProduction(
@@ -328,11 +402,14 @@ function refuseMisplacedProduction(
 ) {
   if (values.production !== true) return;
   if (
-    (command !== 'allocate' && command !== 'activate') ||
+    (command !== 'allocate' &&
+      command !== 'activate' &&
+      command !== 'compact-evidence' &&
+      command !== 'optimize') ||
     values['target-kind'] !== 'production'
   )
     throw new Error(
-      '--production applies only to allocate or activate with --target-kind production.',
+      '--production applies only to allocate, compact-evidence, optimize or activate with --target-kind production.',
     );
   if (values['fixture-only'] === true)
     throw new Error('--production cannot be combined with --fixture-only.');
@@ -342,7 +419,10 @@ async function resolveRemoteAdapter(
   values: OperatorValues,
   adapter: CatalogReleaseCommandAdapter | undefined,
 ) {
-  if (adapter) return adapter;
+  return adapter ?? remoteAdapter(values);
+}
+
+function remoteAdapter(values: OperatorValues) {
   return createRemoteAdapter({
     deploymentName: required(values['deployment-name'], 'deployment-name'),
     deploymentUrl: required(values['deployment-url'], 'deployment-url'),
@@ -379,6 +459,8 @@ export async function runCatalogReleaseOperator({
       'prepare',
       'inspect',
       'allocate',
+      'optimize',
+      'compact-evidence',
       'reconcile',
       'activate',
       'active',
@@ -399,6 +481,8 @@ export async function runCatalogReleaseOperator({
       ),
     });
   const remoteSteps: Partial<Record<string, () => Promise<unknown>>> = {
+    'compact-evidence': () => compactEvidence(values, writeEpoch),
+    optimize: () => optimizeRelease(values, writeEpoch),
     allocate: () => allocateIdentities(values, allocationAdapter, writeEpoch),
     reconcile: () => reconcileRelease(values, impactAdapter, writeEpoch),
     inspect: () => inspectRelease(values, adapter),
@@ -576,7 +660,7 @@ async function prepareRelease(
   adapter: CatalogReleaseCommandAdapter | undefined,
   writeEpoch: number,
 ) {
-  const artifact = await validateCatalogReleaseArtifact(
+  const artifact = await validateCatalogReleasePreparation(
     await readJson(artifactPath),
   );
   return runCatalogReleaseCommand({

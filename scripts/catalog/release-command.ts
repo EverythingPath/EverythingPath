@@ -1,5 +1,5 @@
 import {
-  validateCatalogReleaseArtifact,
+  validateCatalogReleasePreparation,
   type CatalogReleaseArtifact,
   type CatalogReleaseManifest,
   type ReleaseRow,
@@ -17,7 +17,7 @@ export type CatalogReleaseCommandAdapter = {
     batchIndex: number;
     rows: ReleaseRow[];
     writeEpoch: number;
-  }): Promise<CatalogReleaseStatus>;
+  }): Promise<Pick<CatalogReleaseStatus, 'nextBatchIndex'>>;
   finalize(args: {
     releaseNumber: number;
     writeEpoch: number;
@@ -49,9 +49,12 @@ export async function runCatalogReleaseCommand({
     throw new Error('Invalid release write epoch.');
   if (command.kind === 'inspect')
     return adapter.inspect({ releaseNumber: command.releaseNumber });
-  const artifact = await validateCatalogReleaseArtifact(command.artifact);
+  const artifact = await validateCatalogReleasePreparation(command.artifact);
   const releaseNumber = artifact.manifest.releaseNumber;
-  let status = await adapter.begin({ manifest: artifact.manifest, writeEpoch });
+  const status = await adapter.begin({
+    manifest: artifact.manifest,
+    writeEpoch,
+  });
   if (
     status.manifest.artifactFingerprint !==
       artifact.manifest.artifactFingerprint ||
@@ -68,12 +71,18 @@ export async function runCatalogReleaseCommand({
   ) {
     const rows = artifact.batches[batchIndex];
     if (!rows) throw new Error('Missing release batch.');
-    status = await adapter.writeBatch({
+    const progress = await adapter.writeBatch({
       releaseNumber,
       batchIndex,
       rows,
       writeEpoch,
     });
+    if (
+      !Number.isSafeInteger(progress.nextBatchIndex) ||
+      progress.nextBatchIndex <= batchIndex ||
+      progress.nextBatchIndex > artifact.batches.length
+    )
+      throw new Error('Invalid remote release batch progress.');
   }
   return adapter.finalize({ releaseNumber, writeEpoch });
 }
